@@ -1,7 +1,11 @@
 import 'package:deepfitness/app/colors.dart';
+import 'package:deepfitness/core/constants/app_constants.dart';
 import 'package:deepfitness/core/models/assigned_plan.dart';
+import 'package:deepfitness/core/repositories/repository_failure.dart';
 import 'package:deepfitness/core/widgets/df_button.dart';
 import 'package:deepfitness/core/widgets/df_card.dart';
+import 'package:deepfitness/core/widgets/df_chrome.dart';
+import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:deepfitness/features/workout_plan/application/assigned_plan_controller.dart';
 import 'package:deepfitness/features/workout_plan/presentation/skip_reason_sheet.dart';
 import 'package:flutter/material.dart';
@@ -27,6 +31,14 @@ class _ExerciseScreenState extends ConsumerState<ExerciseScreen> {
     PlanExercise exercise, {
     required bool skipped,
   }) async {
+    final isLapsed = ref.read(authControllerProvider).value?.isLapsed ?? false;
+    if (isLapsed) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text(AppConstants.lapsedActionMessage)),
+      );
+      return;
+    }
+
     String? reason;
     if (skipped) {
       // A skip is refused without a reason, and still advances the plan,
@@ -49,8 +61,15 @@ class _ExerciseScreenState extends ConsumerState<ExerciseScreen> {
       setState(() => _setsDone = 0);
       Navigator.of(context).pop();
     } else {
+      final error = ref.read(planProgressControllerProvider).error;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not save that. Try again.')),
+        SnackBar(
+          content: Text(
+            error is RepositoryFailure
+                ? error.message
+                : 'Could not save that. Try again.',
+          ),
+        ),
       );
     }
   }
@@ -60,6 +79,7 @@ class _ExerciseScreenState extends ConsumerState<ExerciseScreen> {
     final plan = ref.watch(currentPlanProvider).value;
     final exercise = plan?.currentExercise;
     final busy = ref.watch(planProgressControllerProvider).isLoading;
+    final isLapsed = ref.watch(authControllerProvider).value?.isLapsed ?? false;
     final theme = Theme.of(context).textTheme;
 
     if (plan == null || exercise == null) {
@@ -158,6 +178,10 @@ class _ExerciseScreenState extends ConsumerState<ExerciseScreen> {
               ),
             ),
             const SizedBox(height: Insets.lg),
+            if (isLapsed) ...[
+              const DfLapsedBanner(),
+              const SizedBox(height: Insets.md),
+            ],
             DfPrimaryButton(
               label: 'Mark complete',
               trailingIcon: Icons.check,

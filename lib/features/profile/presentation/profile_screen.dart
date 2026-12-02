@@ -4,6 +4,7 @@ import 'package:deepfitness/core/widgets/df_card.dart';
 import 'package:deepfitness/core/widgets/df_chrome.dart';
 import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:deepfitness/features/group_classes/presentation/classes_controller.dart';
+import 'package:deepfitness/features/profile/application/profile_controller.dart';
 import 'package:deepfitness/features/workout_report/presentation/report_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -64,6 +65,7 @@ class ProfileScreen extends ConsumerWidget {
                     subtitle: 'Every plan you have been assigned',
                     onTap: () => context.push('/plan/history'),
                   ),
+                  _NotificationsToggleTile(enabled: member.notificationsEnabled),
                   const SizedBox(height: Insets.md),
                   _ConsoleTile(
                     icon: Icons.logout,
@@ -136,6 +138,24 @@ class _IdentityCard extends ConsumerWidget {
                         ),
                       ],
                     ),
+                    if ((member.email ?? '').isNotEmpty) ...[
+                      const SizedBox(height: Insets.xs),
+                      Text(
+                        member.email!,
+                        style: theme.bodySmall?.copyWith(
+                          color: AppColors.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                    if ((member.phone ?? '').isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        member.phone!,
+                        style: theme.bodySmall?.copyWith(
+                          color: AppColors.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -430,6 +450,78 @@ class _BookingsTile extends ConsumerWidget {
           : 'Places you are holding on upcoming sessions',
       badge: bookings.isEmpty ? null : '${bookings.length} active',
       onTap: () => context.go('/classes'),
+    );
+  }
+}
+
+class _NotificationsToggleTile extends ConsumerWidget {
+  const _NotificationsToggleTile({required this.enabled});
+
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context).textTheme;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: Insets.sm),
+      child: DfCard(
+        padding: const EdgeInsets.symmetric(
+          horizontal: Insets.md,
+          vertical: Insets.sm,
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: AppColors.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(Radii.base),
+              ),
+              child: const Icon(
+                Icons.notifications_active_outlined,
+                size: 20,
+                color: AppColors.onSurface,
+              ),
+            ),
+            const SizedBox(width: Insets.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'PUSH NOTIFICATIONS',
+                    style: theme.headlineSmall,
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Announcements, event & class reminders',
+                    style: theme.bodySmall?.copyWith(
+                      color: AppColors.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Switch.adaptive(
+              value: enabled,
+              activeTrackColor: AppColors.primaryContainer,
+              onChanged: (value) async {
+                final ok = await ref
+                    .read(profileControllerProvider.notifier)
+                    .setNotificationsEnabled(value);
+                if (!context.mounted || ok) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Could not update notification settings.'),
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

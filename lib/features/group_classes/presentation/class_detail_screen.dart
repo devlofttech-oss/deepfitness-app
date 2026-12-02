@@ -2,6 +2,8 @@ import 'package:deepfitness/app/colors.dart';
 import 'package:deepfitness/core/models/booking.dart';
 import 'package:deepfitness/core/models/class_session.dart';
 import 'package:deepfitness/core/repositories/repository_failure.dart';
+import 'package:deepfitness/core/widgets/df_chrome.dart';
+import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:deepfitness/features/group_classes/presentation/classes_controller.dart';
 import 'package:deepfitness/features/group_classes/presentation/video_player_view.dart';
 import 'package:flutter/material.dart';
@@ -46,6 +48,11 @@ class ClassDetailScreen extends ConsumerWidget {
                             'LIVE SESSIONS',
                             style: Theme.of(context).textTheme.headlineSmall,
                           ),
+                          if (ref.watch(authControllerProvider).value?.isLapsed ??
+                              false) ...[
+                            const SizedBox(height: 12),
+                            const DfLapsedBanner(),
+                          ],
                           const SizedBox(height: 12),
                           sessions.when(
                             loading: () => const Center(

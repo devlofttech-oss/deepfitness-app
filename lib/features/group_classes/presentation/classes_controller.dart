@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:deepfitness/core/constants/app_constants.dart';
 import 'package:deepfitness/core/models/booking.dart';
 import 'package:deepfitness/core/models/class_session.dart';
 import 'package:deepfitness/core/models/group_class.dart';
@@ -79,13 +82,24 @@ final bookingControllerProvider =
 
 class BookingController extends AsyncNotifier<void> {
   @override
-  Future<void> build() async {}
+  FutureOr<void> build() {}
 
   /// Books a place. Returns the decision so the caller can tell the member
   /// whether they got in or joined the queue, or null if it failed.
   Future<BookingDecision?> book(String sessionId) async {
-    final memberId = ref.read(authControllerProvider).value?.member?.id;
+    final session = ref.read(authControllerProvider).value;
+    final memberId = session?.member?.id;
     if (memberId == null) return null;
+    if (session?.isLapsed ?? false) {
+      state = AsyncError(
+        const RepositoryFailure(
+          FailureKind.permissionDenied,
+          AppConstants.lapsedActionMessage,
+        ),
+        StackTrace.current,
+      );
+      return null;
+    }
 
     state = const AsyncLoading();
     try {

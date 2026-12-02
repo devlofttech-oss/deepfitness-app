@@ -35,6 +35,15 @@ class AuthService {
 
   Stream<User?> get authStateChanges => _auth.authStateChanges();
 
+  /// Fires on sign-in, sign-out, and ID token refresh/revocation.
+  Stream<User?> get idTokenChanges => _auth.idTokenChanges();
+
+  bool get hasPasswordProvider =>
+      _auth.currentUser?.providerData.any(
+        (info) => info.providerId == 'password',
+      ) ??
+      false;
+
   /// The role from the token's custom claim.
   ///
   /// [refresh] forces a token refresh, which is needed right after a role is
@@ -138,6 +147,50 @@ class AuthService {
     try {
       await _auth.sendPasswordResetEmail(email: email.trim());
     } on FirebaseAuthException catch (error) {
+      throw RepositoryFailure.fromAuth(error);
+    }
+  }
+
+  Future<void> updateDisplayName(String name) async {
+    final user = _auth.currentUser;
+    if (user == null) return;
+    try {
+      await user.updateDisplayName(name.trim());
+    } on FirebaseAuthException catch (error) {
+      throw RepositoryFailure.fromAuth(error);
+    }
+  }
+
+  /// Sends a verification link to [newEmail] so Firebase Auth updates the
+  /// account email once confirmed. Reauthenticates first if [currentPassword]
+  /// is supplied when Firebase requires a recent sign-in.
+  Future<void> updateEmailWithVerification({
+    required String newEmail,
+    String? currentPassword,
+  }) async {
+    final user = _auth.currentUser;
+    if (user == null) return;
+    final trimmed = newEmail.trim();
+    try {
+      await user.verifyBeforeUpdateEmail(trimmed);
+    } on FirebaseAuthException catch (error) {
+      if (error.code == 'requires-recent-login' &&
+          currentPassword != null &&
+          currentPassword.isNotEmpty &&
+          user.email != null) {
+        try {
+          await user.reauthenticateWithCredential(
+            EmailAuthProvider.credential(
+              email: user.email!,
+              password: currentPassword,
+            ),
+          );
+          await user.verifyBeforeUpdateEmail(trimmed);
+          return;
+        } on FirebaseAuthException catch (retryError) {
+          throw RepositoryFailure.fromAuth(retryError);
+        }
+      }
       throw RepositoryFailure.fromAuth(error);
     }
   }

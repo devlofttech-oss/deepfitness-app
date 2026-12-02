@@ -1,4 +1,8 @@
+import 'dart:async';
+
+import 'package:deepfitness/core/constants/app_constants.dart';
 import 'package:deepfitness/core/models/assigned_plan.dart';
+import 'package:deepfitness/core/repositories/repository_failure.dart';
 import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:deepfitness/features/workout_plan/data/assigned_plan_repository.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -29,7 +33,7 @@ final planProgressControllerProvider =
 /// Records completions and skips against the current plan.
 class PlanProgressController extends AsyncNotifier<void> {
   @override
-  Future<void> build() async {}
+  FutureOr<void> build() {}
 
   Future<bool> complete({
     required AssignedPlan plan,
@@ -69,8 +73,19 @@ class PlanProgressController extends AsyncNotifier<void> {
     required bool skipped,
     String? skipReason,
   }) async {
-    final memberId = ref.read(authControllerProvider).value?.member?.id;
+    final session = ref.read(authControllerProvider).value;
+    final memberId = session?.member?.id;
     if (memberId == null) return false;
+    if (session?.isLapsed ?? false) {
+      state = AsyncError(
+        const RepositoryFailure(
+          FailureKind.permissionDenied,
+          AppConstants.lapsedActionMessage,
+        ),
+        StackTrace.current,
+      );
+      return false;
+    }
 
     state = const AsyncLoading();
     state = await AsyncValue.guard(() async {

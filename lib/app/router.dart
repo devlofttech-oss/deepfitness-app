@@ -30,21 +30,6 @@ import 'package:deepfitness/features/workout_report/presentation/report_screen.d
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-/// Routes a lapsed member may still reach.
-///
-/// A lapse is a state, not a sign-out: the profile and the renewal screen
-/// stay open, and training does not.
-// Reports are included: a lapsed member keeps read access to their own
-// history, which is the point of a lapse not being a sign-out.
-const _lapsedAllowed = {
-  '/renew',
-  '/profile',
-  '/profile/edit',
-  '/reports',
-  '/notices',
-  '/plan/history',
-};
-
 final appRouterProvider = Provider<GoRouter>((ref) {
   final session = ref.watch(authControllerProvider);
   final splashDone = ref.watch(splashGateProvider);
@@ -85,13 +70,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           if (isAdminRoute && !isStaff) return '/';
           if (isStaff && !isAdminRoute) return '/admin/members';
 
-          if (value?.isLapsed ?? false) {
-            return _lapsedAllowed.contains(path) ? null : '/renew';
-          }
+          final isLapsed = value?.isLapsed ?? false;
           if (isSignInRoute ||
               path == '/onboarding' ||
               path == '/splash' ||
-              path == '/renew') {
+              (path == '/renew' && !isLapsed)) {
             return '/';
           }
           return null;

@@ -20,6 +20,21 @@ service cloud.firestore {
     function isStaff()     { return isAdmin() || isTrainer(); }
     function isSelf(uid)   { return isSignedIn() && request.auth.uid == uid; }
 
+    function memberPath(uid) {
+      return /databases/$(database)/documents/members/$(uid);
+    }
+
+    function isActiveMember(uid) {
+      return !exists(memberPath(uid))
+        || (
+          get(memberPath(uid)).data.get('membershipStatus', 'active') == 'active'
+          && (
+            get(memberPath(uid)).data.get('expiryDate', null) == null
+            || get(memberPath(uid)).data.expiryDate > request.time
+          )
+        );
+    }
+
     // The fields being written, and the subset that actually changed.
     function incoming()    { return request.resource.data; }
 
@@ -73,14 +88,17 @@ service cloud.firestore {
       allow read:   if isStaff() || isSelf(resource.data.memberId);
       allow create, delete: if isStaff();
       allow update: if isStaff()
-                    || (isSelf(resource.data.memberId) && onlyProgressChanged());
+                    || (isSelf(resource.data.memberId)
+                        && onlyProgressChanged()
+                        && isActiveMember(request.auth.uid));
     }
 
     // Append-only. Every report is derived from these, so a log that could
     // be edited or removed after the fact would make the reports fiction.
     match /completion_logs/{id} {
       allow read:   if isStaff() || isSelf(resource.data.memberId);
-      allow create: if isSelf(incoming().memberId);
+      allow create: if isSelf(incoming().memberId)
+                    && isActiveMember(request.auth.uid);
       allow update, delete: if false;
     }
 
@@ -92,8 +110,11 @@ service cloud.firestore {
     // One RSVP per member per event, and only their own.
     match /event_rsvps/{id} {
       allow read:   if isStaff() || isSelf(resource.data.memberId);
-      allow create: if isSelf(incoming().memberId);
-      allow delete: if isStaff() || isSelf(resource.data.memberId);
+      allow create: if isSelf(incoming().memberId)
+                    && isActiveMember(request.auth.uid);
+      allow delete: if isStaff()
+                    || (isSelf(resource.data.memberId)
+                        && isActiveMember(request.auth.uid));
       allow update: if false;
     }
 
@@ -125,7 +146,8 @@ service cloud.firestore {
 
       allow read:   if isStaff() || isSelf(resource.data.memberId);
       allow create: if isSelf(incoming().memberId)
-                    && incoming().status in ['booked', 'waitlisted'];
+                    && incoming().status in ['booked', 'waitlisted']
+                    && isActiveMember(request.auth.uid);
       allow update: if isStaff()
                     || (isSelf(resource.data.memberId) && onlyCancelled());
       allow delete: if isStaff();

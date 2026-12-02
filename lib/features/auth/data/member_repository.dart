@@ -48,9 +48,10 @@ class MemberRepository extends BaseRepository {
 
   /// Creates the member document on first sign-in.
   ///
-  /// `onMemberCreate` also writes this document from the auth trigger. Both
-  /// paths merge rather than overwrite, and neither sets `membershipStatus`
-  /// or `expiryDate`, which only staff may write.
+  /// `onMemberCreate` also writes this document from the auth trigger. The
+  /// client writes only name, phone and email: `joinedAt`, `createdAt`,
+  /// `createdBy`, `deletedAt`, `membershipStatus` and `expiryDate` are
+  /// protected by the security rules, so the trigger owns them.
   Future<void> createProfile({
     required String uid,
     required String name,
@@ -62,8 +63,7 @@ class MemberRepository extends BaseRepository {
         'name': name.trim(),
         'phone': ?phone,
         'email': ?email,
-        'joinedAt': FieldValue.serverTimestamp(),
-        ...BaseFields.onCreate(createdBy: uid),
+        ...BaseFields.onUpdate(),
       }, SetOptions(merge: true));
     });
   }
@@ -82,6 +82,19 @@ class MemberRepository extends BaseRepository {
         'phone': ?phone,
         'email': ?email,
         'photoUrl': ?photoUrl,
+        ...BaseFields.onUpdate(),
+      });
+    });
+  }
+
+  /// Updates the member's push notification preference.
+  Future<void> setNotificationsEnabled({
+    required String uid,
+    required bool enabled,
+  }) {
+    return guard(() async {
+      await firestore.collection(Collections.members).doc(uid).update({
+        'notificationsEnabled': enabled,
         ...BaseFields.onUpdate(),
       });
     });

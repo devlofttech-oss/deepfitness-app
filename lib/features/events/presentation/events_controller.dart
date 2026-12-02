@@ -1,5 +1,9 @@
+import 'dart:async';
+
+import 'package:deepfitness/core/constants/app_constants.dart';
 import 'package:deepfitness/core/models/event.dart';
 import 'package:deepfitness/core/repositories/base_repository.dart';
+import 'package:deepfitness/core/repositories/repository_failure.dart';
 import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:deepfitness/features/events/data/event_repository.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -55,12 +59,23 @@ final rsvpControllerProvider = AsyncNotifierProvider<RsvpController, void>(
 
 class RsvpController extends AsyncNotifier<void> {
   @override
-  Future<void> build() async {}
+  FutureOr<void> build() {}
 
   /// Toggles the member's RSVP for one event.
-  Future<void> toggle({required String eventId, required bool going}) async {
-    final memberId = ref.read(authControllerProvider).value?.member?.id;
-    if (memberId == null) return;
+  Future<bool> toggle({required String eventId, required bool going}) async {
+    final session = ref.read(authControllerProvider).value;
+    final memberId = session?.member?.id;
+    if (memberId == null) return false;
+    if (session?.isLapsed ?? false) {
+      state = AsyncError(
+        const RepositoryFailure(
+          FailureKind.permissionDenied,
+          AppConstants.lapsedActionMessage,
+        ),
+        StackTrace.current,
+      );
+      return false;
+    }
 
     final repository = ref.read(eventRepositoryProvider);
     state = const AsyncLoading();
@@ -71,5 +86,6 @@ class RsvpController extends AsyncNotifier<void> {
         await repository.rsvp(eventId: eventId, memberId: memberId);
       }
     });
+    return !state.hasError;
   }
 }

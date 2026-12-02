@@ -104,6 +104,16 @@ class RepositoryFailure implements Exception {
         'Choose a longer password.',
         cause: error,
       ),
+      'requires-recent-login' => RepositoryFailure(
+        FailureKind.permissionDenied,
+        'For security, re-enter your current password to continue.',
+        cause: error,
+      ),
+      'user-token-expired' => RepositoryFailure(
+        FailureKind.permissionDenied,
+        'Your session expired. Please sign in again.',
+        cause: error,
+      ),
       'too-many-requests' => RepositoryFailure(
         FailureKind.rateLimited,
         'Too many attempts. Wait a few minutes and try again.',

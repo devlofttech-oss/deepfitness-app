@@ -31,6 +31,7 @@ class PlanScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final plan = ref.watch(currentPlanProvider);
+    final isLapsed = ref.watch(authControllerProvider).value?.isLapsed ?? false;
 
     return Scaffold(
       backgroundColor: AppColors.surface,
@@ -46,20 +47,36 @@ class PlanScreen extends ConsumerWidget {
       ),
       body: SafeArea(
         top: false,
-        child: plan.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (_, _) => const DfMessage(
-            icon: Icons.wifi_off,
-            title: 'Could not load your plan',
-            body: 'Check your connection and try again.',
-          ),
-          data: (data) => data == null || data.isEmpty
-              ? const DfMessage(
-                  icon: Icons.fitness_center,
-                  title: 'No plan yet',
-                  body: 'Your trainer will assign one soon.',
-                )
-              : _PlanBody(plan: data),
+        child: Column(
+          children: [
+            if (isLapsed)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  Insets.margin,
+                  Insets.md,
+                  Insets.margin,
+                  0,
+                ),
+                child: DfLapsedBanner(onTap: () => context.push('/renew')),
+              ),
+            Expanded(
+              child: plan.when(
+                loading: () => const Center(child: CircularProgressIndicator()),
+                error: (_, _) => const DfMessage(
+                  icon: Icons.wifi_off,
+                  title: 'Could not load your plan',
+                  body: 'Check your connection and try again.',
+                ),
+                data: (data) => data == null || data.isEmpty
+                    ? const DfMessage(
+                        icon: Icons.fitness_center,
+                        title: 'No plan yet',
+                        body: 'Your trainer will assign one soon.',
+                      )
+                    : _PlanBody(plan: data),
+              ),
+            ),
+          ],
         ),
       ),
     );

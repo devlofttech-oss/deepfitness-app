@@ -39,6 +39,10 @@ class HomeScreen extends ConsumerWidget {
           ),
           children: [
             _Greeting(name: member?.name),
+            if (member?.isLapsed ?? false) ...[
+              const SizedBox(height: Insets.md),
+              DfLapsedBanner(onTap: () => context.push('/renew')),
+            ],
             const SizedBox(height: Insets.lg),
             plan.when(
               loading: () => const _LoadingCard(),

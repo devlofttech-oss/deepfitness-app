@@ -38,7 +38,13 @@ class DfPrimaryButton extends StatelessWidget {
           : Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Text(label.toUpperCase()),
+                Flexible(
+                  child: Text(
+                    label.toUpperCase(),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
                 if (showTrailingIcon) ...[
                   const SizedBox(width: Insets.sm),
                   Icon(trailingIcon, size: 18),
@@ -73,7 +79,13 @@ class DfSecondaryButton extends StatelessWidget {
             Icon(icon, size: 18),
             const SizedBox(width: Insets.sm),
           ],
-          Text(label.toUpperCase()),
+          Flexible(
+            child: Text(
+              label.toUpperCase(),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
         ],
       ),
     );

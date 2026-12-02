@@ -24,9 +24,50 @@ export const dailyReminders = onSchedule(
     const now = Timestamp.now();
     const tomorrow = daysFromNow(1);
 
-    await remindClassBookings(now, tomorrow);
-    await remindEventRsvps(now, tomorrow);
-    await warnExpiringMemberships();
+    // Independent jobs: one failing must not stop the others.
+    for (const job of [
+      () => remindClassBookings(now, tomorrow),
+      () => remindEventRsvps(now, tomorrow),
+      () => warnExpiringMemberships(),
+    ]) {
+      try {
+        await job();
+      } catch (error) {
+        logger.error("A daily reminder job failed.", error);
+      }
+    }
+  }
+);
+
+/**
+ * Marks memberships whose expiry has passed as lapsed.
+ *
+ * Its own function so the reminders above can never stop it running. A lapse
+ * is a state on the document, not a sign-out: the member keeps read access to
+ * their own history.
+ */
+export const lapseExpiredMemberships = onSchedule(
+  { schedule: "every day 00:30", timeZone: TIMEZONE },
+  async () => {
+    const expired = await db
+      .collection(Collections.members)
+      .where("membershipStatus", "==", "active")
+      .where("expiryDate", "<=", Timestamp.now())
+      .get();
+
+    for (const doc of expired.docs) {
+      await doc.ref.update({ membershipStatus: "lapsed", ...onUpdate() });
+      try {
+        await pushToMember(doc.id, {
+          title: "Your membership has lapsed",
+          body: "Renew at the front desk to get back to training.",
+        });
+      } catch (error) {
+        logger.warn(`Lapse push failed for ${doc.id}.`, error);
+      }
+    }
+
+    logger.info(`Lapsed ${expired.size} memberships.`);
   }
 );
 
@@ -85,31 +126,19 @@ async function remindEventRsvps(now: Timestamp, tomorrow: Timestamp) {
   logger.info(`Event reminders sent for ${events.size} events.`);
 }
 
-/** Memberships expiring within a week, plus the ones that just lapsed. */
+/** Active memberships ending within the next week. */
 async function warnExpiringMemberships() {
+  const now = Timestamp.now();
   const expiring = await db
     .collection(Collections.members)
     .where("membershipStatus", "==", "active")
+    .where("expiryDate", ">", now)
     .where("expiryDate", "<=", daysFromNow(7))
     .get();
-
-  const now = Timestamp.now();
 
   for (const doc of expiring.docs) {
     const expiry = doc.data().expiryDate as Timestamp | undefined;
     if (!expiry) continue;
-
-    if (expiry.toMillis() <= now.toMillis()) {
-      // A lapsed membership is a state, not a sign-out: the member keeps read
-      // access to their own history.
-      await doc.ref.update({ membershipStatus: "lapsed", ...onUpdate() });
-      await pushToMember(doc.id, {
-        title: "Your membership has lapsed",
-        body: "Renew at the front desk to get back to training.",
-      });
-      continue;
-    }
-
     const days = Math.ceil((expiry.toMillis() - now.toMillis()) / 86_400_000);
     await pushToMember(doc.id, {
       title: "Membership expiring soon",
@@ -117,7 +146,7 @@ async function warnExpiringMemberships() {
     });
   }
 
-  logger.info(`Checked ${expiring.size} expiring memberships.`);
+  logger.info(`Warned ${expiring.size} expiring memberships.`);
 }
 
 /** Nudges members with no completion log in the last 10 days. */

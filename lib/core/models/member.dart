@@ -49,6 +49,7 @@ class Member {
     this.joinedAt,
     this.expiryDate,
     this.fcmTokens = const [],
+    this.notificationsEnabled = true,
   });
 
   /// Builds a member from a Firestore document.
@@ -70,6 +71,7 @@ class Member {
       joinedAt: readTimestamp(data['joinedAt']),
       expiryDate: readTimestamp(data['expiryDate']),
       fcmTokens: readStringList(data['fcmTokens']),
+      notificationsEnabled: (data['notificationsEnabled'] as bool?) ?? true,
     );
   }
 
@@ -82,6 +84,7 @@ class Member {
   final DateTime? joinedAt;
   final DateTime? expiryDate;
   final List<String> fcmTokens;
+  final bool notificationsEnabled;
 
   String get id => base.id;
 
@@ -115,6 +118,7 @@ class Member {
     MembershipStatus? membershipStatus,
     DateTime? expiryDate,
     List<String>? fcmTokens,
+    bool? notificationsEnabled,
   }) {
     return Member(
       base: base,
@@ -126,6 +130,7 @@ class Member {
       joinedAt: joinedAt,
       expiryDate: expiryDate ?? this.expiryDate,
       fcmTokens: fcmTokens ?? this.fcmTokens,
+      notificationsEnabled: notificationsEnabled ?? this.notificationsEnabled,
     );
   }
 }

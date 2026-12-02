@@ -20,25 +20,47 @@ import {
  */
 export const onMemberCreate = functionsV1.auth.user().onCreate(async (user) => {
   const ref = db.collection(Collections.members).doc(user.uid);
-  const existing = await ref.get();
 
-  // createMember writes the document itself before the trigger fires, so this
-  // must not overwrite the details a trainer just typed.
-  if (!existing.exists) {
-    await ref.set({
-      name: user.displayName ?? "",
-      email: user.email ?? "",
-      phone: user.phoneNumber ?? null,
-      photoUrl: user.photoURL ?? null,
-      role: "member",
-      membershipStatus: "active",
-      joinedAt: FieldValue.serverTimestamp(),
-      notificationsEnabled: true,
-      preferredUnit: "kg",
-      fcmTokens: [],
-      ...onCreate(user.uid),
-    });
-  }
+  // The client may write name/phone/email first (it cannot write the
+  // protected fields), so this runs in a transaction: a document written a
+  // moment earlier is completed, never overwritten.
+  await db.runTransaction(async (tx) => {
+    const existing = await tx.get(ref);
+
+    if (!existing.exists) {
+      tx.set(ref, {
+        name: user.displayName ?? "",
+        email: user.email ?? "",
+        phone: user.phoneNumber ?? null,
+        photoUrl: user.photoURL ?? null,
+        role: "member",
+        membershipStatus: "active",
+        joinedAt: FieldValue.serverTimestamp(),
+        notificationsEnabled: true,
+        preferredUnit: "kg",
+        fcmTokens: [],
+        ...onCreate(user.uid),
+      });
+      return;
+    }
+
+    const data = existing.data() ?? {};
+    const defaults: Record<string, unknown> = {};
+    if (!data.membershipStatus) defaults.membershipStatus = "active";
+    if (!data.role) defaults.role = "member";
+    if (!data.joinedAt) defaults.joinedAt = FieldValue.serverTimestamp();
+    if (!data.createdAt) defaults.createdAt = FieldValue.serverTimestamp();
+    if (data.createdBy === undefined) defaults.createdBy = user.uid;
+    if (data.deletedAt === undefined) defaults.deletedAt = null;
+    if (data.notificationsEnabled === undefined) {
+      defaults.notificationsEnabled = true;
+    }
+    if (!Array.isArray(data.fcmTokens)) defaults.fcmTokens = [];
+    if (!data.preferredUnit) defaults.preferredUnit = "kg";
+    if (Object.keys(defaults).length > 0) {
+      tx.set(ref, { ...defaults, ...onUpdate() }, { merge: true });
+    }
+  });
 
   const claims = (user.customClaims ?? {}) as { role?: Role };
   if (!claims.role) {

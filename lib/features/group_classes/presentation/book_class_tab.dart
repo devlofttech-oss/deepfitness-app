@@ -5,10 +5,13 @@ import 'package:deepfitness/core/models/group_class.dart';
 import 'package:deepfitness/core/repositories/repository_failure.dart';
 import 'package:deepfitness/core/widgets/df_button.dart';
 import 'package:deepfitness/core/widgets/df_card.dart';
+import 'package:deepfitness/core/widgets/df_chrome.dart';
+import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:deepfitness/features/group_classes/presentation/classes_controller.dart';
 import 'package:deepfitness/features/workout_report/domain/report_range.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 /// The live timetable: pick a day, then book a place or join the queue.
 class BookClassTab extends ConsumerWidget {
@@ -63,6 +66,10 @@ class BookClassTab extends ConsumerWidget {
             Insets.xl,
           ),
           children: [
+            if (ref.watch(authControllerProvider).value?.isLapsed ?? false) ...[
+              DfLapsedBanner(onTap: () => context.push('/renew')),
+              const SizedBox(height: Insets.md),
+            ],
             _DayStrip(
               days: days,
               selected: selectedDay,
