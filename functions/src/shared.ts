@@ -4,6 +4,13 @@ import { getAuth } from "firebase-admin/auth";
 import { getMessaging } from "firebase-admin/messaging";
 import { HttpsError, type CallableRequest } from "firebase-functions/v2/https";
 
+import {
+  FCM_BATCH_SIZE,
+  chunkTargets,
+  staleTokensByMember,
+  type TokenTarget,
+} from "./push_batches";
+
 initializeApp();
 
 export const db = getFirestore();
@@ -24,6 +31,8 @@ export const Collections = {
   classSessions: "class_sessions",
   bookings: "bookings",
   announcements: "announcements",
+  /** One member's in-app inbox; written only here, with the Admin SDK. */
+  notifications: "notifications",
   videoReports: "video_reports",
   config: "config",
 } as const;
@@ -130,26 +139,139 @@ export async function pushToTokens(
 export interface PushOptions {
   /**
    * Sent even when the member has turned notifications off. Only for pushes
-   * a member must not miss, such as an event they are going to changing.
-   * Defaults to false: reminders and nudges honour the toggle.
+   * a member must not miss: a booking confirmed, promoted or cancelled, an
+   * event they are going to changing, their membership lapsing.
+   * Defaults to false: reminders, nudges and announcements honour the toggle.
    */
   essential?: boolean;
 }
 
-/** Sends to one member, honouring their notification preference. */
+/** The topic every signed-in device subscribes to; audience "all". */
+export const ALL_MEMBERS_TOPIC = "members-all";
+
+type Notification = { title: string; body: string };
+
+/** The in-app inbox row for one member, mirrored from a push. */
+function inboxRow(
+  memberId: string,
+  notification: Notification,
+  data: Record<string, string>,
+  essential: boolean
+) {
+  return {
+    memberId,
+    title: notification.title,
+    body: notification.body,
+    type: data.type ?? "general",
+    route: data.route ?? "/notices",
+    essential,
+    readAt: null,
+    sourceId:
+      data.sourceId ?? data.announcementId ?? data.sessionId ?? data.eventId ?? null,
+    ...onCreate(),
+  };
+}
+
+/**
+ * Sends to one member, honouring their notification preference.
+ *
+ * The inbox row is written first and always: even when the toggle holds the
+ * push back, or the member has no device, so the in-app list matches what
+ * the gym decided to tell them. Its id rides in the payload so opening the
+ * push marks the row read.
+ */
 export async function pushToMember(
   memberId: string,
-  notification: { title: string; body: string },
+  notification: Notification,
   data: Record<string, string> = {},
   options: PushOptions = {}
 ): Promise<number> {
   const doc = await db.collection(Collections.members).doc(memberId).get();
   const member = doc.data();
   if (!member) return 0;
-  if (member.notificationsEnabled === false && !options.essential) return 0;
+
+  const essential = options.essential === true;
+  const row = await db
+    .collection(Collections.notifications)
+    .add(inboxRow(memberId, notification, data, essential));
+
+  if (member.notificationsEnabled === false && !essential) return 0;
 
   const tokens: string[] = Array.isArray(member.fcmTokens)
     ? member.fcmTokens
     : [];
-  return pushToTokens(memberId, tokens, notification, data);
+  return pushToTokens(memberId, tokens, notification, {
+    ...data,
+    notificationId: row.id,
+  });
+}
+
+/**
+ * Sends one notification to many members at once: a broadcast to a segment.
+ *
+ * Member documents are read in bulk and devices are sent to in batches of
+ * 500, rather than one read and one send per member. Every member gets an
+ * inbox row; only those with notifications on (or an essential send) get
+ * the push. Stale tokens are pruned per member, as pushToTokens does.
+ * Returns how many devices accepted it.
+ */
+export async function pushToMembers(
+  memberIds: string[],
+  notification: Notification,
+  data: Record<string, string> = {},
+  options: PushOptions = {}
+): Promise<number> {
+  const essential = options.essential === true;
+  const ids = [...new Set(memberIds.filter(Boolean))];
+  const targets: TokenTarget[] = [];
+  const notificationIds = new Map<string, string>();
+
+  for (let start = 0; start < ids.length; start += FCM_BATCH_SIZE) {
+    const refs = ids
+      .slice(start, start + FCM_BATCH_SIZE)
+      .map((id) => db.collection(Collections.members).doc(id));
+    const docs = await db.getAll(...refs);
+
+    const batch = db.batch();
+    for (const doc of docs) {
+      const member = doc.data();
+      if (!member) continue;
+      const row = db.collection(Collections.notifications).doc();
+      batch.set(row, inboxRow(doc.id, notification, data, essential));
+      notificationIds.set(doc.id, row.id);
+
+      if (member.notificationsEnabled === false && !essential) continue;
+      const tokens: unknown[] = Array.isArray(member.fcmTokens) ? member.fcmTokens : [];
+      for (const token of tokens) {
+        if (typeof token === "string") targets.push({ token, memberId: doc.id });
+      }
+    }
+    await batch.commit();
+  }
+
+  let delivered = 0;
+  for (const chunk of chunkTargets(targets)) {
+    // sendEach rather than one multicast: each member's message carries
+    // their own inbox row id.
+    const response = await messaging.sendEach(
+      chunk.map((target) => ({
+        token: target.token,
+        notification,
+        data: { ...data, notificationId: notificationIds.get(target.memberId) ?? "" },
+      }))
+    );
+    delivered += response.successCount;
+
+    const stale = staleTokensByMember(
+      chunk,
+      response.responses.map((result) => result.error?.code)
+    );
+    for (const [memberId, tokens] of stale) {
+      await db
+        .collection(Collections.members)
+        .doc(memberId)
+        .update({ fcmTokens: FieldValue.arrayRemove(...tokens), ...onUpdate() });
+    }
+  }
+  return delivered;
 }

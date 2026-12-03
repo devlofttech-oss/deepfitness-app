@@ -400,16 +400,28 @@ class AdminRepository extends BaseRepository {
   /// Through the callable, never a document write: the client cannot
   /// reach the tokens, and the rules make `announcements` read-only so
   /// the mirror is written by the function with the Admin SDK.
+  /// Sends through the `sendAnnouncement` callable.
+  ///
+  /// `audience` is `all`, `active`, `lapsed`, `session` (needs
+  /// [sessionId]), `event` (needs [eventId]) or `manual` (needs
+  /// [memberIds], at most 200). Only `all` appears in every member's
+  /// notices list; the rest go to the chosen members' own inboxes.
   Future<void> sendAnnouncement({
     required String title,
     required String body,
     required String audience,
+    String? sessionId,
+    String? eventId,
+    List<String> memberIds = const [],
   }) async {
     try {
       await _functions.httpsCallable('sendAnnouncement').call<void>({
         'title': title,
         'body': body,
         'audience': audience,
+        'sessionId': ?sessionId,
+        'eventId': ?eventId,
+        if (memberIds.isNotEmpty) 'memberIds': memberIds,
       });
     } on FirebaseFunctionsException catch (error) {
       throw RepositoryFailure(

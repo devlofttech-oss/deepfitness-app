@@ -110,7 +110,8 @@ export const onBookingCancelled = onDocumentUpdated(
         title: "You're in!",
         body: `A place opened up in ${title}. You are booked.`,
       },
-      { route: "/classes", type: "booking_promoted", sessionId }
+      { route: "/classes", type: "booking_promoted", sessionId },
+      { essential: true }
     );
   }
 );

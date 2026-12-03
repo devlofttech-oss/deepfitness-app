@@ -178,6 +178,29 @@ void main() {
       expect(NotificationHandler.routeFor({'type': 'plan_assigned'}), '/plan');
     });
 
+    test('booking, session and membership pushes map to their screens', () {
+      for (final type in [
+        'booking_confirmed',
+        'booking_promoted',
+        'session_cancelled',
+      ]) {
+        expect(NotificationHandler.routeFor({'type': type}), '/classes');
+      }
+      expect(
+        NotificationHandler.routeFor({'type': 'event_updated'}),
+        '/events',
+      );
+      expect(
+        NotificationHandler.routeFor({'type': 'membership_lapsed'}),
+        '/renew',
+      );
+      expect(
+        NotificationHandler.routeFor({'type': 'membership_expiry'}),
+        '/profile',
+      );
+      expect(NotificationHandler.routeFor({'type': 'inactivity'}), '/plan');
+    });
+
     test('an unknown notification lands on the notices list', () {
       // Better than doing nothing: the announcement was mirrored there,
       // so there is always something to read.

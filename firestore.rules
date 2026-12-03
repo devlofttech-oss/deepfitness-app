@@ -237,6 +237,15 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // A member's in-app inbox. Written only by functions with the Admin
+    // SDK; the member may only mark a row read.
+    match /notifications/{id} {
+      allow read:   if isStaff() || isSelf(resource.data.memberId);
+      allow create, delete: if false;
+      allow update: if isSelf(resource.data.memberId)
+                    && changed().hasOnly(['readAt', 'updatedAt'].toSet());
+    }
+
     // Written by the sendAnnouncement function with the Admin SDK, which
     // bypasses these rules; from a client they are read-only.
     match /announcements/{id} {

@@ -5,6 +5,7 @@ import 'package:deepfitness/core/widgets/df_card.dart';
 import 'package:deepfitness/core/widgets/df_chrome.dart';
 import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:deepfitness/features/events/presentation/events_controller.dart';
+import 'package:deepfitness/features/notifications/presentation/announcements_controller.dart';
 import 'package:deepfitness/features/workout_plan/application/assigned_plan_controller.dart';
 import 'package:deepfitness/features/workout_plan/data/assigned_plan_repository.dart';
 import 'package:deepfitness/features/workout_report/presentation/report_controller.dart';
@@ -29,6 +30,7 @@ class HomeScreen extends ConsumerWidget {
         photoUrl: member?.photoUrl,
         onNotices: () => context.push('/notices'),
         onProfile: () => context.go('/profile'),
+        unread: ref.watch(unreadNotificationsProvider),
       ),
       body: SafeArea(
         top: false,

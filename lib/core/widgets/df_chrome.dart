@@ -8,9 +8,18 @@ import 'package:flutter/material.dart';
 /// The app bar used across the member screens: the wordmark on the left,
 /// notices and the member's avatar on the right.
 class DfBrandBar extends StatelessWidget implements PreferredSizeWidget {
-  const DfBrandBar({super.key, this.photoUrl, this.onNotices, this.onProfile});
+  const DfBrandBar({
+    super.key,
+    this.photoUrl,
+    this.onNotices,
+    this.onProfile,
+    this.unread = 0,
+  });
 
   final String? photoUrl;
+
+  /// Unread inbox rows, shown as a badge on the bell. Zero hides it.
+  final int unread;
   final VoidCallback? onNotices;
   final VoidCallback? onProfile;
 
@@ -65,8 +74,12 @@ class DfBrandBar extends StatelessWidget implements PreferredSizeWidget {
       actions: [
         IconButton(
           onPressed: onNotices,
-          tooltip: 'Notices',
-          icon: const Icon(Icons.notifications_none),
+          tooltip: unread > 0 ? 'Notices, $unread unread' : 'Notices',
+          icon: Badge(
+            isLabelVisible: unread > 0,
+            label: Text(unread >= 50 ? '50+' : '$unread'),
+            child: const Icon(Icons.notifications_none),
+          ),
         ),
         GestureDetector(
           onTap: onProfile,

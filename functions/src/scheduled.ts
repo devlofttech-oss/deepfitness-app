@@ -59,10 +59,16 @@ export const lapseExpiredMemberships = onSchedule(
     for (const doc of expired.docs) {
       await doc.ref.update({ membershipStatus: "lapsed", ...onUpdate() });
       try {
-        await pushToMember(doc.id, {
-          title: "Your membership has lapsed",
-          body: "Renew at the front desk to get back to training.",
-        });
+        // Essential: it arrives even with notifications off.
+        await pushToMember(
+          doc.id,
+          {
+            title: "Your membership has lapsed",
+            body: "Renew at the front desk to get back to training.",
+          },
+          { route: "/renew", type: "membership_lapsed" },
+          { essential: true }
+        );
       } catch (error) {
         logger.warn(`Lapse push failed for ${doc.id}.`, error);
       }
@@ -202,10 +208,14 @@ async function warnExpiringMemberships() {
     const expiry = doc.data().expiryDate as Timestamp | undefined;
     if (!expiry) continue;
     const days = Math.ceil((expiry.toMillis() - now.toMillis()) / 86_400_000);
-    await pushToMember(doc.id, {
-      title: "Membership expiring soon",
-      body: `Your membership ends in ${days} day${days === 1 ? "" : "s"}.`,
-    });
+    await pushToMember(
+      doc.id,
+      {
+        title: "Membership expiring soon",
+        body: `Your membership ends in ${days} day${days === 1 ? "" : "s"}.`,
+      },
+      { route: "/profile", type: "membership_expiry" }
+    );
   }
 
   logger.info(`Warned ${expiring.size} expiring memberships.`);
@@ -234,10 +244,14 @@ export const inactivityNudge = onSchedule(
 
       if (!recent.empty) continue;
 
-      await pushToMember(member.id, {
-        title: "We have missed you",
-        body: "It has been a while. Your plan is waiting whenever you are.",
-      });
+      await pushToMember(
+        member.id,
+        {
+          title: "We have missed you",
+          body: "It has been a while. Your plan is waiting whenever you are.",
+        },
+        { route: "/plan", type: "inactivity" }
+      );
       nudged += 1;
     }
 

@@ -195,3 +195,70 @@ describe('collections nobody declared', () => {
     await assertFails(getDoc(doc(asMember(env), 'secret_notes/note-1')));
   });
 });
+
+describe('notifications inbox', () => {
+  beforeEach(async () => {
+    await seed(env, async (db) => {
+      await setDoc(doc(db, 'notifications/n-1'), {
+        memberId: 'member-1',
+        title: "You're booked",
+        body: 'Yoga',
+        type: 'booking_confirmed',
+        route: '/classes',
+        essential: true,
+        readAt: null,
+        createdAt: new Date(),
+      });
+    });
+  });
+
+  test('a member reads their own rows', async () => {
+    await assertSucceeds(getDoc(doc(asMember(env), 'notifications/n-1')));
+  });
+
+  test('a member cannot read somebody else\'s row', async () => {
+    await assertFails(
+      getDoc(doc(asMember(env, 'member-2'), 'notifications/n-1')),
+    );
+  });
+
+  test('staff can read any row', async () => {
+    await assertSucceeds(getDoc(doc(asTrainer(env), 'notifications/n-1')));
+  });
+
+  test('nobody creates or deletes a row from a client', async () => {
+    await assertFails(
+      setDoc(doc(asMember(env), 'notifications/n-2'), {
+        memberId: 'member-1',
+        title: 'Fake',
+      }),
+    );
+    await assertFails(
+      setDoc(doc(asAdmin(env), 'notifications/n-3'), {
+        memberId: 'member-1',
+        title: 'Fake',
+      }),
+    );
+    await assertFails(deleteDoc(doc(asMember(env), 'notifications/n-1')));
+  });
+
+  test('a member marks their own row read', async () => {
+    await assertSucceeds(
+      updateDoc(doc(asMember(env), 'notifications/n-1'), {
+        readAt: new Date(),
+        updatedAt: new Date(),
+      }),
+    );
+  });
+
+  test('a member cannot change the title or mark another member\'s row', async () => {
+    await assertFails(
+      updateDoc(doc(asMember(env), 'notifications/n-1'), { title: 'Edited' }),
+    );
+    await assertFails(
+      updateDoc(doc(asMember(env, 'member-2'), 'notifications/n-1'), {
+        readAt: new Date(),
+      }),
+    );
+  });
+});

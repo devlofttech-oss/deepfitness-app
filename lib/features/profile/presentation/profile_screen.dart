@@ -496,7 +496,8 @@ class _NotificationsToggleTile extends ConsumerWidget {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    'Announcements, event & class reminders',
+                    'Announcements, event & class reminders. Booking and '
+                    'membership alerts still arrive.',
                     style: theme.bodySmall?.copyWith(
                       color: AppColors.onSurfaceVariant,
                     ),
