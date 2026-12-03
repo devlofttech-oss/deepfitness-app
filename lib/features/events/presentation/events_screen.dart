@@ -1,4 +1,5 @@
 import 'package:deepfitness/app/colors.dart';
+import 'package:deepfitness/core/constants/app_constants.dart';
 import 'package:deepfitness/core/repositories/repository_failure.dart';
 import 'package:deepfitness/core/widgets/df_card.dart';
 import 'package:deepfitness/core/widgets/df_chrome.dart';
@@ -48,6 +49,7 @@ class _EventsScreenState extends ConsumerState<EventsScreen> {
     final events = ref.watch(upcomingEventsProvider);
     final rsvps = ref.watch(myRsvpsProvider).value ?? const <String>{};
     final isLapsed = ref.watch(authControllerProvider).value?.isLapsed ?? false;
+    final capped = ref.read(upcomingEventsProvider.notifier).capped;
 
     return Scaffold(
       backgroundColor: AppColors.surface,
@@ -90,13 +92,18 @@ class _EventsScreenState extends ConsumerState<EventsScreen> {
                             Insets.margin,
                             Insets.xl,
                           ),
-                          itemCount: list.length,
+                          itemCount: list.length + (capped ? 1 : 0),
                           separatorBuilder: (_, _) =>
                               const SizedBox(height: Insets.sm),
-                          itemBuilder: (context, index) => _EventCard(
-                            event: list[index],
-                            going: rsvps.contains(list[index].id),
-                          ),
+                          itemBuilder: (context, index) => index == list.length
+                              ? Text(
+                                  AppConstants.eventsCappedMessage,
+                                  style: TextStyle(color: AppColors.outline),
+                                )
+                              : _EventCard(
+                                  event: list[index],
+                                  going: rsvps.contains(list[index].id),
+                                ),
                         ),
                       ),
               ),
@@ -116,7 +123,9 @@ class _EventCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final starts = event.startsAt;
+    final now = DateTime.now();
+    final open = event.rsvpOpenAt(now);
+    final when = eventWhenLabel(event);
 
     return Material(
       color: AppColors.surfaceContainerLow,
@@ -146,10 +155,8 @@ class _EventCard extends ConsumerWidget {
                   const SizedBox(height: 6),
                   Text(
                     [
-                      if (starts != null)
-                        '${starts.day}/${starts.month} at '
-                            '${starts.hour.toString().padLeft(2, '0')}:'
-                            '${starts.minute.toString().padLeft(2, '0')}',
+                      if (event.isInProgressAt(now)) 'Happening now',
+                      if (when.isNotEmpty) when,
                       if (event.venue.isNotEmpty) event.venue,
                     ].join(' · '),
                     style: TextStyle(color: AppColors.onSurfaceVariant),
@@ -166,26 +173,46 @@ class _EventCard extends ConsumerWidget {
                   Align(
                     alignment: Alignment.centerLeft,
                     child: FilledButton.tonalIcon(
-                      onPressed: () async {
-                        final ok = await ref
-                            .read(rsvpControllerProvider.notifier)
-                            .toggle(eventId: event.id, going: going);
-                        if (!context.mounted || ok) return;
-                        final error = ref.read(rsvpControllerProvider).error;
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              error is RepositoryFailure
-                                  ? error.message
-                                  : 'Could not update RSVP. Try again.',
-                            ),
-                          ),
-                        );
-                      },
+                      // Closed once the event has started; the rules
+                      // refuse a late change as well.
+                      onPressed: !open
+                          ? null
+                          : () async {
+                              final ok = await ref
+                                  .read(rsvpControllerProvider.notifier)
+                                  .toggle(
+                                    eventId: event.id,
+                                    going: going,
+                                    startsAt: event.startsAt,
+                                  );
+                              if (!context.mounted || ok) return;
+                              final error = ref
+                                  .read(rsvpControllerProvider)
+                                  .error;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    error is RepositoryFailure
+                                        ? error.message
+                                        : 'Could not update RSVP. Try again.',
+                                  ),
+                                ),
+                              );
+                            },
                       icon: Icon(
-                        going ? Icons.check_circle : Icons.add_circle_outline,
+                        !open
+                            ? Icons.lock_outline
+                            : going
+                            ? Icons.check_circle
+                            : Icons.add_circle_outline,
                       ),
-                      label: Text(going ? "You're going" : 'Count me in'),
+                      label: Text(
+                        !open
+                            ? (going ? "You're going · closed" : 'RSVPs closed')
+                            : going
+                            ? "You're going"
+                            : 'Count me in',
+                      ),
                       style: FilledButton.styleFrom(
                         backgroundColor: going
                             ? AppColors.success.withValues(alpha: 0.18)

@@ -24,6 +24,10 @@ service cloud.firestore {
       return /databases/$(database)/documents/members/$(uid);
     }
 
+    function eventPath(eventId) {
+      return /databases/$(database)/documents/events/$(eventId);
+    }
+
     function assignedPlanPath(planId) {
       return /databases/$(database)/documents/assigned_plans/$(planId);
     }
@@ -140,14 +144,20 @@ service cloud.firestore {
       allow write: if isStaff();
     }
 
-    // One RSVP per member per event, and only their own.
+    // One RSVP per member per event, and only their own. A member can make
+    // or withdraw one only before the event starts; staff can remove one
+    // at any time. No client updates, so reminderSentAt is function-only.
     match /event_rsvps/{id} {
       allow read:   if isStaff() || isSelf(resource.data.memberId);
       allow create: if isSelf(incoming().memberId)
-                    && isActiveMember(request.auth.uid);
+                    && isActiveMember(request.auth.uid)
+                    && get(eventPath(incoming().eventId)).data.startsAt
+                         > request.time;
       allow delete: if isStaff()
                     || (isSelf(resource.data.memberId)
-                        && isActiveMember(request.auth.uid));
+                        && isActiveMember(request.auth.uid)
+                        && get(eventPath(resource.data.eventId)).data.startsAt
+                             > request.time);
       allow update: if false;
     }
 

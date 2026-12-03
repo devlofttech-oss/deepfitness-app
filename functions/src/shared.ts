@@ -124,16 +124,27 @@ export async function pushToTokens(
   return response.successCount;
 }
 
+/** Options for a push to one member. */
+export interface PushOptions {
+  /**
+   * Sent even when the member has turned notifications off. Only for pushes
+   * a member must not miss, such as an event they are going to changing.
+   * Defaults to false: reminders and nudges honour the toggle.
+   */
+  essential?: boolean;
+}
+
 /** Sends to one member, honouring their notification preference. */
 export async function pushToMember(
   memberId: string,
   notification: { title: string; body: string },
-  data: Record<string, string> = {}
+  data: Record<string, string> = {},
+  options: PushOptions = {}
 ): Promise<number> {
   const doc = await db.collection(Collections.members).doc(memberId).get();
   const member = doc.data();
   if (!member) return 0;
-  if (member.notificationsEnabled === false) return 0;
+  if (member.notificationsEnabled === false && !options.essential) return 0;
 
   const tokens: string[] = Array.isArray(member.fcmTokens)
     ? member.fcmTokens

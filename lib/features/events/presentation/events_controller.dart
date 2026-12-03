@@ -2,43 +2,35 @@ import 'dart:async';
 
 import 'package:deepfitness/core/constants/app_constants.dart';
 import 'package:deepfitness/core/models/event.dart';
-import 'package:deepfitness/core/repositories/base_repository.dart';
 import 'package:deepfitness/core/repositories/repository_failure.dart';
 import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:deepfitness/features/events/data/event_repository.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// Upcoming events. One page; the list asks for more as it is scrolled.
+/// Events not yet over, soonest first: one capped list, not pages.
 final upcomingEventsProvider =
     AsyncNotifierProvider<UpcomingEventsController, List<Event>>(
       UpcomingEventsController.new,
     );
 
 class UpcomingEventsController extends AsyncNotifier<List<Event>> {
-  Page<Event>? _lastPage;
+  bool _capped = false;
 
   @override
   Future<List<Event>> build() async {
-    final page = await ref.watch(eventRepositoryProvider).upcoming();
-    _lastPage = page;
-    return page.items;
+    final result = await ref.watch(eventRepositoryProvider).upcoming();
+    _capped = result.capped;
+    return result.events;
   }
 
-  bool get hasMore => _lastPage?.hasMore ?? false;
+  /// A query hit [EventRepository.listCap], so an event may be missing.
+  bool get capped => _capped;
 
-  /// Appends the next page. Never a full collection read.
-  Future<void> loadMore() async {
-    final cursor = _lastPage;
-    if (cursor == null || !cursor.hasMore || state.isLoading) return;
+  /// The list is loaded whole, so there is never another page.
+  bool get hasMore => false;
 
-    final current = state.value ?? const <Event>[];
-    final next = await ref
-        .read(eventRepositoryProvider)
-        .upcoming(startAfter: cursor.lastDocument);
-
-    _lastPage = next;
-    state = AsyncData([...current, ...next.items]);
-  }
+  /// Kept so existing callers compile; there is nothing more to load.
+  Future<void> loadMore() async {}
 }
 
 /// One event by id, so the detail screen works from a deep link.
@@ -62,7 +54,15 @@ class RsvpController extends AsyncNotifier<void> {
   FutureOr<void> build() {}
 
   /// Toggles the member's RSVP for one event.
-  Future<bool> toggle({required String eventId, required bool going}) async {
+  ///
+  /// Refused once the event has started ([startsAt], checked against
+  /// [now]); the rules refuse it too, against the server clock.
+  Future<bool> toggle({
+    required String eventId,
+    required bool going,
+    DateTime? startsAt,
+    DateTime? now,
+  }) async {
     final session = ref.read(authControllerProvider).value;
     final memberId = session?.member?.id;
     if (memberId == null) return false;
@@ -71,6 +71,16 @@ class RsvpController extends AsyncNotifier<void> {
         const RepositoryFailure(
           FailureKind.permissionDenied,
           AppConstants.lapsedActionMessage,
+        ),
+        StackTrace.current,
+      );
+      return false;
+    }
+    if (startsAt != null && !rsvpWindowOpen(startsAt, now ?? DateTime.now())) {
+      state = AsyncError(
+        const RepositoryFailure(
+          FailureKind.permissionDenied,
+          AppConstants.rsvpClosedMessage,
         ),
         StackTrace.current,
       );

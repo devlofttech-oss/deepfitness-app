@@ -239,13 +239,25 @@ class AdminRepository extends BaseRepository {
 
   // ----------------------------------------------------------------- events
 
+  /// Creates or edits an event.
+  ///
+  /// `endsAt` is always written: left blank, or not after the start, it
+  /// becomes the start plus [kDefaultEventLength]. That is how events
+  /// saved before `endsAt` existed pick it up on their next edit. The
+  /// reminder offset is clamped to the allowed range.
   Future<void> saveEvent(Event event, {required String authorId}) {
     return guard(() async {
       final collection = firestore.collection(Collections.events);
+      final starts = event.startsAt;
+      final ends = starts == null
+          ? null
+          : (event.endsAt != null && event.endsAt!.isAfter(starts)
+                ? event.endsAt!
+                : starts.add(kDefaultEventLength));
       final data = {
         ...event.toFirestore(),
-        if (event.startsAt != null)
-          'startsAt': Timestamp.fromDate(event.startsAt!),
+        if (starts != null) 'startsAt': Timestamp.fromDate(starts),
+        if (ends != null) 'endsAt': Timestamp.fromDate(ends),
       };
       if (event.id.isEmpty) {
         await collection.add({

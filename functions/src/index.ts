@@ -7,8 +7,10 @@
 export { onMemberCreate, setUserRole, createMember } from "./members";
 export { sendAnnouncement } from "./announcements";
 export { onBookingCancelled } from "./bookings";
+export { onEventUpdated } from "./events";
 export {
   dailyReminders,
+  eventReminders,
   inactivityNudge,
   lapseExpiredMemberships,
 } from "./scheduled";

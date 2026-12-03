@@ -1,4 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:deepfitness/core/models/event.dart';
 import 'package:deepfitness/core/repositories/base_repository.dart';
 import 'package:deepfitness/features/auth/data/member_repository.dart';
@@ -12,25 +11,59 @@ final eventRepositoryProvider = Provider<EventRepository>(
 class EventRepository extends BaseRepository {
   const EventRepository(super.firestore);
 
-  /// One page of upcoming events, soonest first.
-  ///
-  /// Filtered to `startsAt >= now` so a finished event drops off without
-  /// anyone having to tidy it up.
-  Future<Page<Event>> upcoming({
-    int limit = 20,
-    DocumentSnapshot<Map<String, dynamic>>? startAfter,
-    DateTime? now,
-  }) {
-    final query = notDeleted(firestore.collection(Collections.events))
-        .where('startsAt', isGreaterThanOrEqualTo: now ?? DateTime.now())
-        .orderBy('startsAt');
+  /// Most events either upcoming query reads. The whole list, not a page.
+  static const listCap = 50;
 
-    return paginate<Event>(
-      query,
-      map: (doc) => Event.fromFirestore(doc, null),
-      limit: limit,
-      startAfter: startAfter,
-    );
+  /// Events not yet over, soonest first: those still to start, and those
+  /// in progress (started, `endsAt` still ahead).
+  ///
+  /// Two capped reads merged in memory rather than one cursor page: the
+  /// in-progress events exist only on the `endsAt` query, and a cursor
+  /// from one query is not a cursor for the other. At one gym's scale the
+  /// whole list fits under the cap; `capped` says when it might not.
+  /// Events saved before `endsAt` existed appear until they start.
+  Future<({List<Event> events, bool capped})> upcoming({DateTime? now}) {
+    return guard(() async {
+      final at = now ?? DateTime.now();
+      final events = notDeleted(firestore.collection(Collections.events));
+
+      final results = await Future.wait([
+        events
+            .where('startsAt', isGreaterThanOrEqualTo: at)
+            .orderBy('startsAt')
+            .limit(listCap)
+            .get(),
+        events
+            .where('endsAt', isGreaterThanOrEqualTo: at)
+            .orderBy('endsAt')
+            .limit(listCap)
+            .get(),
+      ]);
+
+      final byId = <String, Event>{};
+      for (final snapshot in results) {
+        for (final doc in snapshot.docs) {
+          final event = Event.fromFirestore(doc, null);
+          // Checked again after the merge, so a rules change can never
+          // let a deleted event through.
+          if (event.base.isDeleted) continue;
+          byId[event.id] = event;
+        }
+      }
+
+      final merged = byId.values.toList()
+        ..sort((a, b) {
+          final x = a.startsAt, y = b.startsAt;
+          if (x == null && y == null) return 0;
+          if (x == null || y == null) return x == null ? 1 : -1;
+          return x.compareTo(y);
+        });
+
+      return (
+        events: merged,
+        capped: results.any((snapshot) => snapshot.docs.length >= listCap),
+      );
+    });
   }
 
   /// One event, for a deep link straight into the detail screen.

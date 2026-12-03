@@ -1,7 +1,8 @@
-import { Timestamp } from "firebase-admin/firestore";
+import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { logger } from "firebase-functions";
 
+import { REMINDER_HORIZON_MS, reminderDue } from "./event_rules";
 import {
   Collections,
   db,
@@ -13,7 +14,8 @@ import {
 const TIMEZONE = "Asia/Kolkata";
 
 /**
- * Class reminders, event reminders and membership-expiry warnings.
+ * Class reminders and membership-expiry warnings. Event reminders have
+ * their own offset per event, so they run in `eventReminders` below.
  *
  * None of these writes a document that would re-trigger this function — the
  * usual cause of a surprise bill.
@@ -27,7 +29,6 @@ export const dailyReminders = onSchedule(
     // Independent jobs: one failing must not stop the others.
     for (const job of [
       () => remindClassBookings(now, tomorrow),
-      () => remindEventRsvps(now, tomorrow),
       () => warnExpiringMemberships(),
     ]) {
       try {
@@ -99,31 +100,92 @@ async function remindClassBookings(now: Timestamp, tomorrow: Timestamp) {
   logger.info(`Class reminders sent for ${sessions.size} sessions.`);
 }
 
-/** Members who RSVPed to an event starting in the next 24 hours. */
-async function remindEventRsvps(now: Timestamp, tomorrow: Timestamp) {
-  const events = await db
-    .collection(Collections.events)
-    .where("startsAt", ">=", now)
-    .where("startsAt", "<=", tomorrow)
-    .get();
-
-  for (const event of events.docs) {
-    const rsvps = await db
-      .collection(Collections.eventRsvps)
-      .where("eventId", "==", event.id)
+/**
+ * Event reminders, at the offset each event sets (default 24 hours).
+ *
+ * Runs every 15 minutes, but the poll interval is not the eligibility
+ * window: an RSVP is reminded on any run after its reminder time and before
+ * the event starts, so a late or skipped run still sends on the next tick.
+ *
+ * Each send is claimed first: a transaction stamps `reminderSentAt` on the
+ * RSVP, and only the run that wrote the stamp pushes. Two overlapping runs
+ * cannot both send. The stamp is written even when the member has turned
+ * pushes off, so turning them back on never produces a stale reminder.
+ */
+export const eventReminders = onSchedule(
+  { schedule: "every 15 minutes", timeZone: TIMEZONE },
+  async () => {
+    const nowMs = Date.now();
+    const events = await db
+      .collection(Collections.events)
+      .where("startsAt", ">", Timestamp.fromMillis(nowMs))
+      .where("startsAt", "<=", Timestamp.fromMillis(nowMs + REMINDER_HORIZON_MS))
       .get();
 
-    const title = String(event.data().title ?? "a gym event");
-    for (const rsvp of rsvps.docs) {
-      await pushToMember(
-        String(rsvp.data().memberId ?? ""),
-        { title: "Tomorrow at the gym", body: `${title} is on tomorrow.` },
-        { route: "/events", type: "event_reminder", eventId: event.id }
-      );
-    }
-  }
+    let sent = 0;
+    for (const event of events.docs) {
+      const data = event.data();
+      // A missing deletedAt is not a deletion, so this is checked here
+      // rather than with an equality filter that would hide those events.
+      if (data.deletedAt != null) continue;
 
-  logger.info(`Event reminders sent for ${events.size} events.`);
+      const startsAt = data.startsAt as Timestamp | undefined;
+      if (!startsAt) continue;
+      if (!reminderDue(startsAt.toMillis(), data.reminderMinutesBefore, nowMs)) {
+        continue;
+      }
+
+      const rsvps = await db
+        .collection(Collections.eventRsvps)
+        .where("eventId", "==", event.id)
+        .get();
+
+      const title = String(data.title ?? "A gym event");
+      // The time actually left, which a late run makes shorter than the offset.
+      const minutesLeft = Math.max(
+        1,
+        Math.round((startsAt.toMillis() - nowMs) / 60_000)
+      );
+      for (const rsvp of rsvps.docs) {
+        try {
+          const claimed = await db.runTransaction(async (tx) => {
+            const fresh = await tx.get(rsvp.ref);
+            if (!fresh.exists || fresh.data()?.reminderSentAt != null) {
+              return false;
+            }
+            tx.update(rsvp.ref, { reminderSentAt: FieldValue.serverTimestamp() });
+            return true;
+          });
+          if (!claimed) continue;
+
+          await pushToMember(
+            String(rsvp.data().memberId ?? ""),
+            {
+              title: "Coming up at the gym",
+              body: `${title} starts ${describeOffset(minutesLeft)}.`,
+            },
+            { route: `/events/${event.id}`, type: "event_reminder", eventId: event.id }
+          );
+          sent += 1;
+        } catch (error) {
+          logger.warn(`Event reminder failed for ${rsvp.id}.`, error);
+        }
+      }
+    }
+
+    logger.info(`Event reminders: ${sent} sent across ${events.size} events.`);
+  }
+);
+
+/** "in 2 hours", "tomorrow", "in 3 days": how far off the event is. */
+function describeOffset(minutes: number): string {
+  if (minutes < 60) return `in ${minutes} minutes`;
+  if (minutes < 1440) {
+    const hours = Math.round(minutes / 60);
+    return `in ${hours} hour${hours === 1 ? "" : "s"}`;
+  }
+  if (minutes < 2880) return "tomorrow";
+  return `in ${Math.round(minutes / 1440)} days`;
 }
 
 /** Active memberships ending within the next week. */

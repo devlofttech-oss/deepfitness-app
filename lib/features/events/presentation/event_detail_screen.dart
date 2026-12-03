@@ -51,7 +51,7 @@ class _EventBody extends ConsumerWidget {
   Future<void> _toggleRsvp(BuildContext context, WidgetRef ref) async {
     final ok = await ref
         .read(rsvpControllerProvider.notifier)
-        .toggle(eventId: event.id, going: going);
+        .toggle(eventId: event.id, going: going, startsAt: event.startsAt);
     if (!context.mounted || ok) return;
     final error = ref.read(rsvpControllerProvider).error;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -67,7 +67,9 @@ class _EventBody extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final starts = event.startsAt;
+    final now = DateTime.now();
+    final open = event.rsvpOpenAt(now);
+    final when = eventWhenLabel(event);
     final isLapsed = ref.watch(authControllerProvider).value?.isLapsed ?? false;
 
     return ListView(
@@ -90,13 +92,11 @@ class _EventBody extends ConsumerWidget {
                 style: Theme.of(context).textTheme.headlineSmall,
               ),
               const SizedBox(height: 12),
-              if (starts != null)
-                _DetailRow(
-                  icon: Icons.schedule,
-                  text:
-                      '${starts.day}/${starts.month}/${starts.year} at '
-                      '${starts.hour.toString().padLeft(2, '0')}:'
-                      '${starts.minute.toString().padLeft(2, '0')}',
+              if (when.isNotEmpty) _DetailRow(icon: Icons.schedule, text: when),
+              if (event.isInProgressAt(now))
+                const _DetailRow(
+                  icon: Icons.play_circle_outline,
+                  text: 'Happening now',
                 ),
               if (event.venue.isNotEmpty)
                 _DetailRow(icon: Icons.place_outlined, text: event.venue),
@@ -109,7 +109,15 @@ class _EventBody extends ConsumerWidget {
                 const DfLapsedBanner(),
                 const SizedBox(height: Insets.md),
               ],
-              if (busy)
+              if (!open)
+                DfSecondaryButton(
+                  label: going
+                      ? "You're going · RSVPs are closed"
+                      : 'RSVPs are closed · this event has started',
+                  icon: Icons.lock_outline,
+                  onPressed: null,
+                )
+              else if (busy)
                 const Center(child: CircularProgressIndicator())
               else if (going)
                 DfSecondaryButton(

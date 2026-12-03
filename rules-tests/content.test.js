@@ -96,6 +96,75 @@ describe('events and RSVPs', () => {
       }),
     );
   });
+
+  test('a member cannot stamp an RSVP as reminded', async () => {
+    await seed(env, (db) =>
+      setDoc(doc(db, 'event_rsvps/event-1_member-1'), {
+        eventId: 'event-1',
+        memberId: 'member-1',
+      }),
+    );
+
+    await assertFails(
+      updateDoc(doc(asMember(env), 'event_rsvps/event-1_member-1'), {
+        reminderSentAt: new Date(),
+      }),
+    );
+  });
+});
+
+describe('RSVP lock at the start time', () => {
+  beforeEach(async () => {
+    await seed(env, async (db) => {
+      await setDoc(doc(db, 'events/past-1'), {
+        title: 'Yesterday',
+        startsAt: new Date(Date.now() - 86_400_000),
+        deletedAt: null,
+      });
+      await setDoc(doc(db, 'event_rsvps/past-1_member-1'), {
+        eventId: 'past-1',
+        memberId: 'member-1',
+      });
+    });
+  });
+
+  test('a member cannot RSVP once the event has started', async () => {
+    await assertFails(
+      setDoc(doc(asMember(env, 'member-2'), 'event_rsvps/past-1_member-2'), {
+        eventId: 'past-1',
+        memberId: 'member-2',
+      }),
+    );
+  });
+
+  test('a member cannot withdraw once the event has started', async () => {
+    await assertFails(
+      deleteDoc(doc(asMember(env), 'event_rsvps/past-1_member-1')),
+    );
+  });
+
+  test('staff can still remove an RSVP after the start', async () => {
+    await assertSucceeds(
+      deleteDoc(doc(asTrainer(env), 'event_rsvps/past-1_member-1')),
+    );
+  });
+
+  test('a lapsed member cannot RSVP even before the start', async () => {
+    await seed(env, (db) =>
+      setDoc(doc(db, 'members/member-1'), {
+        name: 'Asha',
+        role: 'member',
+        membershipStatus: 'lapsed',
+      }),
+    );
+
+    await assertFails(
+      setDoc(doc(asMember(env), 'event_rsvps/event-1_member-1'), {
+        eventId: 'event-1',
+        memberId: 'member-1',
+      }),
+    );
+  });
 });
 
 describe('announcements', () => {
