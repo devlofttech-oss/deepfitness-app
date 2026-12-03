@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:deepfitness/app/theme.dart';
 import 'package:deepfitness/core/constants/app_constants.dart';
 import 'package:deepfitness/core/models/assigned_plan.dart';
@@ -79,6 +81,23 @@ void main() {
 
     test('no expiry date on an active membership is not lapsed', () {
       expect(member().isLapsed, isFalse);
+    });
+
+    test('isLapsed is independent of any sign-out API', () {
+      // Lapse is state on the member document, never a sign-out. The model
+      // must stay free of any auth dependency so nothing can wire one in.
+      final source = File('lib/core/models/member.dart').readAsStringSync();
+      expect(source, isNot(contains('firebase_auth')));
+      expect(source, isNot(contains('signOut')));
+
+      // A lapsed member's session is still signed in and ready.
+      final lapsed = member(
+        expiry: DateTime.now().subtract(const Duration(days: 1)),
+      );
+      final session = AuthSession(stage: AuthStage.ready, member: lapsed);
+      expect(session.isLapsed, isTrue);
+      expect(session.isSignedIn, isTrue);
+      expect(session.stage, AuthStage.ready);
     });
   });
 
@@ -280,5 +299,61 @@ void main() {
       expect(find.text('Mobile number'), findsOneWidget);
       expect(find.text('GET VERIFICATION CODE'), findsOneWidget);
     });
+
+    testWidgets(
+      'signup blocks an invalid email and a short password before the network',
+      (tester) async {
+        // Any read of the auth service means the form let a request through.
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              authServiceProvider.overrideWith(
+                (ref) => throw StateError('auth service must not be reached'),
+              ),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.dark,
+              home: const SignInScreen(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('NEW MEMBER? CREATE ACCOUNT'));
+        await tester.pumpAndSettle();
+
+        Finder field(String label) =>
+            find.widgetWithText(TextFormField, label);
+
+        await tester.enterText(field('Full name'), 'Asha Rao');
+        await tester.enterText(field('Email'), 'asha.example.com');
+        await tester.enterText(field('Password'), '12345');
+        await tester.enterText(field('Confirm password'), '12345');
+
+        final submit = find.text('CREATE ACCOUNT');
+        await tester.ensureVisible(submit);
+        await tester.tap(submit);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Enter a valid email address.'), findsOneWidget);
+        expect(
+          find.text('Password must be at least $kMinPasswordLength characters.'),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+
+        // Mismatched confirmation is also caught on the device.
+        await tester.enterText(field('Email'), 'asha@example.com');
+        await tester.enterText(field('Password'), '123456');
+        await tester.enterText(field('Confirm password'), '654321');
+        await tester.ensureVisible(submit);
+        await tester.tap(submit);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Enter a valid email address.'), findsNothing);
+        expect(find.text('Passwords do not match.'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }
