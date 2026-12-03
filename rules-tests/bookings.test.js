@@ -16,6 +16,10 @@ import {
   seed,
 } from './helpers.js';
 
+// Skipped when testing firestore.transition.rules, whose booking rules
+// are the pre-lockdown ones covered by transition-bookings.test.js.
+const transition = (process.env.RULES_FILE ?? '').includes('transition');
+
 let env;
 
 beforeAll(async () => {
@@ -40,7 +44,7 @@ beforeEach(async () => {
   });
 });
 
-describe('class sessions', () => {
+describe.skipIf(transition)('class sessions', () => {
   test('a member reads the timetable', async () => {
     await assertSucceeds(
       getDoc(doc(asMember(env), 'class_sessions/session-1')),
@@ -109,7 +113,7 @@ describe('class sessions', () => {
   });
 });
 
-describe('bookings', () => {
+describe.skipIf(transition)('bookings', () => {
   const ownRow = {
     sessionId: 'session-1',
     memberId: 'member-1',

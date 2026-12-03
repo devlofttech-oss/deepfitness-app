@@ -15,7 +15,7 @@ export async function createTestEnv() {
     // misconfigured host cannot touch real member data.
     projectId: 'demo-deepfitness',
     firestore: {
-      rules: readFileSync('../firestore.rules', 'utf8'),
+      rules: readFileSync(process.env.RULES_FILE ?? '../firestore.rules', 'utf8'),
       host: '127.0.0.1',
       port: 8080,
     },
