@@ -8,6 +8,7 @@ import 'package:deepfitness/core/widgets/df_chrome.dart';
 import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:deepfitness/features/workout_plan/application/assigned_plan_controller.dart';
 import 'package:deepfitness/features/workout_plan/presentation/skip_reason_sheet.dart';
+import 'package:deepfitness/core/widgets/df_looping_video.dart';
 import 'package:deepfitness/core/widgets/df_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -126,8 +127,13 @@ class _ExerciseScreenState extends ConsumerState<ExerciseScreen> {
             Insets.xl,
           ),
           children: [
-            if (exercise.stillUrl != null)
-              _Demonstration(url: exercise.stillUrl!),
+            if (exercise.stillUrl != null || exercise.videoUrl != null)
+              _Demonstration(
+                stillUrl: exercise.stillUrl,
+                // A trainer's own photo is a deliberate choice, so it is
+                // shown as it is rather than covered by the pack's clip.
+                videoUrl: exercise.photoUrl == null ? exercise.videoUrl : null,
+              ),
             const SizedBox(height: Insets.md),
             Text(exercise.name.toUpperCase(), style: theme.headlineLarge),
             const SizedBox(height: Insets.xs),
@@ -157,6 +163,10 @@ class _ExerciseScreenState extends ConsumerState<ExerciseScreen> {
                   color: AppColors.onSurfaceVariant,
                 ),
               ),
+            ],
+            if (exercise.instructions.isNotEmpty) ...[
+              const SizedBox(height: Insets.md),
+              _Instructions(steps: exercise.instructions),
             ],
             if (exercise.note.isNotEmpty) ...[
               const SizedBox(height: Insets.md),
@@ -226,7 +236,8 @@ class _ExerciseScreenState extends ConsumerState<ExerciseScreen> {
   }
 }
 
-/// The demonstration still for the current exercise.
+/// The demonstration for the current exercise: the looping clip where the
+/// exercise has one, else its still.
 ///
 /// Square, because the animation pack is square and cropping a body
 /// demonstration to a letterbox cuts off the head and the feet — which is
@@ -236,9 +247,10 @@ class _ExerciseScreenState extends ConsumerState<ExerciseScreen> {
 /// It reserves its space before the image arrives, so the controls under it
 /// do not jump once the network answers.
 class _Demonstration extends StatelessWidget {
-  const _Demonstration({required this.url});
+  const _Demonstration({this.stillUrl, this.videoUrl});
 
-  final String url;
+  final String? stillUrl;
+  final String? videoUrl;
 
   @override
   Widget build(BuildContext context) {
@@ -253,7 +265,9 @@ class _Demonstration extends StatelessWidget {
               color: AppColors.surfaceContainerLow,
               // A missing demonstration is not worth an error state: the
               // name, the sets and the instructions are all still there.
-              child: DfNetworkImage(url: url),
+              child: videoUrl == null
+                  ? DfNetworkImage(url: stillUrl)
+                  : DfLoopingVideo(videoUrl: videoUrl!, posterUrl: stillUrl),
             ),
           ),
         ),
@@ -321,6 +335,46 @@ class _SetGrid extends StatelessWidget {
           ),
         );
       }),
+    );
+  }
+}
+
+/// The pack's step-by-step coaching, numbered.
+class _Instructions extends StatelessWidget {
+  const _Instructions({required this.steps});
+
+  final List<String> steps;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context).textTheme;
+    return DfCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const DfLabel('How to do it', colour: AppColors.primaryContainer),
+          const SizedBox(height: Insets.sm),
+          for (var i = 0; i < steps.length; i++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: Insets.xs),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 24,
+                    child: Text(
+                      '${i + 1}.',
+                      style: theme.bodyMedium?.copyWith(
+                        color: AppColors.primaryContainer,
+                      ),
+                    ),
+                  ),
+                  Expanded(child: Text(steps[i], style: theme.bodyMedium)),
+                ],
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

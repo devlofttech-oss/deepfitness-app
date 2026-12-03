@@ -36,6 +36,7 @@ class PlanExercise {
     this.sets = 3,
     this.reps = 10,
     this.note = '',
+    this.instructions = const [],
   });
 
   factory PlanExercise.fromMap(Map<String, dynamic> data) {
@@ -50,6 +51,7 @@ class PlanExercise {
       sets: readInt(data['sets'], 3),
       reps: readInt(data['reps'], 10),
       note: (data['note'] as String?) ?? '',
+      instructions: readStringList(data['instructions']),
     );
   }
 
@@ -70,6 +72,7 @@ class PlanExercise {
       sets: item?.sets ?? exercise.defaultSets,
       reps: item?.reps ?? exercise.defaultReps,
       note: item?.note ?? '',
+      instructions: exercise.instructions,
     );
   }
 
@@ -91,6 +94,9 @@ class PlanExercise {
   /// The trainer's note for this exercise in this plan. Empty when none.
   final String note;
 
+  /// How to do it, step by step, as the library had it when assigned.
+  final List<String> instructions;
+
   /// The still to show before anything plays. A hand-uploaded photo wins
   /// over the pack's poster, as it does in the library.
   String? get stillUrl => photoUrl ?? posterUrl;
@@ -106,6 +112,7 @@ class PlanExercise {
     'sets': sets,
     'reps': reps,
     'note': note,
+    'instructions': instructions,
   };
 }
 

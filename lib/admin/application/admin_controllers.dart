@@ -1,3 +1,4 @@
+import 'package:deepfitness/admin/application/exercise_search.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:deepfitness/admin/data/admin_repository.dart';
 import 'package:deepfitness/core/repositories/base_repository.dart';
@@ -78,7 +79,11 @@ class AdminExercisesList extends PagedAdminList<Exercise> {
   Future<Page<Exercise>> fetch(
     AdminRepository repository, {
     DocumentSnapshot<Map<String, dynamic>>? startAfter,
-  }) => repository.exercises(startAfter: startAfter);
+  }) => repository.exercises(
+    startAfter: startAfter,
+    // The whole library in one read, so search covers all of it.
+    limit: kExerciseLibraryLimit,
+  );
 }
 
 final adminPlansProvider =

@@ -9,7 +9,7 @@
   "scripts": {
     "build": "tsc",
     "build:watch": "tsc --watch",
-    "test": "tsc && node --test lib/event_rules.test.js lib/booking_decision.test.js lib/push_batches.test.js",
+    "test": "tsc && node --test lib/event_rules.test.js lib/booking_decision.test.js lib/push_batches.test.js tools/import-exercises.test.js",
     "lint": "eslint --ext .ts src",
     "serve": "npm run build && firebase emulators:start --only functions",
     "deploy": "firebase deploy --only functions",

@@ -1,4 +1,5 @@
 import 'package:deepfitness/admin/application/admin_controllers.dart';
+import 'package:deepfitness/admin/application/exercise_search.dart';
 import 'package:deepfitness/admin/domain/plan_assignment.dart';
 import 'package:deepfitness/admin/presentation/admin_shell.dart';
 import 'package:deepfitness/admin/presentation/deleted_items_dialog.dart';
@@ -265,6 +266,8 @@ class _ItemDraft {
 
 class _PlanBuilderDialogState extends State<_PlanBuilderDialog> {
   late final _title = TextEditingController(text: widget.existing?.title ?? '');
+  final _search = TextEditingController();
+  String? _group;
   late final Map<String, Exercise> _byId = {
     for (final exercise in widget.library) exercise.id: exercise,
   };
@@ -305,6 +308,7 @@ class _PlanBuilderDialogState extends State<_PlanBuilderDialog> {
   @override
   void dispose() {
     _title.dispose();
+    _search.dispose();
     for (final draft in _drafts) {
       draft.dispose();
     }
@@ -341,17 +345,70 @@ class _PlanBuilderDialogState extends State<_PlanBuilderDialog> {
                 children: [
                   // Left: the library. Right: the plan, in order.
                   SizedBox(
-                    width: 240,
-                    child: ListView(
+                    width: 300,
+                    child: Column(
                       children: [
-                        for (final exercise in widget.library)
-                          CheckboxListTile(
-                            dense: true,
-                            value: _isPicked(exercise.id),
-                            title: Text(exercise.name),
-                            onChanged: (checked) =>
-                                _toggle(exercise, checked ?? false),
+                        TextField(
+                          controller: _search,
+                          onChanged: (_) => setState(() {}),
+                          decoration: const InputDecoration(
+                            prefixIcon: Icon(Icons.search),
+                            hintText: 'Search exercises',
+                            isDense: true,
                           ),
+                        ),
+                        DropdownButtonFormField<String?>(
+                          initialValue: _group,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Muscle group',
+                            isDense: true,
+                          ),
+                          items: [
+                            const DropdownMenuItem(
+                              value: null,
+                              child: Text('All'),
+                            ),
+                            for (final name in usedMuscleGroups(widget.library))
+                              DropdownMenuItem(value: name, child: Text(name)),
+                          ],
+                          onChanged: (value) => setState(() => _group = value),
+                        ),
+                        const SizedBox(height: 8),
+                        Expanded(
+                          child: Builder(
+                            builder: (context) {
+                              final shown = searchExercises(
+                                widget.library,
+                                query: _search.text,
+                                group: _group,
+                              );
+                              if (shown.isEmpty) {
+                                return const Center(
+                                  child: Text('No exercise matches.'),
+                                );
+                              }
+                              // Built lazily: the library can be hundreds
+                              // of rows long.
+                              return ListView.builder(
+                                itemCount: shown.length,
+                                itemBuilder: (context, index) {
+                                  final exercise = shown[index];
+                                  return CheckboxListTile(
+                                    dense: true,
+                                    value: _isPicked(exercise.id),
+                                    title: Text(exercise.name),
+                                    subtitle: exercise.muscleGroup.isEmpty
+                                        ? null
+                                        : Text(exercise.muscleGroup),
+                                    onChanged: (checked) =>
+                                        _toggle(exercise, checked ?? false),
+                                  );
+                                },
+                              );
+                            },
+                          ),
+                        ),
                       ],
                     ),
                   ),
