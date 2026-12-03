@@ -28,6 +28,16 @@ service cloud.firestore {
       return /databases/$(database)/documents/events/$(eventId);
     }
 
+    function sessionPath(sessionId) {
+      return /databases/$(database)/documents/class_sessions/$(sessionId);
+    }
+
+    // A session with no status field is scheduled. A cancelled one cannot
+    // be booked by any client, old or new; reopening it is an Admin SDK job.
+    function sessionNotCancelled(sessionId) {
+      return get(sessionPath(sessionId)).data.get('status', 'scheduled') != 'cancelled';
+    }
+
     function assignedPlanPath(planId) {
       return /databases/$(database)/documents/assigned_plans/$(planId);
     }
@@ -175,7 +185,10 @@ service cloud.firestore {
 
       allow read:   if isSignedIn();
       allow create, delete: if isStaff();
-      allow update: if isStaff() || (isSignedIn() && onlyCountersChanged());
+      allow update: if isStaff()
+                    || (isSignedIn()
+                        && onlyCountersChanged()
+                        && resource.data.get('status', 'scheduled') != 'cancelled');
     }
 
     // A member books and cancels for themselves. Promotion off the
@@ -190,10 +203,38 @@ service cloud.firestore {
       allow read:   if isStaff() || isSelf(resource.data.memberId);
       allow create: if isSelf(incoming().memberId)
                     && incoming().status in ['booked', 'waitlisted']
-                    && isActiveMember(request.auth.uid);
+                    && isActiveMember(request.auth.uid)
+                    && sessionNotCancelled(incoming().sessionId);
       allow update: if isStaff()
                     || (isSelf(resource.data.memberId) && onlyCancelled());
       allow delete: if isStaff();
+    }
+
+    // App switches read by every signed-in client. `bookingCallable` moves
+    // booking to the server; a missing document means the old path.
+    match /config/app {
+      allow read:  if isSignedIn();
+      allow write: if isStaff();
+    }
+
+    // One broken-video report per member per class. The id is bound to the
+    // caller, so nobody can file a report in someone else's name.
+    match /video_reports/{id} {
+      // A get of a missing report is allowed so the app can check before
+      // it creates; it reveals nothing but that no such report exists.
+      allow get:    if isStaff()
+                    || (isSignedIn()
+                        && (resource == null
+                            || resource.data.memberId == request.auth.uid));
+      allow list:   if isStaff()
+                    || (isSignedIn() && resource.data.memberId == request.auth.uid);
+      allow create: if isSignedIn()
+                    && isSelf(incoming().memberId)
+                    && incoming().classId is string
+                    && incoming().classId.size() > 0
+                    && incoming().videoId is string
+                    && id == incoming().classId + '_' + request.auth.uid;
+      allow update, delete: if false;
     }
 
     // Written by the sendAnnouncement function with the Admin SDK, which

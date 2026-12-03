@@ -237,3 +237,141 @@ describe('bookings', () => {
     );
   });
 });
+
+describe('cancelled sessions', () => {
+  beforeEach(async () => {
+    await seed(env, async (db) => {
+      await setDoc(doc(db, 'class_sessions/session-x'), {
+        classId: 'class-1',
+        capacity: 2,
+        bookedCount: 0,
+        waitlistCount: 0,
+        status: 'cancelled',
+        startsAt: new Date('2027-01-01'),
+        deletedAt: null,
+      });
+      await setDoc(doc(db, 'bookings/session-x_member-1'), {
+        sessionId: 'session-x',
+        memberId: 'member-1',
+        status: 'booked',
+        position: 0,
+      });
+    });
+  });
+
+  test('a member cannot book a cancelled session', async () => {
+    await assertFails(
+      setDoc(doc(asMember(env, 'member-2'), 'bookings/session-x_member-2'), {
+        sessionId: 'session-x',
+        memberId: 'member-2',
+        status: 'booked',
+        position: 0,
+      }),
+    );
+  });
+
+  test('a member cannot move the counters on a cancelled session', async () => {
+    await assertFails(
+      updateDoc(doc(asMember(env), 'class_sessions/session-x'), {
+        bookedCount: 1,
+        updatedAt: new Date(),
+      }),
+    );
+  });
+
+  test('a session with no status is still bookable', async () => {
+    // session-1 was written before the status field existed.
+    await assertSucceeds(
+      setDoc(doc(asMember(env), 'bookings/session-1_member-1'), {
+        sessionId: 'session-1',
+        memberId: 'member-1',
+        status: 'booked',
+        position: 0,
+      }),
+    );
+  });
+
+  test('a member can still cancel their own row on a cancelled session', async () => {
+    await assertSucceeds(
+      updateDoc(doc(asMember(env), 'bookings/session-x_member-1'), {
+        status: 'cancelled',
+        updatedAt: new Date(),
+      }),
+    );
+  });
+});
+
+describe('app config', () => {
+  test('any signed-in user reads it, only staff write it', async () => {
+    await seed(env, (db) =>
+      setDoc(doc(db, 'config/app'), { bookingCallable: false }),
+    );
+    await assertSucceeds(getDoc(doc(asMember(env), 'config/app')));
+    await assertFails(
+      setDoc(doc(asMember(env), 'config/app'), { bookingCallable: true }),
+    );
+    await assertSucceeds(
+      setDoc(doc(asAdmin(env), 'config/app'), { bookingCallable: true }),
+    );
+  });
+});
+
+describe('video reports', () => {
+  const report = (memberId, classId = 'class-1') => ({
+    classId,
+    memberId,
+    videoId: 'abc123',
+    provider: 'youtube',
+    createdAt: new Date(),
+  });
+
+  test('a member reports a broken video once', async () => {
+    const db = asMember(env);
+    await assertSucceeds(
+      setDoc(doc(db, 'video_reports/class-1_member-1'), report('member-1')),
+    );
+    // A second write is an update, which nobody may make.
+    await assertFails(
+      setDoc(doc(db, 'video_reports/class-1_member-1'), report('member-1')),
+    );
+  });
+
+  test('a member cannot report in somebody else\'s name', async () => {
+    await assertFails(
+      setDoc(
+        doc(asMember(env), 'video_reports/class-2_member-9'),
+        report('member-9', 'class-2'),
+      ),
+    );
+    await assertFails(
+      setDoc(
+        doc(asMember(env), 'video_reports/class-2_member-9'),
+        report('member-1', 'class-2'),
+      ),
+    );
+  });
+
+  test('a report needs a class', async () => {
+    await assertFails(
+      setDoc(doc(asMember(env), 'video_reports/_member-1'), report('member-1', '')),
+    );
+  });
+
+  test('a member can check for their own report before filing it', async () => {
+    await assertSucceeds(
+      getDoc(doc(asMember(env), 'video_reports/class-1_member-1')),
+    );
+  });
+
+  test('staff read reports, other members do not', async () => {
+    await seed(env, (db) =>
+      setDoc(doc(db, 'video_reports/class-1_member-1'), report('member-1')),
+    );
+    await assertSucceeds(
+      getDoc(doc(asTrainer(env), 'video_reports/class-1_member-1')),
+    );
+    await assertFails(
+      getDoc(doc(asMember(env, 'member-2'), 'video_reports/class-1_member-1')),
+    );
+  });
+});

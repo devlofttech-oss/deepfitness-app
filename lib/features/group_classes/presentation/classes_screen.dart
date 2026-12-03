@@ -215,9 +215,17 @@ class _ClassCard extends StatelessWidget {
                     groupClass.title.toUpperCase(),
                     style: Theme.of(context).textTheme.headlineSmall,
                   ),
-                  if (groupClass.durationMins > 0) ...[
+                  if (groupClass.durationMins > 0 ||
+                      groupClass.instructor.isNotEmpty) ...[
                     const SizedBox(height: 4),
-                    DfLabel('${groupClass.durationMins} min'),
+                    DfLabel(
+                      [
+                        if (groupClass.durationMins > 0)
+                          '${groupClass.durationMins} min',
+                        if (groupClass.instructor.isNotEmpty)
+                          groupClass.instructor,
+                      ].join(' · '),
+                    ),
                   ],
                 ],
               ),

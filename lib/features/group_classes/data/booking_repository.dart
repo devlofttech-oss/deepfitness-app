@@ -1,19 +1,79 @@
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:deepfitness/core/models/base_fields.dart';
 import 'package:deepfitness/core/models/booking.dart';
 import 'package:deepfitness/core/models/class_session.dart';
 import 'package:deepfitness/core/repositories/base_repository.dart';
+import 'package:deepfitness/core/repositories/functions_failure.dart';
 import 'package:deepfitness/core/repositories/repository_failure.dart';
+import 'package:deepfitness/core/services/functions_provider.dart';
 import 'package:deepfitness/features/auth/data/member_repository.dart';
 import 'package:deepfitness/features/group_classes/domain/booking_decision.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 final bookingRepositoryProvider = Provider<BookingRepository>(
-  (ref) => BookingRepository(ref.watch(firestoreProvider)),
+  (ref) => BookingRepository(
+    ref.watch(firestoreProvider),
+    ref.watch(functionsProvider),
+  ),
 );
 
 /// Booking a place in a class session, and giving it back.
+///
+/// Two paths, chosen by `config/app.bookingCallable`. Off (or missing, or
+/// unreadable) is the client transaction below; on is the server's
+/// `bookSession` / `cancelBooking` callables, which also promote and
+/// renumber the waitlist. The switch lets a bad callable be rolled back
+/// from the dashboard without a new app build.
 class BookingRepository extends BaseRepository {
-  const BookingRepository(super.firestore);
+  BookingRepository(super.firestore, this._functions);
+
+  final FirebaseFunctions _functions;
+
+  /// How long a read of the flag is trusted.
+  static const flagCacheWindow = Duration(seconds: 10);
+
+  bool? _cachedFlag;
+  DateTime? _flagReadAt;
+
+  /// Whether booking goes through the callables.
+  ///
+  /// Any failure to read reads as false: the old path is the one known to
+  /// work, so an error never pushes a member onto the new one.
+  Future<bool> useCallable() async {
+    final readAt = _flagReadAt;
+    final cached = _cachedFlag;
+    if (cached != null &&
+        readAt != null &&
+        DateTime.now().difference(readAt) < flagCacheWindow) {
+      return cached;
+    }
+
+    var flag = false;
+    try {
+      final snapshot = await firestore
+          .collection(Collections.config)
+          .doc('app')
+          .get();
+      flag = snapshot.data()?['bookingCallable'] == true;
+    } on Object {
+      flag = false;
+    }
+    _cachedFlag = flag;
+    _flagReadAt = DateTime.now();
+    return flag;
+  }
+
+  Future<Object?> _call(String name, Map<String, Object?> data) async {
+    try {
+      final result = await _functions.httpsCallable(name).call<Object?>(data);
+      return result.data;
+    } on FirebaseFunctionsException catch (error) {
+      throw failureFromFunctions(
+        error,
+        fallback: 'Could not update that booking. Try again.',
+      );
+    }
+  }
 
   /// Upcoming sessions for one class, soonest first.
   Stream<List<ClassSession>> watchSessions(String classId, {DateTime? now}) {
@@ -27,9 +87,9 @@ class BookingRepository extends BaseRepository {
         .limit(50)
         .snapshots()
         .map(
-          (snapshot) => snapshot.docs
-              .map((doc) => ClassSession.fromFirestore(doc, null))
-              .toList(growable: false),
+          (snapshot) => scheduledOnly(
+            snapshot.docs.map((doc) => ClassSession.fromFirestore(doc, null)),
+          ),
         );
   }
 
@@ -47,9 +107,9 @@ class BookingRepository extends BaseRepository {
         .limit(limit)
         .snapshots()
         .map(
-          (snapshot) => snapshot.docs
-              .map((doc) => ClassSession.fromFirestore(doc, null))
-              .toList(growable: false),
+          (snapshot) => scheduledOnly(
+            snapshot.docs.map((doc) => ClassSession.fromFirestore(doc, null)),
+          ),
         );
   }
 
@@ -82,7 +142,14 @@ class BookingRepository extends BaseRepository {
   Future<BookingDecision> book({
     required String sessionId,
     required String memberId,
-  }) {
+  }) async {
+    if (await useCallable()) {
+      // The server takes the member from the sign-in token; no member id
+      // is sent.
+      return decisionFromCallable(
+        await _call('bookSession', {'sessionId': sessionId}),
+      );
+    }
     return guard(() async {
       return firestore.runTransaction<BookingDecision>((transaction) async {
         final sessionRef = firestore
@@ -115,6 +182,7 @@ class BookingRepository extends BaseRepository {
         }
 
         final session = ClassSession.fromFirestore(sessionSnapshot, null);
+        checkSessionBookable(session);
         final decision = BookingDecision.book(session);
 
         transaction.set(
@@ -144,7 +212,14 @@ class BookingRepository extends BaseRepository {
   /// bookings behind it. Promoting the first waitlisted member is the
   /// `onBookingCancelled` function's work: it writes someone else's
   /// booking, which no client is allowed to do.
-  Future<void> cancel({required String sessionId, required String memberId}) {
+  Future<void> cancel({
+    required String sessionId,
+    required String memberId,
+  }) async {
+    if (await useCallable()) {
+      await _call('cancelBooking', {'sessionId': sessionId});
+      return;
+    }
     return guard(() async {
       await firestore.runTransaction((transaction) async {
         final sessionRef = firestore
@@ -172,6 +247,9 @@ class BookingRepository extends BaseRepository {
 
         if (sessionSnapshot.exists) {
           final session = ClassSession.fromFirestore(sessionSnapshot, null);
+          // Staff cancelling a session already cancelled every row on it,
+          // and the rules refuse a counter write on it from here.
+          checkSessionBookable(session);
           transaction.update(sessionRef, {
             // Clamped at zero: a counter that drifted below the real
             // number of bookings would hand out places that do not exist.

@@ -25,6 +25,7 @@ class GroupClass {
     this.videoId = '',
     this.thumbnailUrl,
     this.durationMins = 0,
+    this.instructor = '',
   });
 
   factory GroupClass.fromFirestore(
@@ -40,6 +41,7 @@ class GroupClass {
       videoId: (data['videoId'] as String?) ?? '',
       thumbnailUrl: data['thumbnailUrl'] as String?,
       durationMins: readInt(data['durationMins'], 0),
+      instructor: (data['instructor'] as String?) ?? '',
     );
   }
 
@@ -50,6 +52,10 @@ class GroupClass {
   final String videoId;
   final String? thumbnailUrl;
   final int durationMins;
+
+  /// Who usually takes the class. A session's own instructor overrides it
+  /// on the timetable when set.
+  final String instructor;
 
   String get id => base.id;
 

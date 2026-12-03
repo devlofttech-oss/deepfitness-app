@@ -24,6 +24,8 @@ export const Collections = {
   classSessions: "class_sessions",
   bookings: "bookings",
   announcements: "announcements",
+  videoReports: "video_reports",
+  config: "config",
 } as const;
 
 export type Role = "member" | "trainer" | "admin";

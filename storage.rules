@@ -39,6 +39,11 @@ service firebase.storage {
       allow write: if isStaff() && isImageUnder(10);
     }
 
+    match /classes/{allPaths=**} {
+      allow read:  if isSignedIn();
+      allow write: if isStaff() && isImageUnder(10);
+    }
+
     match /{allPaths=**} {
       allow read, write: if false;
     }

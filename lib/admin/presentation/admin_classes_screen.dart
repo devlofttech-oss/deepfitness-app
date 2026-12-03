@@ -5,6 +5,7 @@ import 'package:deepfitness/admin/presentation/group_class_dialog.dart';
 import 'package:deepfitness/app/colors.dart';
 import 'package:deepfitness/core/models/class_session.dart';
 import 'package:deepfitness/core/models/group_class.dart';
+import 'package:deepfitness/core/repositories/repository_failure.dart';
 import 'package:deepfitness/features/group_classes/presentation/classes_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -206,12 +207,97 @@ class _SessionTile extends ConsumerWidget {
 
   final ClassSession session;
 
+  Future<bool> _confirm(BuildContext context, String title, String body) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: Text(body),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Keep'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Yes'),
+          ),
+        ],
+      ),
+    );
+    return ok ?? false;
+  }
+
+  void _report(BuildContext context, WidgetRef ref, bool ok, String done) {
+    final error = ref.read(adminActionProvider).error;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? done
+              : error is RepositoryFailure
+              ? error.message
+              : 'That did not work. Try again.',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _cancelSession(BuildContext context, WidgetRef ref) async {
+    final confirmed = await _confirm(
+      context,
+      'Cancel this session?',
+      'Everyone booked or waiting is taken off and told. Nobody is '
+          'moved up, and the session cannot be booked again.',
+    );
+    if (!confirmed || !context.mounted) return;
+
+    final ok = await ref
+        .read(adminActionProvider.notifier)
+        .run(
+          (repository) => repository.cancelSession(session.id),
+          refresh: [sessionBookingsProvider(session.id)],
+        );
+    if (!context.mounted) return;
+    _report(context, ref, ok, 'Session cancelled.');
+  }
+
+  Future<void> _removeMember(
+    BuildContext context,
+    WidgetRef ref,
+    String memberId,
+  ) async {
+    final confirmed = await _confirm(
+      context,
+      'Remove this member?',
+      'Their place goes to the first person on the waitlist, if anyone '
+          'is waiting.',
+    );
+    if (!confirmed || !context.mounted) return;
+
+    final ok = await ref
+        .read(adminActionProvider.notifier)
+        .run(
+          (repository) => repository.removeMemberFromSession(
+            sessionId: session.id,
+            memberId: memberId,
+          ),
+          refresh: [sessionBookingsProvider(session.id)],
+        );
+    if (!context.mounted) return;
+    _report(context, ref, ok, 'Member removed.');
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final starts = session.startsAt;
     final bookings = ref.watch(sessionBookingsProvider(session.id));
 
     return ExpansionTile(
+      trailing: TextButton(
+        onPressed: () => _cancelSession(context, ref),
+        child: const Text('Cancel session'),
+      ),
       title: Text(
         starts == null
             ? 'Time to be confirmed'
@@ -252,6 +338,15 @@ class _SessionTile extends ConsumerWidget {
                           booking['status'] == 'waitlisted'
                               ? 'Waitlisted, number ${booking['position']}'
                               : 'Booked',
+                        ),
+                        trailing: IconButton(
+                          tooltip: 'Remove from this session',
+                          icon: const Icon(Icons.person_remove_outlined),
+                          onPressed: () => _removeMember(
+                            context,
+                            ref,
+                            '${booking['memberId']}',
+                          ),
                         ),
                       ),
                   ],

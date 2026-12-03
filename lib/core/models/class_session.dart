@@ -1,6 +1,16 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:deepfitness/core/models/base_fields.dart';
 
+/// Whether a session will run. A document with no `status` is scheduled:
+/// sessions written before the field existed must stay on the timetable.
+enum SessionStatus {
+  scheduled,
+  cancelled;
+
+  static SessionStatus fromName(Object? value) =>
+      value == 'cancelled' ? SessionStatus.cancelled : SessionStatus.scheduled;
+}
+
 /// A scheduled run of a class, with a capacity and a waitlist.
 class ClassSession {
   const ClassSession({
@@ -11,6 +21,8 @@ class ClassSession {
     this.capacity = 0,
     this.bookedCount = 0,
     this.waitlistCount = 0,
+    this.status = SessionStatus.scheduled,
+    this.classTitle = '',
   });
 
   factory ClassSession.fromFirestore(
@@ -26,6 +38,8 @@ class ClassSession {
       capacity: readInt(data['capacity'], 0),
       bookedCount: readInt(data['bookedCount'], 0),
       waitlistCount: readInt(data['waitlistCount'], 0),
+      status: SessionStatus.fromName(data['status']),
+      classTitle: (data['classTitle'] as String?) ?? '',
     );
   }
 
@@ -36,8 +50,15 @@ class ClassSession {
   final int capacity;
   final int bookedCount;
   final int waitlistCount;
+  final SessionStatus status;
+
+  /// The class title, copied on when the session is created so pushes can
+  /// name it. Empty on sessions created before that.
+  final String classTitle;
 
   String get id => base.id;
+
+  bool get isCancelled => status == SessionStatus.cancelled;
 
   bool get isFull => bookedCount >= capacity;
 

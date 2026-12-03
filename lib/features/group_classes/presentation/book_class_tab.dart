@@ -231,6 +231,11 @@ class _SessionCard extends ConsumerWidget {
 
   final ClassSession session;
   final GroupClass? groupClass;
+
+  /// The session's own instructor, or the class default when it has none.
+  String get _instructor => session.instructor.isNotEmpty
+      ? session.instructor
+      : (groupClass?.instructor ?? '');
   final Booking? booking;
 
   Future<void> _book(BuildContext context, WidgetRef ref) async {
@@ -329,7 +334,7 @@ class _SessionCard extends ConsumerWidget {
             (groupClass?.title ?? 'Class').toUpperCase(),
             style: theme.headlineMedium,
           ),
-          if (session.instructor.isNotEmpty) ...[
+          if (_instructor.isNotEmpty) ...[
             const SizedBox(height: Insets.sm),
             Row(
               children: [
@@ -340,7 +345,7 @@ class _SessionCard extends ConsumerWidget {
                 ),
                 const SizedBox(width: Insets.xs),
                 Text(
-                  session.instructor,
+                  _instructor,
                   style: theme.bodyMedium?.copyWith(
                     color: AppColors.onSurfaceVariant,
                   ),

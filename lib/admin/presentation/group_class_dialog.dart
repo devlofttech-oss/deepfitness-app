@@ -1,3 +1,4 @@
+import 'package:deepfitness/admin/presentation/image_field.dart';
 import 'package:deepfitness/app/colors.dart';
 import 'package:deepfitness/core/models/base_fields.dart';
 import 'package:deepfitness/core/models/group_class.dart';
@@ -27,6 +28,10 @@ class _GroupClassDialogState extends State<GroupClassDialog> {
   late final _duration = TextEditingController(
     text: '${widget.existing?.durationMins ?? 30}',
   );
+  late final _instructor = TextEditingController(
+    text: widget.existing?.instructor ?? '',
+  );
+  late String? _thumbnailUrl = widget.existing?.thumbnailUrl;
   late VideoProvider _provider =
       widget.existing?.videoProvider ?? VideoProvider.youtube;
 
@@ -36,6 +41,7 @@ class _GroupClassDialogState extends State<GroupClassDialog> {
     _description.dispose();
     _videoId.dispose();
     _duration.dispose();
+    _instructor.dispose();
     super.dispose();
   }
 
@@ -74,6 +80,24 @@ class _GroupClassDialogState extends State<GroupClassDialog> {
                 controller: _description,
                 maxLines: 3,
                 decoration: const InputDecoration(labelText: 'Description'),
+              ),
+              TextField(
+                controller: _instructor,
+                decoration: const InputDecoration(
+                  labelText: 'Instructor',
+                  helperText: 'Shown on the class. A session can name its own.',
+                ),
+              ),
+              const SizedBox(height: 12),
+              ImageField(
+                folder: 'classes',
+                // A class not yet saved has no id; its images sit under
+                // "new" until it does.
+                id: (widget.existing?.id ?? '').isEmpty
+                    ? 'new'
+                    : widget.existing!.id,
+                initialUrl: _thumbnailUrl,
+                onUploaded: (url) => setState(() => _thumbnailUrl = url),
               ),
               const SizedBox(height: 12),
               Row(
@@ -142,8 +166,9 @@ class _GroupClassDialogState extends State<GroupClassDialog> {
                 description: _description.text.trim(),
                 videoProvider: _provider,
                 videoId: _extractVideoId(_videoId.text),
-                thumbnailUrl: widget.existing?.thumbnailUrl,
+                thumbnailUrl: _thumbnailUrl,
                 durationMins: int.tryParse(_duration.text) ?? 0,
+                instructor: _instructor.text.trim(),
               ),
             );
           },

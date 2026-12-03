@@ -1,9 +1,12 @@
 import 'package:deepfitness/app/colors.dart';
 import 'package:deepfitness/core/models/booking.dart';
 import 'package:deepfitness/core/models/class_session.dart';
+import 'package:deepfitness/core/models/group_class.dart';
 import 'package:deepfitness/core/repositories/repository_failure.dart';
 import 'package:deepfitness/core/widgets/df_chrome.dart';
+import 'package:deepfitness/core/widgets/df_network_image.dart';
 import 'package:deepfitness/features/auth/application/auth_controller.dart';
+import 'package:deepfitness/features/group_classes/data/group_class_repository.dart';
 import 'package:deepfitness/features/group_classes/presentation/classes_controller.dart';
 import 'package:deepfitness/features/group_classes/presentation/video_player_view.dart';
 import 'package:flutter/material.dart';
@@ -34,12 +37,38 @@ class ClassDetailScreen extends ConsumerWidget {
               : ListView(
                   padding: EdgeInsets.zero,
                   children: [
-                    if (data.hasVideo) VideoPlayerView(groupClass: data),
+                    if (data.hasVideo)
+                      VideoPlayerView(groupClass: data)
+                    else if (data.thumbnailUrl != null)
+                      AspectRatio(
+                        aspectRatio: 16 / 9,
+                        child: DfNetworkImage(url: data.thumbnailUrl),
+                      ),
+                    if (data.hasVideo) _ReportVideoButton(groupClass: data),
                     Padding(
                       padding: const EdgeInsets.all(20),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          if (data.instructor.isNotEmpty) ...[
+                            Row(
+                              children: [
+                                Icon(
+                                  Icons.person_outline,
+                                  size: 16,
+                                  color: AppColors.onSurfaceVariant,
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  data.instructor,
+                                  style: TextStyle(
+                                    color: AppColors.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                          ],
                           if (data.description.isNotEmpty) ...[
                             Text(data.description),
                             const SizedBox(height: 24),
@@ -48,7 +77,10 @@ class ClassDetailScreen extends ConsumerWidget {
                             'LIVE SESSIONS',
                             style: Theme.of(context).textTheme.headlineSmall,
                           ),
-                          if (ref.watch(authControllerProvider).value?.isLapsed ??
+                          if (ref
+                                  .watch(authControllerProvider)
+                                  .value
+                                  ?.isLapsed ??
                               false) ...[
                             const SizedBox(height: 12),
                             const DfLapsedBanner(),
@@ -84,6 +116,7 @@ class ClassDetailScreen extends ConsumerWidget {
                                           child: _SessionTile(
                                             session: session,
                                             booking: bookings[session.id],
+                                            defaultInstructor: data.instructor,
                                           ),
                                         ),
                                     ],
@@ -101,10 +134,18 @@ class ClassDetailScreen extends ConsumerWidget {
 }
 
 class _SessionTile extends ConsumerWidget {
-  const _SessionTile({required this.session, this.booking});
+  const _SessionTile({
+    required this.session,
+    this.booking,
+    this.defaultInstructor = '',
+  });
 
   final ClassSession session;
   final Booking? booking;
+  final String defaultInstructor;
+
+  String get _instructor =>
+      session.instructor.isNotEmpty ? session.instructor : defaultInstructor;
 
   Future<void> _book(BuildContext context, WidgetRef ref) async {
     final decision = await ref
@@ -210,12 +251,63 @@ class _SessionTile extends ConsumerWidget {
     if (current?.status == BookingStatus.booked) {
       return "You're booked in";
     }
-    if (session.instructor.isNotEmpty && !session.isFull) {
-      return '${session.instructor} · ${session.placesLeft} places left';
+    if (_instructor.isNotEmpty && !session.isFull) {
+      return '$_instructor · ${session.placesLeft} places left';
     }
     if (session.isFull) {
       return 'Full · ${session.waitlistCount} waiting';
     }
     return '${session.placesLeft} places left';
+  }
+}
+
+/// Lets a member say the video will not play, once per class.
+class _ReportVideoButton extends ConsumerStatefulWidget {
+  const _ReportVideoButton({required this.groupClass});
+
+  final GroupClass groupClass;
+
+  @override
+  ConsumerState<_ReportVideoButton> createState() => _ReportVideoButtonState();
+}
+
+class _ReportVideoButtonState extends ConsumerState<_ReportVideoButton> {
+  bool _busy = false;
+  bool _sent = false;
+
+  Future<void> _report() async {
+    final memberId = ref.read(authControllerProvider).value?.member?.id;
+    if (memberId == null) return;
+
+    setState(() => _busy = true);
+    String message;
+    try {
+      final filed = await ref
+          .read(groupClassRepositoryProvider)
+          .reportBrokenVideo(groupClass: widget.groupClass, memberId: memberId);
+      message = filed
+          ? 'Thanks. We will look at the video.'
+          : 'You have already reported this video. We are on it.';
+      _sent = true;
+    } on RepositoryFailure catch (failure) {
+      message = failure.message;
+    }
+    if (!mounted) return;
+    setState(() => _busy = false);
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.centerRight,
+      child: TextButton.icon(
+        onPressed: _busy || _sent ? null : _report,
+        icon: const Icon(Icons.flag_outlined, size: 18),
+        label: Text(_sent ? 'Reported' : 'Video not working?'),
+      ),
+    );
   }
 }

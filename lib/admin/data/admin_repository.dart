@@ -9,13 +9,11 @@ import 'package:deepfitness/core/models/exercise.dart';
 import 'package:deepfitness/core/models/member.dart';
 import 'package:deepfitness/core/models/workout_plan.dart';
 import 'package:deepfitness/core/repositories/base_repository.dart';
+import 'package:deepfitness/core/repositories/functions_failure.dart';
 import 'package:deepfitness/core/repositories/repository_failure.dart';
+import 'package:deepfitness/core/services/functions_provider.dart';
 import 'package:deepfitness/features/auth/data/member_repository.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
-final functionsProvider = Provider<FirebaseFunctions>(
-  (ref) => FirebaseFunctions.instance,
-);
 
 final adminRepositoryProvider = Provider<AdminRepository>(
   (ref) => AdminRepository(
@@ -289,6 +287,7 @@ class AdminRepository extends BaseRepository {
         'videoId': groupClass.videoId,
         'thumbnailUrl': groupClass.thumbnailUrl,
         'durationMins': groupClass.durationMins,
+        'instructor': groupClass.instructor,
       };
 
       if (groupClass.id.isEmpty) {
@@ -305,6 +304,46 @@ class AdminRepository extends BaseRepository {
     });
   }
 
+  /// Cancels a session for everyone on it.
+  ///
+  /// Through the `cancelSession` callable: it cancels every booking and
+  /// zeroes the counters in one transaction, promotes nobody, and tells
+  /// each member. Returns how many bookings it cancelled.
+  Future<int> cancelSession(String sessionId) async {
+    try {
+      final result = await _functions
+          .httpsCallable('cancelSession')
+          .call<Object?>({'sessionId': sessionId});
+      final data = result.data;
+      final cancelled = data is Map ? data['cancelled'] : null;
+      return cancelled is num ? cancelled.toInt() : 0;
+    } on FirebaseFunctionsException catch (error) {
+      throw failureFromFunctions(
+        error,
+        fallback: 'Could not cancel that session.',
+      );
+    }
+  }
+
+  /// Takes one member off a session, promoting the head of the waitlist
+  /// into a freed place, the same way a member's own cancel does.
+  Future<void> removeMemberFromSession({
+    required String sessionId,
+    required String memberId,
+  }) async {
+    try {
+      await _functions.httpsCallable('removeMemberFromSession').call<Object?>({
+        'sessionId': sessionId,
+        'memberId': memberId,
+      });
+    } on FirebaseFunctionsException catch (error) {
+      throw failureFromFunctions(
+        error,
+        fallback: 'Could not remove that member.',
+      );
+    }
+  }
+
   Future<void> saveClassSession({
     required String classId,
     required String instructor,
@@ -313,8 +352,16 @@ class AdminRepository extends BaseRepository {
     required String authorId,
   }) {
     return guard(() async {
+      // The title is copied on so pushes can name the class; a class with
+      // no title still saves, and the push falls back to "your class".
+      final parent = await firestore
+          .collection(Collections.groupClasses)
+          .doc(classId)
+          .get();
       await firestore.collection(Collections.classSessions).add({
         'classId': classId,
+        'classTitle': (parent.data()?['title'] as String?) ?? '',
+        'status': 'scheduled',
         'instructor': instructor,
         'startsAt': Timestamp.fromDate(startsAt),
         'capacity': capacity,

@@ -96,4 +96,6 @@ abstract final class Collections {
   static const classSessions = 'class_sessions';
   static const bookings = 'bookings';
   static const announcements = 'announcements';
+  static const videoReports = 'video_reports';
+  static const config = 'config';
 }
