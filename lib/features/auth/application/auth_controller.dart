@@ -278,7 +278,10 @@ class AuthController extends AsyncNotifier<AuthSession> {
       PaintingBinding.instance.imageCache.clearLiveImages();
     } catch (_) {}
 
+    ref.invalidate(activePlansProvider);
+    ref.invalidate(latestPlanProvider);
     ref.invalidate(currentPlanProvider);
+    ref.invalidate(selectedPlanIdProvider);
     ref.invalidate(planHistoryProvider);
     ref.invalidate(workoutReportProvider);
     ref.invalidate(reportRangeProvider);

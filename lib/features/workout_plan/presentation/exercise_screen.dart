@@ -13,9 +13,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// The exercise the member is on: tick off sets, then complete or skip.
 ///
-/// It always shows the plan's current exercise rather than an index
-/// passed in, so a plan advanced on another device cannot leave this
-/// screen logging against the wrong one.
+/// It always shows the current exercise of the plan on screen (the one
+/// picked on the home screen, or the default) rather than an index passed
+/// in, so a plan advanced on another device cannot leave this screen
+/// logging against the wrong one.
 class ExerciseScreen extends ConsumerStatefulWidget {
   const ExerciseScreen({super.key});
 
@@ -76,7 +77,7 @@ class _ExerciseScreenState extends ConsumerState<ExerciseScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final plan = ref.watch(currentPlanProvider).value;
+    final plan = ref.watch(planOnScreenProvider).value;
     final exercise = plan?.currentExercise;
     final busy = ref.watch(planProgressControllerProvider).isLoading;
     final isLapsed = ref.watch(authControllerProvider).value?.isLapsed ?? false;
@@ -148,6 +149,22 @@ class _ExerciseScreenState extends ConsumerState<ExerciseScreen> {
                 exercise.description,
                 style: theme.bodyMedium?.copyWith(
                   color: AppColors.onSurfaceVariant,
+                ),
+              ),
+            ],
+            if (exercise.note.isNotEmpty) ...[
+              const SizedBox(height: Insets.md),
+              DfCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const DfLabel(
+                      "Trainer's note",
+                      colour: AppColors.primaryContainer,
+                    ),
+                    const SizedBox(height: Insets.xs),
+                    Text(exercise.note, style: theme.bodyMedium),
+                  ],
                 ),
               ),
             ],

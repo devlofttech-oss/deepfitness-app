@@ -18,6 +18,16 @@
       ]
     },
     {
+      "collectionGroup": "assigned_plans",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "memberId", "order": "ASCENDING" },
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "deletedAt", "order": "ASCENDING" },
+        { "fieldPath": "assignedAt", "order": "DESCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "completion_logs",
       "queryScope": "COLLECTION",
       "fields": [

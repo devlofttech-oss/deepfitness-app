@@ -14,6 +14,10 @@ class CompletionLog {
     required this.skipped,
     this.skipReason,
     this.completedAt,
+    this.exerciseId = '',
+    this.exerciseIndex,
+    this.repsDone = 0,
+    this.planTitle = '',
   });
 
   factory CompletionLog.fromFirestore(
@@ -30,6 +34,12 @@ class CompletionLog {
       skipped: (data['skipped'] as bool?) ?? false,
       skipReason: data['skipReason'] as String?,
       completedAt: readTimestamp(data['completedAt']),
+      exerciseId: (data['exerciseId'] as String?) ?? '',
+      exerciseIndex: data['exerciseIndex'] == null
+          ? null
+          : readInt(data['exerciseIndex'], 0),
+      repsDone: readInt(data['repsDone'], 0),
+      planTitle: (data['planTitle'] as String?) ?? '',
     );
   }
 
@@ -42,7 +52,35 @@ class CompletionLog {
   final String? skipReason;
   final DateTime? completedAt;
 
+  /// The library id from the assignment snapshot. Empty on logs written
+  /// before it was recorded.
+  final String exerciseId;
+
+  /// Position in the snapshot at completion time; null on older logs.
+  final int? exerciseIndex;
+
+  /// The snapshot's rep count when completed, 0 when skipped. Logs written
+  /// before it was recorded read 0 and contribute no volume.
+  final int repsDone;
+
+  /// Copied from the plan, so a report does not depend on the plan
+  /// document still existing.
+  final String planTitle;
+
   String get id => base.id;
+
+  /// Sets × reps. Never stored: derived when read, and 0 for a skip.
+  int get volume => skipped ? 0 : setsDone * repsDone;
+
+  /// The document id for the log of one exercise in one assignment.
+  ///
+  /// Fixed rather than random, so a retried write lands on the same id;
+  /// with updates denied by the rules, a second commit fails instead of
+  /// counting the exercise twice. Older logs keep their random ids.
+  static String docId({
+    required String assignedPlanId,
+    required int exerciseIndex,
+  }) => '${assignedPlanId}_$exerciseIndex';
 
   /// The document written when an exercise is completed or skipped.
   ///
@@ -55,12 +93,20 @@ class CompletionLog {
     required int setsDone,
     required bool skipped,
     String? skipReason,
+    required String exerciseId,
+    required int exerciseIndex,
+    required int repsDone,
+    required String planTitle,
   }) {
     return {
       'memberId': memberId,
       'assignedPlanId': assignedPlanId,
       'exerciseName': exerciseName,
-      'setsDone': setsDone,
+      'exerciseId': exerciseId,
+      'exerciseIndex': exerciseIndex,
+      'planTitle': planTitle,
+      'setsDone': skipped ? 0 : setsDone,
+      'repsDone': skipped ? 0 : repsDone,
       'skipped': skipped,
       'skipReason': ?skipReason,
       'completedAt': FieldValue.serverTimestamp(),

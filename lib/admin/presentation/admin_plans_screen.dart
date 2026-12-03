@@ -6,6 +6,7 @@ import 'package:deepfitness/core/models/exercise.dart';
 import 'package:deepfitness/core/models/member.dart';
 import 'package:deepfitness/core/models/workout_plan.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// Plan templates, and assigning one to a member.
@@ -54,7 +55,7 @@ class AdminPlansScreen extends ConsumerWidget {
           (repository) => repository.assignPlan(
             plan: plan,
             library: ref.read(adminExercisesProvider).value ?? const [],
-            memberId: memberId,
+            memberIds: [memberId],
             authorId: ref.read(adminAuthorIdProvider),
           ),
         );
@@ -140,25 +141,100 @@ class _PlanBuilderDialog extends StatefulWidget {
   State<_PlanBuilderDialog> createState() => _PlanBuilderDialogState();
 }
 
+/// One row of the plan being built, holding the editors for its overrides.
+class _ItemDraft {
+  _ItemDraft({
+    required this.exerciseId,
+    required int sets,
+    required int reps,
+    String note = '',
+  }) : sets = TextEditingController(text: '$sets'),
+       reps = TextEditingController(text: '$reps'),
+       note = TextEditingController(text: note);
+
+  final String exerciseId;
+  final TextEditingController sets;
+  final TextEditingController reps;
+  final TextEditingController note;
+
+  /// A blank or nonsense number falls back to the library default rather
+  /// than saving a zero-set exercise.
+  PlanItem toItem(Exercise? library) {
+    int parse(String text, int fallback) {
+      final value = int.tryParse(text.trim());
+      return value == null || value < 1 ? fallback : value.clamp(1, 999);
+    }
+
+    return PlanItem(
+      exerciseId: exerciseId,
+      sets: parse(sets.text, library?.defaultSets ?? 3),
+      reps: parse(reps.text, library?.defaultReps ?? 10),
+      note: note.text.trim(),
+    );
+  }
+
+  void dispose() {
+    sets.dispose();
+    reps.dispose();
+    note.dispose();
+  }
+}
+
 class _PlanBuilderDialogState extends State<_PlanBuilderDialog> {
   late final _title = TextEditingController(text: widget.existing?.title ?? '');
-  late final List<String> _picked = [...?widget.existing?.exerciseRefs];
+  late final Map<String, Exercise> _byId = {
+    for (final exercise in widget.library) exercise.id: exercise,
+  };
+
+  /// Seeded from the saved items. A plan saved before items existed has no
+  /// overrides, so its rows start at the library defaults.
+  late final List<_ItemDraft> _drafts = [
+    for (final item in widget.existing?.items ?? const <PlanItem>[])
+      _ItemDraft(
+        exerciseId: item.exerciseId,
+        sets: item.sets ?? _byId[item.exerciseId]?.defaultSets ?? 3,
+        reps: item.reps ?? _byId[item.exerciseId]?.defaultReps ?? 10,
+        note: item.note,
+      ),
+  ];
+
+  bool _isPicked(String id) => _drafts.any((draft) => draft.exerciseId == id);
+
+  void _toggle(Exercise exercise, bool picked) {
+    setState(() {
+      if (picked) {
+        _drafts.add(
+          _ItemDraft(
+            exerciseId: exercise.id,
+            sets: exercise.defaultSets,
+            reps: exercise.defaultReps,
+          ),
+        );
+      } else {
+        final index = _drafts.indexWhere(
+          (draft) => draft.exerciseId == exercise.id,
+        );
+        if (index >= 0) _drafts.removeAt(index).dispose();
+      }
+    });
+  }
 
   @override
   void dispose() {
     _title.dispose();
+    for (final draft in _drafts) {
+      draft.dispose();
+    }
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final byId = {for (final exercise in widget.library) exercise.id: exercise};
-
     return AlertDialog(
       title: Text(widget.existing == null ? 'New plan' : 'Edit plan'),
       content: SizedBox(
-        width: 560,
-        height: 480,
+        width: 820,
+        height: 520,
         child: Column(
           children: [
             TextField(
@@ -169,58 +245,57 @@ class _PlanBuilderDialogState extends State<_PlanBuilderDialog> {
             Align(
               alignment: Alignment.centerLeft,
               child: Text(
-                'Order matters: a member unlocks these one at a time.',
+                'Order matters: a member unlocks these one at a time. Sets, '
+                'reps and the note are copied onto each member when you '
+                'assign; later edits do not change plans already assigned.',
                 style: TextStyle(color: AppColors.onSurfaceVariant),
               ),
             ),
             const SizedBox(height: 8),
             Expanded(
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   // Left: the library. Right: the plan, in order.
-                  Expanded(
+                  SizedBox(
+                    width: 240,
                     child: ListView(
                       children: [
                         for (final exercise in widget.library)
                           CheckboxListTile(
                             dense: true,
-                            value: _picked.contains(exercise.id),
+                            value: _isPicked(exercise.id),
                             title: Text(exercise.name),
-                            onChanged: (checked) => setState(() {
-                              if (checked ?? false) {
-                                _picked.add(exercise.id);
-                              } else {
-                                _picked.remove(exercise.id);
-                              }
-                            }),
+                            onChanged: (checked) =>
+                                _toggle(exercise, checked ?? false),
                           ),
                       ],
                     ),
                   ),
                   const VerticalDivider(),
                   Expanded(
-                    child: _picked.isEmpty
+                    child: _drafts.isEmpty
                         ? const Center(child: Text('Nothing picked yet.'))
                         : ReorderableListView(
+                            buildDefaultDragHandles: false,
                             onReorderItem: (oldIndex, newIndex) => setState(() {
                               // onReorderItem already accounts for the
                               // moved row leaving the list, so newIndex
                               // needs no adjusting.
-                              _picked.insert(
+                              _drafts.insert(
                                 newIndex,
-                                _picked.removeAt(oldIndex),
+                                _drafts.removeAt(oldIndex),
                               );
                             }),
                             children: [
-                              for (var i = 0; i < _picked.length; i++)
-                                ListTile(
-                                  key: ValueKey(_picked[i]),
-                                  dense: true,
-                                  leading: Text('${i + 1}'),
-                                  title: Text(
-                                    byId[_picked[i]]?.name ?? 'Removed',
-                                  ),
-                                  trailing: const Icon(Icons.drag_handle),
+                              for (var i = 0; i < _drafts.length; i++)
+                                _ItemRow(
+                                  key: ObjectKey(_drafts[i]),
+                                  index: i,
+                                  draft: _drafts[i],
+                                  name:
+                                      _byId[_drafts[i].exerciseId]?.name ??
+                                      'Removed from library',
                                 ),
                             ],
                           ),
@@ -238,19 +313,94 @@ class _PlanBuilderDialogState extends State<_PlanBuilderDialog> {
         ),
         FilledButton(
           onPressed: () {
-            if (_title.text.trim().isEmpty || _picked.isEmpty) return;
+            if (_title.text.trim().isEmpty || _drafts.isEmpty) return;
             Navigator.of(context).pop(
               WorkoutPlan(
                 base: BaseFields(id: widget.existing?.id ?? ''),
                 title: _title.text.trim(),
                 description: widget.existing?.description ?? '',
-                exerciseRefs: List.unmodifiable(_picked),
+                items: [
+                  for (final draft in _drafts)
+                    draft.toItem(_byId[draft.exerciseId]),
+                ],
               ),
             );
           },
           child: const Text('Save'),
         ),
       ],
+    );
+  }
+}
+
+/// One exercise in the plan: its position, name, sets, reps and note.
+class _ItemRow extends StatelessWidget {
+  const _ItemRow({
+    super.key,
+    required this.index,
+    required this.draft,
+    required this.name,
+  });
+
+  final int index;
+  final _ItemDraft draft;
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget number(TextEditingController controller, String label) => SizedBox(
+      width: 64,
+      child: TextField(
+        controller: controller,
+        keyboardType: TextInputType.number,
+        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+        decoration: InputDecoration(labelText: label, isDense: true),
+      ),
+    );
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 28,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Text('${index + 1}'),
+            ),
+          ),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(child: Text(name)),
+                    number(draft.sets, 'Sets'),
+                    const SizedBox(width: 8),
+                    number(draft.reps, 'Reps'),
+                  ],
+                ),
+                TextField(
+                  controller: draft.note,
+                  decoration: const InputDecoration(
+                    labelText: 'Note for the member (optional)',
+                    isDense: true,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          ReorderableDragStartListener(
+            index: index,
+            child: const Padding(
+              padding: EdgeInsets.only(left: 8, top: 12),
+              child: Icon(Icons.drag_handle),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

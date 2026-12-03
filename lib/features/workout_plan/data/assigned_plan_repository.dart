@@ -2,7 +2,9 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:deepfitness/core/models/assigned_plan.dart';
 import 'package:deepfitness/core/models/completion_log.dart';
 import 'package:deepfitness/core/repositories/base_repository.dart';
+import 'package:deepfitness/core/repositories/repository_failure.dart';
 import 'package:deepfitness/features/auth/data/member_repository.dart';
+import 'package:deepfitness/features/workout_plan/domain/plan_progress.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 final assignedPlanRepositoryProvider = Provider<AssignedPlanRepository>(
@@ -21,10 +23,47 @@ class AssignedPlanRepository extends BaseRepository {
     ).orderBy('assignedAt', descending: true);
   }
 
-  /// Watches the member's current plan.
+  /// Most active plans the home screen renders. One more is requested so a
+  /// member over the cap is told, rather than a plan silently going missing.
+  static const activeCap = 20;
+
+  /// Watches the member's active plans, newest first, up to
+  /// [activeCap] + 1 documents.
+  Stream<List<AssignedPlan>> watchActive(String memberId) {
+    return notDeleted(
+          firestore
+              .collection(Collections.assignedPlans)
+              .where('memberId', isEqualTo: memberId)
+              .where('status', isEqualTo: AssignedPlanStatus.active.name),
+        )
+        .orderBy('assignedAt', descending: true)
+        .limit(activeCap + 1)
+        .snapshots()
+        .map(
+          (snapshot) => snapshot.docs
+              .map((doc) => AssignedPlan.fromFirestore(doc, null))
+              .toList(growable: false),
+        );
+  }
+
+  /// Watches one assignment, so the plan a member picked on the home screen
+  /// stays on screen as it advances, including once it completes.
+  Stream<AssignedPlan?> watchById(String assignedPlanId) {
+    return firestore
+        .collection(Collections.assignedPlans)
+        .doc(assignedPlanId)
+        .snapshots()
+        .map((snapshot) {
+          if (!snapshot.exists) return null;
+          final plan = AssignedPlan.fromFirestore(snapshot, null);
+          return plan.base.isDeleted ? null : plan;
+        });
+  }
+
+  /// Watches the member's newest plan of any status.
   ///
-  /// The newest assignment wins: staff assigning a new plan replaces what
-  /// the member sees on the home screen without anything being deleted.
+  /// The fallback when nothing is active, so a member who has just finished
+  /// their only plan still sees it rather than an empty screen.
   Stream<AssignedPlan?> watchCurrent(String memberId) {
     return _forMember(memberId).limit(1).snapshots().map((snapshot) {
       if (snapshot.docs.isEmpty) return null;
@@ -70,10 +109,14 @@ class AssignedPlanRepository extends BaseRepository {
 
   /// Records an exercise as completed or skipped and moves the unlock on.
   ///
-  /// Both writes go in one batch, as the document requires. If they were
-  /// separate, a failure between them would either advance the member past
-  /// an exercise with no log behind it — making every report wrong — or
-  /// log work the plan still shows as outstanding.
+  /// One transaction writes the completion log, the progress document and
+  /// the advance, after re-reading the plan: the exercise must be the one
+  /// at `currentIndex` and not already recorded. Nothing is queued, so with
+  /// no connection the transaction fails and the plan does not move — a
+  /// dropped connection can never advance the plan without logging it.
+  ///
+  /// The log and progress ids are fixed per exercise, so a retry cannot
+  /// count it twice. The rules also refuse a lapsed member.
   ///
   /// A skip still advances. The member is never stuck on an exercise they
   /// cannot do, which is why the reason is required rather than the skip
@@ -87,31 +130,81 @@ class AssignedPlanRepository extends BaseRepository {
     String? skipReason,
   }) {
     return guard(() async {
-      assert(
-        !skipped || (skipReason != null && skipReason.trim().isNotEmpty),
-        'A skip must carry a reason.',
-      );
+      if (skipped && (skipReason == null || skipReason.trim().isEmpty)) {
+        throw const RepositoryFailure(
+          FailureKind.invalidInput,
+          'Pick a reason for skipping.',
+        );
+      }
 
-      final batch = firestore.batch();
+      final exerciseIndex = plan.currentIndex;
+      final planRef = firestore
+          .collection(Collections.assignedPlans)
+          .doc(plan.id);
+      final progressRef = planRef
+          .collection(Collections.progress)
+          .doc('$exerciseIndex');
+      final logRef = firestore
+          .collection(Collections.completionLogs)
+          .doc(
+            CompletionLog.docId(
+              assignedPlanId: plan.id,
+              exerciseIndex: exerciseIndex,
+            ),
+          );
 
-      batch.set(
-        firestore.collection(Collections.completionLogs).doc(),
-        CompletionLog.create(
-          memberId: memberId,
-          assignedPlanId: plan.id,
-          exerciseName: exercise.name,
-          setsDone: skipped ? 0 : setsDone,
-          skipped: skipped,
-          skipReason: skipReason?.trim(),
-        ),
-      );
+      await firestore.runTransaction((tx) async {
+        final planSnapshot = await tx.get(planRef);
+        if (!planSnapshot.exists) {
+          throw const RepositoryFailure(
+            FailureKind.notFound,
+            'This plan is no longer available.',
+          );
+        }
+        final live = AssignedPlan.fromFirestore(planSnapshot, null);
+        final progressSnapshot = await tx.get(progressRef);
 
-      batch.update(
-        firestore.collection(Collections.assignedPlans).doc(plan.id),
-        plan.advanceUpdate(),
-      );
+        final refusal = checkRecordable(
+          live: live,
+          exerciseIndex: exerciseIndex,
+          exerciseId: exercise.exerciseId,
+          progressExists: progressSnapshot.exists,
+        );
+        if (refusal != null) throw refusal;
 
-      await batch.commit();
+        // The live snapshot, not the one the screen held.
+        final recorded = live.exercises[exerciseIndex];
+        final reason = skipped ? skipReason?.trim() : null;
+
+        tx.set(
+          logRef,
+          CompletionLog.create(
+            memberId: memberId,
+            assignedPlanId: plan.id,
+            exerciseName: recorded.name,
+            exerciseId: recorded.exerciseId,
+            exerciseIndex: exerciseIndex,
+            planTitle: live.title,
+            setsDone: setsDone,
+            repsDone: recorded.reps,
+            skipped: skipped,
+            skipReason: reason,
+          ),
+        );
+        tx.set(
+          progressRef,
+          progressDocument(
+            memberId: memberId,
+            exerciseIndex: exerciseIndex,
+            exercise: recorded,
+            skipped: skipped,
+            setsDone: setsDone,
+            repsDone: recorded.reps,
+            skipReason: reason,
+          ),
+        );
+        tx.update(planRef, live.advanceUpdate());
+      });
     });
   }
 }

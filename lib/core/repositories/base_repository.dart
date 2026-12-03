@@ -87,6 +87,9 @@ abstract final class Collections {
   static const workoutPlans = 'workout_plans';
   static const assignedPlans = 'assigned_plans';
   static const completionLogs = 'completion_logs';
+
+  /// Subcollection of [assignedPlans]: one document per recorded exercise.
+  static const progress = 'progress';
   static const events = 'events';
   static const eventRsvps = 'event_rsvps';
   static const groupClasses = 'group_classes';

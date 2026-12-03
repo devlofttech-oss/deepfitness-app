@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:deepfitness/core/models/base_fields.dart';
 import 'package:deepfitness/core/models/exercise.dart';
+import 'package:deepfitness/core/models/workout_plan.dart';
 
 /// Where an assignment stands.
 enum AssignedPlanStatus {
@@ -34,6 +35,7 @@ class PlanExercise {
     this.posterUrl,
     this.sets = 3,
     this.reps = 10,
+    this.note = '',
   });
 
   factory PlanExercise.fromMap(Map<String, dynamic> data) {
@@ -47,11 +49,16 @@ class PlanExercise {
       posterUrl: data['posterUrl'] as String?,
       sets: readInt(data['sets'], 3),
       reps: readInt(data['reps'], 10),
+      note: (data['note'] as String?) ?? '',
     );
   }
 
   /// Takes the snapshot from a library exercise at assignment time.
-  factory PlanExercise.snapshot(Exercise exercise) {
+  ///
+  /// The plan [item]'s sets, reps and note win over the library defaults.
+  /// Everything is copied, so a later edit to the template or the library
+  /// never reaches an assignment already issued.
+  factory PlanExercise.snapshot(Exercise exercise, {PlanItem? item}) {
     return PlanExercise(
       exerciseId: exercise.id,
       name: exercise.name,
@@ -60,8 +67,9 @@ class PlanExercise {
       photoUrl: exercise.photoUrls.isEmpty ? null : exercise.photoUrls.first,
       videoUrl: exercise.videoUrl,
       posterUrl: exercise.posterUrl,
-      sets: exercise.defaultSets,
-      reps: exercise.defaultReps,
+      sets: item?.sets ?? exercise.defaultSets,
+      reps: item?.reps ?? exercise.defaultReps,
+      note: item?.note ?? '',
     );
   }
 
@@ -80,6 +88,9 @@ class PlanExercise {
   final int sets;
   final int reps;
 
+  /// The trainer's note for this exercise in this plan. Empty when none.
+  final String note;
+
   /// The still to show before anything plays. A hand-uploaded photo wins
   /// over the pack's poster, as it does in the library.
   String? get stillUrl => photoUrl ?? posterUrl;
@@ -94,6 +105,7 @@ class PlanExercise {
     'posterUrl': posterUrl,
     'sets': sets,
     'reps': reps,
+    'note': note,
   };
 }
 

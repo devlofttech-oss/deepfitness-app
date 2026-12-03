@@ -6,8 +6,12 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
+  query,
+  runTransaction,
   setDoc,
   updateDoc,
+  where,
 } from 'firebase/firestore';
 import {
   asAdmin,
@@ -222,6 +226,179 @@ describe('completion logs', () => {
     );
     await assertSucceeds(
       getDoc(doc(asTrainer(env), 'completion_logs/log-3')),
+    );
+  });
+});
+
+describe('plan progress', () => {
+  const progress = (overrides = {}) => ({
+    memberId: 'member-1',
+    exerciseIndex: 0,
+    exerciseId: 'ex-1',
+    exerciseName: 'Squat',
+    outcome: 'completed',
+    setsDone: 3,
+    repsDone: 10,
+    note: '',
+    skipReason: null,
+    completedAt: new Date(),
+    deletedAt: null,
+    ...overrides,
+  });
+
+  beforeEach(async () => {
+    await seed(env, async (db) => {
+      await setDoc(doc(db, 'assigned_plans/plan-2'), {
+        memberId: 'member-2',
+        title: 'Not yours',
+        exercises: [{ exerciseId: 'ex-1', name: 'Squat' }],
+        currentIndex: 0,
+        status: 'active',
+        deletedAt: null,
+      });
+      await setDoc(doc(db, 'members/lapsed-1'), {
+        name: 'Lapsed',
+        membershipStatus: 'lapsed',
+        deletedAt: null,
+      });
+      await setDoc(doc(db, 'assigned_plans/plan-lapsed'), {
+        memberId: 'lapsed-1',
+        title: 'Lapsed plan',
+        exercises: [{ exerciseId: 'ex-1', name: 'Squat' }],
+        currentIndex: 0,
+        status: 'active',
+        deletedAt: null,
+      });
+    });
+  });
+
+  test('a member records the exercise at currentIndex', async () => {
+    await assertSucceeds(
+      setDoc(doc(asMember(env), 'assigned_plans/plan-1/progress/0'), progress()),
+    );
+  });
+
+  test('a member reads a record before it exists, for the transaction guard', async () => {
+    await assertSucceeds(
+      getDoc(doc(asMember(env), 'assigned_plans/plan-1/progress/0')),
+    );
+    await assertFails(
+      getDoc(doc(asMember(env, 'member-2'), 'assigned_plans/plan-1/progress/0')),
+    );
+  });
+
+  test('a member queries their own records and nobody else', async () => {
+    await seed(env, (db) =>
+      setDoc(doc(db, 'assigned_plans/plan-1/progress/0'), progress()),
+    );
+    await assertSucceeds(
+      getDocs(
+        query(
+          collection(asMember(env), 'assigned_plans/plan-1/progress'),
+          where('memberId', '==', 'member-1'),
+        ),
+      ),
+    );
+    await assertFails(
+      getDoc(doc(asMember(env, 'member-2'), 'assigned_plans/plan-1/progress/0')),
+    );
+  });
+
+  test('a record cannot be changed or removed', async () => {
+    await seed(env, (db) =>
+      setDoc(doc(db, 'assigned_plans/plan-1/progress/0'), progress()),
+    );
+    await assertFails(
+      updateDoc(doc(asMember(env), 'assigned_plans/plan-1/progress/0'), {
+        setsDone: 99,
+      }),
+    );
+    await assertFails(
+      deleteDoc(doc(asMember(env), 'assigned_plans/plan-1/progress/0')),
+    );
+  });
+
+  test('a locked exercise cannot be recorded', async () => {
+    await assertFails(
+      setDoc(
+        doc(asMember(env), 'assigned_plans/plan-1/progress/1'),
+        progress({ exerciseIndex: 1 }),
+      ),
+    );
+  });
+
+  test('the id must match the exercise index', async () => {
+    await assertFails(
+      setDoc(
+        doc(asMember(env), 'assigned_plans/plan-1/progress/1'),
+        progress({ exerciseIndex: 0 }),
+      ),
+    );
+  });
+
+  test("a member cannot record on another member's plan", async () => {
+    await assertFails(
+      setDoc(doc(asMember(env), 'assigned_plans/plan-2/progress/0'), progress()),
+    );
+  });
+
+  test('a lapsed member cannot record', async () => {
+    await assertFails(
+      setDoc(
+        doc(asMember(env, 'lapsed-1'), 'assigned_plans/plan-lapsed/progress/0'),
+        progress({ memberId: 'lapsed-1' }),
+      ),
+    );
+  });
+
+  test('the app transaction writes log, record and advance together, once', async () => {
+    const db = asMember(env);
+    const record = () =>
+      runTransaction(db, async (tx) => {
+        const planRef = doc(db, 'assigned_plans/plan-1');
+        const progressRef = doc(db, 'assigned_plans/plan-1/progress/0');
+        const plan = await tx.get(planRef);
+        const existing = await tx.get(progressRef);
+        if (existing.exists() || plan.data().currentIndex !== 0) {
+          throw new Error('already recorded');
+        }
+        tx.set(doc(db, 'completion_logs/plan-1_0'), {
+          memberId: 'member-1',
+          assignedPlanId: 'plan-1',
+          exerciseName: 'Squat',
+          exerciseId: 'ex-1',
+          exerciseIndex: 0,
+          planTitle: 'Leg day',
+          setsDone: 3,
+          repsDone: 10,
+          skipped: false,
+          completedAt: new Date(),
+          deletedAt: null,
+        });
+        tx.set(progressRef, progress());
+        tx.update(planRef, {
+          currentIndex: 1,
+          status: 'completed',
+          updatedAt: new Date(),
+        });
+      });
+
+    await assertSucceeds(record());
+    await expect(record()).rejects.toThrow();
+
+    // And the fixed log id refuses a second write outright.
+    await assertFails(
+      setDoc(doc(db, 'completion_logs/plan-1_0'), { memberId: 'member-1' }),
+    );
+  });
+
+  test('the accepted hole: a member can still advance the index alone', async () => {
+    await assertSucceeds(
+      updateDoc(doc(asMember(env), 'assigned_plans/plan-1'), {
+        currentIndex: 1,
+        status: 'active',
+        updatedAt: new Date(),
+      }),
     );
   });
 });

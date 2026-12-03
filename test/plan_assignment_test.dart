@@ -38,10 +38,11 @@ void main() {
         ],
       );
 
-      expect(
-        result.map((item) => item.name).toList(),
-        ['Deadlift', 'Squat', 'Lunge'],
-      );
+      expect(result.map((item) => item.name).toList(), [
+        'Deadlift',
+        'Squat',
+        'Lunge',
+      ]);
     });
 
     test('copies the details rather than referencing them', () {
@@ -84,6 +85,170 @@ void main() {
       expect(restored.name, 'Squat');
       expect(restored.sets, 5);
       expect(restored.reps, 5);
+    });
+  });
+
+  group('per-item overrides', () {
+    WorkoutPlan withItems(List<PlanItem> items) => WorkoutPlan(
+      base: const BaseFields(id: 'plan-1'),
+      title: 'Leg day',
+      items: items,
+    );
+
+    test('an item note and a non-default rep count survive the snapshot', () {
+      final result = snapshotExercises(
+        plan: withItems(const [
+          PlanItem(exerciseId: 'a'),
+          PlanItem(
+            exerciseId: 'b',
+            sets: 4,
+            reps: 8,
+            note: 'Slow on the way down',
+          ),
+        ]),
+        library: [
+          exercise('a', 'Squat', sets: 3, reps: 12),
+          exercise('b', 'Lunge'),
+        ],
+      );
+
+      expect(result[0].sets, 3, reason: 'no override keeps the default');
+      expect(result[0].reps, 12);
+      expect(result[0].note, '');
+      expect(result[1].sets, 4);
+      expect(result[1].reps, 8);
+      expect(result[1].note, 'Slow on the way down');
+    });
+
+    test('a later change to the library does not reach a built snapshot', () {
+      final library = [exercise('a', 'Squat', sets: 3, reps: 8)];
+      final built = snapshotExercises(
+        plan: withItems(const [PlanItem(exerciseId: 'a', note: 'Keep it')]),
+        library: library,
+      );
+
+      // The library entry is edited afterwards: renamed, reps changed.
+      library[0] = exercise('a', 'Back squat', sets: 5, reps: 15);
+
+      expect(built.single.name, 'Squat');
+      expect(built.single.reps, 8);
+      expect(built.single.note, 'Keep it');
+    });
+
+    test('a later change to the template does not reach a built snapshot', () {
+      final library = [exercise('a', 'Squat')];
+      final built = snapshotExercises(
+        plan: withItems(const [PlanItem(exerciseId: 'a', reps: 8)]),
+        library: library,
+      );
+      final edited = snapshotExercises(
+        plan: withItems(const [PlanItem(exerciseId: 'a', reps: 15)]),
+        library: library,
+      );
+
+      expect(built.single.reps, 8);
+      expect(edited.single.reps, 15);
+    });
+
+    test('a plan saved before items existed reads as items with defaults', () {
+      final legacy = WorkoutPlan.fromMap(const {
+        'title': 'Old plan',
+        'exerciseRefs': ['a', 'b'],
+      }, 'old-1');
+
+      expect(legacy.items.map((item) => item.exerciseId), ['a', 'b']);
+      expect(legacy.items.first.sets, isNull);
+
+      final result = snapshotExercises(
+        plan: legacy,
+        library: [
+          exercise('a', 'Squat', sets: 4, reps: 6),
+          exercise('b', 'Lunge'),
+        ],
+      );
+      expect(result.first.sets, 4);
+      expect(result.first.reps, 6);
+    });
+
+    test('items are read in their stored order and written contiguously', () {
+      final plan = WorkoutPlan.fromMap(const {
+        'title': 'Mixed',
+        'items': [
+          {'exerciseId': 'b', 'order': 1, 'sets': 2, 'reps': 5},
+          {'exerciseId': 'a', 'order': 0, 'sets': 3, 'reps': 8, 'note': 'x'},
+        ],
+        'exerciseRefs': ['stale'],
+      }, 'p');
+
+      expect(plan.exerciseRefs, ['a', 'b'], reason: 'items win over refs');
+
+      final written = plan.toFirestore();
+      final items = written['items']! as List;
+      expect([for (final item in items) (item as Map)['order']], [0, 1]);
+      expect(written['exerciseRefs'], ['a', 'b']);
+      expect((items.first as Map)['note'], 'x');
+    });
+  });
+
+  group('assignmentDocuments', () {
+    final library = [exercise('a', 'Squat', reps: 8)];
+
+    test('one plan to two members makes two independent assignments', () {
+      final docs = assignmentDocuments(
+        plan: plan(['a']),
+        library: library,
+        memberIds: ['m1', 'm2'],
+        authorId: 'admin-1',
+      );
+
+      expect(docs.map((doc) => doc['memberId']), ['m1', 'm2']);
+      for (final doc in docs) {
+        expect(doc['currentIndex'], 0);
+        expect(doc['status'], 'active');
+        expect(doc['assignedBy'], 'admin-1');
+        expect((doc['exercises']! as List).single['reps'], 8);
+      }
+      expect(identical(docs[0], docs[1]), isFalse);
+    });
+
+    test('the same member twice in one call is assigned once', () {
+      final docs = assignmentDocuments(
+        plan: plan(['a']),
+        library: library,
+        memberIds: ['m1', ' m1 ', 'm2'],
+        authorId: 'admin-1',
+      );
+      expect(docs.length, 2);
+    });
+
+    test('no members, or more than the cap, is refused', () {
+      expect(
+        () => assignmentDocuments(
+          plan: plan(['a']),
+          library: library,
+          memberIds: const [],
+          authorId: 'admin-1',
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => assignmentDocuments(
+          plan: plan(['a']),
+          library: library,
+          memberIds: [for (var i = 0; i <= kMaxAssignMembers; i++) 'm$i'],
+          authorId: 'admin-1',
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        assignmentDocuments(
+          plan: plan(['a']),
+          library: library,
+          memberIds: [for (var i = 0; i < kMaxAssignMembers; i++) 'm$i'],
+          authorId: 'admin-1',
+        ).length,
+        kMaxAssignMembers,
+      );
     });
   });
 }

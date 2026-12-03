@@ -127,11 +127,7 @@ void main() {
   });
 
   test('a skip keeps its reason all the way into the log', () {
-    final (_, log) = step(
-      assign(2),
-      skipped: true,
-      reason: 'Injury or pain',
-    );
+    final (_, log) = step(assign(2), skipped: true, reason: 'Injury or pain');
 
     expect(log.skipped, isTrue);
     expect(log.skipReason, 'Injury or pain');
@@ -148,5 +144,77 @@ void main() {
     expect(report.isEmpty, isTrue);
     expect(report.completionRate, 0);
     expect(report.currentStreak, 0);
+  });
+
+  group('what a completion writes', () {
+    test('a completion records reps so volume is sets × reps', () {
+      final map = CompletionLog.create(
+        memberId: 'member-1',
+        assignedPlanId: 'plan-1',
+        exerciseName: 'Squat',
+        exerciseId: 'e0',
+        exerciseIndex: 0,
+        planTitle: 'Push day',
+        setsDone: 3,
+        repsDone: 8,
+        skipped: false,
+      );
+
+      expect(map['repsDone'], 8);
+      expect(map['setsDone'], 3);
+      expect(map['exerciseId'], 'e0');
+      expect(map['exerciseIndex'], 0);
+      expect(map['planTitle'], 'Push day');
+
+      final log = CompletionLog(
+        base: const BaseFields(id: 'plan-1_0'),
+        memberId: 'member-1',
+        assignedPlanId: 'plan-1',
+        exerciseName: 'Squat',
+        setsDone: map['setsDone']! as int,
+        repsDone: map['repsDone']! as int,
+        skipped: false,
+      );
+      expect(log.volume, 24);
+    });
+
+    test('a skip stores no sets, no reps and its reason', () {
+      final map = CompletionLog.create(
+        memberId: 'member-1',
+        assignedPlanId: 'plan-1',
+        exerciseName: 'Squat',
+        exerciseId: 'e0',
+        exerciseIndex: 0,
+        planTitle: 'Push day',
+        setsDone: 3,
+        repsDone: 8,
+        skipped: true,
+        skipReason: 'Equipment was busy',
+      );
+
+      expect(map['setsDone'], 0);
+      expect(map['repsDone'], 0);
+      expect(map['skipReason'], 'Equipment was busy');
+    });
+
+    test('a log from before reps were recorded adds no volume', () {
+      const old = CompletionLog(
+        base: BaseFields(id: 'random'),
+        memberId: 'member-1',
+        assignedPlanId: 'plan-1',
+        exerciseName: 'Squat',
+        setsDone: 3,
+        skipped: false,
+      );
+      expect(old.repsDone, 0);
+      expect(old.volume, 0);
+    });
+
+    test('the log id is fixed per assignment and exercise', () {
+      expect(
+        CompletionLog.docId(assignedPlanId: 'plan-1', exerciseIndex: 2),
+        'plan-1_2',
+      );
+    });
   });
 }

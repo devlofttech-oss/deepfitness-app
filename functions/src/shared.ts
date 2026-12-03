@@ -16,6 +16,8 @@ export const Collections = {
   workoutPlans: "workout_plans",
   assignedPlans: "assigned_plans",
   completionLogs: "completion_logs",
+  /** Subcollection of assigned_plans, written by the member app. */
+  progress: "progress",
   events: "events",
   eventRsvps: "event_rsvps",
   groupClasses: "group_classes",

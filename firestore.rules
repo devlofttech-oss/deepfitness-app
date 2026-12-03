@@ -24,6 +24,10 @@ service cloud.firestore {
       return /databases/$(database)/documents/members/$(uid);
     }
 
+    function assignedPlanPath(planId) {
+      return /databases/$(database)/documents/assigned_plans/$(planId);
+    }
+
     function isActiveMember(uid) {
       return !exists(memberPath(uid))
         || (
@@ -91,6 +95,35 @@ service cloud.firestore {
                     || (isSelf(resource.data.memberId)
                         && onlyProgressChanged()
                         && isActiveMember(request.auth.uid));
+
+      // One record per exercise, written by the member in the same
+      // transaction as the completion log and the advance. The id is the
+      // exercise index, and only the exercise at currentIndex can be
+      // recorded. `get` sees the plan as it was before the commit.
+      //
+      // This is not the authority for the unlock: onlyProgressChanged above
+      // still lets a member move currentIndex without a record. The
+      // transaction is the app's write path, not the security boundary.
+      match /progress/{index} {
+        // A missing doc has no memberId, and the transaction reads the
+        // record before it exists to refuse a second one; that read is
+        // allowed to the plan's owner. Queries use the stored memberId.
+        allow get:  if isStaff()
+                    || (resource == null
+                        && isSelf(get(assignedPlanPath(planId)).data.memberId))
+                    || (resource != null && isSelf(resource.data.memberId));
+        allow list: if isStaff() || isSelf(resource.data.memberId);
+
+        allow create: if isActiveMember(request.auth.uid)
+                      && isSelf(incoming().memberId)
+                      && isSelf(get(assignedPlanPath(planId)).data.memberId)
+                      && incoming().exerciseIndex is int
+                      && index == string(incoming().exerciseIndex)
+                      && incoming().exerciseIndex
+                           == get(assignedPlanPath(planId)).data.currentIndex;
+
+        allow update, delete: if false;
+      }
     }
 
     // Append-only. Every report is derived from these, so a log that could

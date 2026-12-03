@@ -1,7 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:deepfitness/admin/domain/plan_assignment.dart';
-import 'package:deepfitness/core/models/assigned_plan.dart';
 import 'package:deepfitness/core/models/base_fields.dart';
 import 'package:deepfitness/core/models/completion_log.dart';
 import 'package:deepfitness/core/models/event.dart';
@@ -197,33 +196,44 @@ class AdminRepository extends BaseRepository {
 
   // ------------------------------------------------------------- assignment
 
-  /// Assigns a plan to a member, snapshotting the exercises.
+  /// Assigns a plan to one or more members, snapshotting the exercises.
   ///
   /// The snapshot is the point: the assignment copies the details it
   /// needs, so renaming "Squat" in the library afterwards does not
-  /// rewrite what this member has already done.
+  /// rewrite what a member has already done. Each member gets their own
+  /// document and progress. Earlier assignments are left alone: a member
+  /// may hold several active plans. At most [kMaxAssignMembers] at a time.
   Future<void> assignPlan({
     required WorkoutPlan plan,
     required List<Exercise> library,
-    required String memberId,
+    required List<String> memberIds,
     required String authorId,
   }) {
     return guard(() async {
-      final snapshot = snapshotExercises(
-        plan: plan,
-        library: library,
-      ).map((exercise) => exercise.toMap()).toList(growable: false);
+      final List<Map<String, Object?>> documents;
+      try {
+        documents = assignmentDocuments(
+          plan: plan,
+          library: library,
+          memberIds: memberIds,
+          authorId: authorId,
+        );
+      } on ArgumentError catch (error) {
+        throw RepositoryFailure(
+          FailureKind.invalidInput,
+          '${error.message}',
+          cause: error,
+        );
+      }
 
-      await firestore.collection(Collections.assignedPlans).add({
-        'memberId': memberId,
-        'planId': plan.id,
-        'title': plan.title,
-        'exercises': snapshot,
-        'currentIndex': 0,
-        'status': AssignedPlanStatus.active.name,
-        'assignedAt': FieldValue.serverTimestamp(),
-        ...BaseFields.onCreate(createdBy: authorId),
-      });
+      final collection = firestore.collection(Collections.assignedPlans);
+      for (var start = 0; start < documents.length; start += 100) {
+        final batch = firestore.batch();
+        for (final data in documents.skip(start).take(100)) {
+          batch.set(collection.doc(), data);
+        }
+        await batch.commit();
+      }
     });
   }
 
