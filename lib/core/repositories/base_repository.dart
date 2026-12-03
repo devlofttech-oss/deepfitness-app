@@ -2,6 +2,11 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:deepfitness/core/repositories/repository_failure.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+/// Records a failed operation as a non-fatal: the error, where it was
+/// thrown, and the operation's name.
+typedef NonFatalReporter =
+    void Function(Object error, StackTrace stack, String operation);
+
 /// One page of a list query, with the cursor needed to ask for the next.
 class Page<T> {
   const Page({required this.items, this.lastDocument, required this.hasMore});
@@ -26,16 +31,56 @@ abstract class BaseRepository {
 
   /// Runs a Firestore call and turns any Firebase error into a
   /// [RepositoryFailure], so callers never see a raw exception.
-  Future<T> guard<T>(Future<T> Function() call) async {
+  ///
+  /// With an [operation] name, a failure is also reported to Crashlytics
+  /// as a non-fatal under that name (see [reportNonFatal]).
+  Future<T> guard<T>(Future<T> Function() call, {String? operation}) async {
     try {
       return await call();
-    } on FirebaseAuthException catch (error) {
+    } on FirebaseAuthException catch (error, stack) {
       // Must come first: FirebaseAuthException is a FirebaseException, so the
       // broader catch below would otherwise swallow every auth error and
       // fromAuth would never run.
-      throw RepositoryFailure.fromAuth(error);
-    } on FirebaseException catch (error) {
-      throw RepositoryFailure.fromFirestore(error);
+      final failure = RepositoryFailure.fromAuth(error);
+      reportFailure(failure, error, stack, operation);
+      throw failure;
+    } on FirebaseException catch (error, stack) {
+      final failure = RepositoryFailure.fromFirestore(error);
+      reportFailure(failure, error, stack, operation);
+      throw failure;
+    } on RepositoryFailure catch (failure, stack) {
+      // Already mapped (a callable's error). One with no cause is the app's
+      // own refusal ("You already have a place"), not a defect.
+      final cause = failure.cause;
+      if (cause != null) reportFailure(failure, cause, stack, operation);
+      rethrow;
+    }
+  }
+
+  /// Records a failed write as a Crashlytics non-fatal.
+  ///
+  /// Null, the default, records nothing: debug builds, the emulators, web
+  /// and tests. `configureTelemetry` sets it in a release build. The
+  /// operation name is the only text sent with the error, never a member's
+  /// details.
+  static NonFatalReporter? reportNonFatal;
+
+  /// Sends [failure] to [reportNonFatal] unless it is a permission refusal
+  /// or no [operation] was named. Never throws.
+  static void reportFailure(
+    RepositoryFailure failure,
+    Object error,
+    StackTrace stack,
+    String? operation,
+  ) {
+    final reporter = reportNonFatal;
+    if (reporter == null || operation == null) return;
+    // A lapsed member or a rules refusal is the system working.
+    if (failure.kind == FailureKind.permissionDenied) return;
+    try {
+      reporter(error, stack, operation);
+    } on Object {
+      // Reporting must never change what the caller sees.
     }
   }
 
@@ -97,6 +142,7 @@ abstract final class Collections {
   static const classSessions = 'class_sessions';
   static const bookings = 'bookings';
   static const announcements = 'announcements';
+  static const announcementLog = 'announcement_log';
   static const notifications = 'notifications';
   static const videoReports = 'video_reports';
   static const config = 'config';

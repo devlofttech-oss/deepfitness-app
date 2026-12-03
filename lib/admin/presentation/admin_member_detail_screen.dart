@@ -7,6 +7,7 @@ import 'package:deepfitness/core/models/completion_log.dart';
 import 'package:deepfitness/core/models/member.dart';
 import 'package:deepfitness/features/workout_report/domain/report_range.dart';
 import 'package:deepfitness/features/workout_report/domain/workout_report.dart';
+import 'package:deepfitness/admin/presentation/changed_by.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -99,6 +100,62 @@ class AdminMemberDetailScreen extends ConsumerWidget {
     );
   }
 
+  Future<void> _changeRole(
+    BuildContext context,
+    WidgetRef ref,
+    Member member,
+    UserRole role,
+  ) async {
+    if (role == member.role) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(
+          'Make ${member.name.isEmpty ? 'this member' : member.name} '
+          '${role == UserRole.member ? 'a member' : 'a ${role.name}'}?',
+        ),
+        content: Text(switch (role) {
+          UserRole.admin =>
+            'An admin can use the whole dashboard, send notices and change '
+                'roles, including yours.',
+          UserRole.trainer =>
+            'A trainer can use the dashboard but cannot send notices or '
+                'change roles.',
+          UserRole.member =>
+            'They lose dashboard access and use the member app only.',
+        }),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Change role'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    final saved = await ref
+        .read(adminActionProvider.notifier)
+        .run(
+          (repository) => repository.setRole(uid: member.id, role: role),
+          refresh: [_memberProvider(uid)],
+        );
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          saved
+              ? 'Role changed. It applies the next time they open the app.'
+              : 'Could not change the role. Only an admin can.',
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final member = ref.watch(_memberProvider(uid));
@@ -129,6 +186,9 @@ class AdminMemberDetailScreen extends ConsumerWidget {
                   _Details(
                     member: data,
                     onMembership: () => _editMembership(context, ref, data),
+                    onRole: ref.watch(isAdminProvider)
+                        ? (role) => _changeRole(context, ref, data, role)
+                        : null,
                   ),
                   const SizedBox(height: 32),
                   Text(
@@ -158,10 +218,17 @@ String _date(DateTime? value) =>
     value == null ? 'not set' : '${value.day}/${value.month}/${value.year}';
 
 class _Details extends StatelessWidget {
-  const _Details({required this.member, required this.onMembership});
+  const _Details({
+    required this.member,
+    required this.onMembership,
+    this.onRole,
+  });
 
   final Member member;
   final VoidCallback onMembership;
+
+  /// Null hides the role picker: only an admin may change a role.
+  final ValueChanged<UserRole>? onRole;
 
   @override
   Widget build(BuildContext context) {
@@ -201,6 +268,34 @@ class _Details extends StatelessWidget {
               ],
             ),
           ),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 140,
+                child: Text(
+                  'Role',
+                  style: TextStyle(color: AppColors.onSurfaceVariant),
+                ),
+              ),
+              if (onRole == null)
+                Text(member.role.name)
+              else
+                DropdownButton<UserRole>(
+                  value: member.role,
+                  items: [
+                    for (final role in UserRole.values)
+                      DropdownMenuItem(value: role, child: Text(role.name)),
+                  ],
+                  onChanged: (role) {
+                    if (role != null) onRole!(role);
+                  },
+                ),
+            ],
+          ),
+        ),
+        ChangedByLine(base: member.base),
         const SizedBox(height: 12),
         OutlinedButton(
           onPressed: onMembership,

@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:deepfitness/core/models/base_fields.dart';
+import 'package:deepfitness/core/utils/ist_time.dart';
 
 /// Reminder offset used when an event does not set one: 24 hours.
 const int kDefaultReminderMinutes = 1440;
@@ -105,27 +106,20 @@ class Event {
   };
 }
 
-/// When an event is on, for display: `3/12/2026 at 18:00 – 20:00`, or the
-/// start alone for a point event. Times are shown as the device holds them.
+/// When an event is on, for display: `3 Dec, 18:00 – 20:00`, or the start
+/// alone for a point event. Always India time, the gym's clock, whatever
+/// zone the device is set to.
 String eventWhenLabel(Event event) {
   final starts = event.startsAt;
   if (starts == null) return '';
 
-  String two(int value) => value.toString().padLeft(2, '0');
-  String time(DateTime t) => '${two(t.hour)}:${two(t.minute)}';
-  String date(DateTime t) => '${t.day}/${t.month}/${t.year}';
-
-  final start = '${date(starts)} at ${time(starts)}';
+  final start = formatIst(starts);
   final ends = event.endsAt;
   if (ends == null || !ends.isAfter(starts)) return start;
 
-  final sameDay =
-      ends.year == starts.year &&
-      ends.month == starts.month &&
-      ends.day == starts.day;
-  return sameDay
-      ? '$start – ${time(ends)}'
-      : '$start – ${date(ends)} at ${time(ends)}';
+  return sameIstDay(starts, ends)
+      ? '$start – ${formatIstTime(ends)}'
+      : '$start – ${formatIst(ends)}';
 }
 
 /// One member saying they are coming. One document per member per event.

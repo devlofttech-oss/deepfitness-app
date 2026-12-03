@@ -56,6 +56,7 @@ Map<String, Object?> progressDocument({
   required int setsDone,
   required int repsDone,
   String? skipReason,
+  String? skipNote,
 }) {
   return {
     'memberId': memberId,
@@ -67,6 +68,7 @@ Map<String, Object?> progressDocument({
     'repsDone': skipped ? 0 : repsDone,
     'note': exercise.note,
     'skipReason': skipped ? skipReason : null,
+    'skipNote': skipped ? skipNote : null,
     'completedAt': FieldValue.serverTimestamp(),
     ...BaseFields.onCreate(createdBy: memberId),
   };

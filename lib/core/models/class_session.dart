@@ -11,6 +11,10 @@ enum SessionStatus {
       value == 'cancelled' ? SessionStatus.cancelled : SessionStatus.scheduled;
 }
 
+/// A session's reminder offset when staff set none: two hours, as the
+/// specification gives.
+const kDefaultClassReminderMinutes = 120;
+
 /// A scheduled run of a class, with a capacity and a waitlist.
 class ClassSession {
   const ClassSession({
@@ -23,6 +27,7 @@ class ClassSession {
     this.waitlistCount = 0,
     this.status = SessionStatus.scheduled,
     this.classTitle = '',
+    this.reminderMinutesBefore = kDefaultClassReminderMinutes,
   });
 
   factory ClassSession.fromFirestore(
@@ -36,6 +41,10 @@ class ClassSession {
       instructor: (data['instructor'] as String?) ?? '',
       startsAt: readTimestamp(data['startsAt']),
       capacity: readInt(data['capacity'], 0),
+      reminderMinutesBefore: readInt(
+        data['reminderMinutesBefore'],
+        kDefaultClassReminderMinutes,
+      ),
       bookedCount: readInt(data['bookedCount'], 0),
       waitlistCount: readInt(data['waitlistCount'], 0),
       status: SessionStatus.fromName(data['status']),
@@ -48,6 +57,9 @@ class ClassSession {
   final String instructor;
   final DateTime? startsAt;
   final int capacity;
+
+  /// How long before the start booked members are reminded.
+  final int reminderMinutesBefore;
   final int bookedCount;
   final int waitlistCount;
   final SessionStatus status;

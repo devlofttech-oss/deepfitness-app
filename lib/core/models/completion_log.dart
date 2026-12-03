@@ -18,6 +18,8 @@ class CompletionLog {
     this.exerciseIndex,
     this.repsDone,
     this.planTitle = '',
+    this.planSize,
+    this.skipNote,
   });
 
   factory CompletionLog.fromFirestore(
@@ -40,6 +42,8 @@ class CompletionLog {
           : readInt(data['exerciseIndex'], 0),
       repsDone: data['repsDone'] == null ? null : readInt(data['repsDone'], 0),
       planTitle: (data['planTitle'] as String?) ?? '',
+      planSize: data['planSize'] == null ? null : readInt(data['planSize'], 0),
+      skipNote: data['skipNote'] as String?,
     );
   }
 
@@ -71,6 +75,13 @@ class CompletionLog {
   /// document still existing.
   final String planTitle;
 
+  /// How many exercises the assignment held when this was logged. Null on
+  /// logs written before the field existed.
+  final int? planSize;
+
+  /// The member's optional words on a skip, beside the fixed reason.
+  final String? skipNote;
+
   String get id => base.id;
 
   /// Sets × reps. Never stored: derived when read, and 0 for a skip.
@@ -97,10 +108,12 @@ class CompletionLog {
     required int setsDone,
     required bool skipped,
     String? skipReason,
+    String? skipNote,
     required String exerciseId,
     required int exerciseIndex,
     required int repsDone,
     required String planTitle,
+    int? planSize,
   }) {
     return {
       'memberId': memberId,
@@ -113,6 +126,8 @@ class CompletionLog {
       'repsDone': skipped ? 0 : repsDone,
       'skipped': skipped,
       'skipReason': ?skipReason,
+      'skipNote': ?skipNote,
+      'planSize': ?planSize,
       'completedAt': FieldValue.serverTimestamp(),
       ...BaseFields.onCreate(createdBy: memberId),
     };

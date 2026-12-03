@@ -8,6 +8,8 @@ import 'package:deepfitness/core/repositories/base_repository.dart';
 import 'package:deepfitness/core/models/base_fields.dart';
 import 'package:deepfitness/core/models/event.dart';
 import 'package:deepfitness/features/events/presentation/events_controller.dart';
+import 'package:deepfitness/core/utils/ist_time.dart';
+import 'package:deepfitness/admin/presentation/changed_by.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -121,12 +123,18 @@ class AdminEventsScreen extends ConsumerWidget {
                       final starts = event.startsAt;
                       return ListTile(
                         title: Text(event.title),
-                        subtitle: Text(
-                          [
-                            if (starts != null)
-                              '${starts.day}/${starts.month}/${starts.year}',
-                            if (event.venue.isNotEmpty) event.venue,
-                          ].join(' · '),
+                        subtitle: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              [
+                                if (starts != null) formatIst(starts),
+                                if (event.venue.isNotEmpty) event.venue,
+                              ].join(' · '),
+                            ),
+                            ChangedByLine(base: event.base),
+                          ],
                         ),
                         onTap: () => _edit(context, ref, existing: event),
                         trailing: Row(
@@ -202,21 +210,25 @@ class _EventDialogState extends State<_EventDialog> {
   }
 
   Future<DateTime?> _pickDateTime(DateTime? initial) async {
+    // The gym's clock, India time, whatever zone the browser is in.
+    final shown = toIst(initial ?? DateTime.now());
+    final today = istToday();
+    final initialDate = DateTime(shown.year, shown.month, shown.day);
     final date = await showDatePicker(
       context: context,
-      initialDate: initial ?? DateTime.now(),
-      firstDate: DateTime.now().subtract(const Duration(days: 1)),
+      initialDate: initialDate.isBefore(today) ? today : initialDate,
+      firstDate: today.subtract(const Duration(days: 1)),
       lastDate: DateTime(2100),
     );
     if (date == null || !mounted) return null;
 
     final time = await showTimePicker(
       context: context,
-      initialTime: TimeOfDay.fromDateTime(initial ?? DateTime.now()),
+      initialTime: TimeOfDay(hour: shown.hour, minute: shown.minute),
     );
     if (!mounted) return null;
 
-    return DateTime(
+    return fromIstWallClock(
       date.year,
       date.month,
       date.day,
@@ -225,10 +237,7 @@ class _EventDialogState extends State<_EventDialog> {
     );
   }
 
-  static String _format(DateTime value) =>
-      '${value.day}/${value.month}/${value.year} at '
-      '${value.hour.toString().padLeft(2, '0')}:'
-      '${value.minute.toString().padLeft(2, '0')}';
+  static String _format(DateTime value) => '${formatIst(value)} (India time)';
 
   @override
   Widget build(BuildContext context) {

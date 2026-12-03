@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:deepfitness/core/services/analytics_events.dart';
 import 'package:deepfitness/core/services/auth_service.dart';
 import 'package:deepfitness/core/services/messaging_service.dart';
 import 'package:deepfitness/features/notifications/data/announcement_repository.dart';
@@ -109,6 +110,10 @@ class NotificationHandler {
           .markRead(notificationId)
           .catchError((Object _) {});
     }
+    final type = message.data['type'];
+    _ref
+        .read(analyticsEventsProvider)
+        .notificationOpened(type is String ? type : '');
     router.go(routeFor(message.data));
   }
 

@@ -31,6 +31,7 @@ class PlanCompletion {
     required this.title,
     required this.completed,
     required this.skipped,
+    this.total,
   });
 
   final String assignedPlanId;
@@ -41,10 +42,22 @@ class PlanCompletion {
   final int completed;
   final int skipped;
 
+  /// How many exercises the assignment holds, from the logs. Null when
+  /// every log in the range predates the field.
+  final int? total;
+
   int get logged => completed + skipped;
 
-  /// Completed over everything logged against this plan in the range.
-  double get rate => logged == 0 ? 0 : completed / logged;
+  /// The specification's figure: completed items over the items in the
+  /// assignment. Logs written before the assignment size was recorded fall
+  /// back to completed over everything logged.
+  double get rate {
+    final size = total;
+    if (size != null && size > 0) {
+      return (completed / size).clamp(0, 1).toDouble();
+    }
+    return logged == 0 ? 0 : completed / logged;
+  }
 }
 
 /// The label a skip with no usable reason is grouped under.
@@ -87,7 +100,8 @@ class WorkoutReport {
     bool truncated = false,
   }) {
     final byDay = <DateTime, List<CompletionLog>>{};
-    final plans = <String, ({String title, int completed, int skipped})>{};
+    final plans =
+        <String, ({String title, int completed, int skipped, int? total})>{};
     final skipsByReason = <String, int>{};
     var completed = 0;
     var skipped = 0;
@@ -117,10 +131,13 @@ class WorkoutReport {
       final title = log.planTitle.trim().isNotEmpty
           ? log.planTitle.trim()
           : (plan?.title ?? log.assignedPlanId);
+      final sizes = [?plan?.total, ?log.planSize];
       plans[log.assignedPlanId] = (
         title: title,
         completed: (plan?.completed ?? 0) + (log.skipped ? 0 : 1),
         skipped: (plan?.skipped ?? 0) + (log.skipped ? 1 : 0),
+        // The largest size seen: the assignment does not shrink.
+        total: sizes.isEmpty ? null : sizes.reduce((a, b) => a > b ? a : b),
       );
 
       byDay.putIfAbsent(startOfDay(at), () => []).add(log);
@@ -168,6 +185,7 @@ class WorkoutReport {
             title: entry.value.title,
             completed: entry.value.completed,
             skipped: entry.value.skipped,
+            total: entry.value.total,
           ),
       ]..sort((a, b) => b.logged.compareTo(a.logged)),
       skipsByReason: Map.fromEntries(

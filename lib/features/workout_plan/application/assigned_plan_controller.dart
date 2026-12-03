@@ -105,6 +105,7 @@ class PlanProgressController extends AsyncNotifier<void> {
     required AssignedPlan plan,
     required PlanExercise exercise,
     required String reason,
+    String? note,
   }) {
     if (reason.trim().isEmpty) return Future.value(false);
     return _record(
@@ -113,6 +114,7 @@ class PlanProgressController extends AsyncNotifier<void> {
       setsDone: 0,
       skipped: true,
       skipReason: reason,
+      skipNote: note,
     );
   }
 
@@ -122,6 +124,7 @@ class PlanProgressController extends AsyncNotifier<void> {
     required int setsDone,
     required bool skipped,
     String? skipReason,
+    String? skipNote,
   }) async {
     final session = ref.read(authControllerProvider).value;
     final memberId = session?.member?.id;
@@ -148,6 +151,7 @@ class PlanProgressController extends AsyncNotifier<void> {
             setsDone: setsDone,
             skipped: skipped,
             skipReason: skipReason,
+            skipNote: skipNote,
           );
     });
 

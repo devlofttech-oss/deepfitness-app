@@ -130,6 +130,18 @@ class AdminActionController extends AsyncNotifier<void> {
   }
 }
 
+/// Whether the signed-in staff member is an admin, not only a trainer.
+/// Role changes and notices are admin-only on the server; the dashboard
+/// hides those controls from a trainer rather than letting them fail.
+final isAdminProvider = Provider<bool>(
+  (ref) => ref.watch(authControllerProvider).value?.role == UserRole.admin,
+);
+
+/// Everything the dashboard has sent, newest first, any audience.
+final sentNoticesProvider = FutureProvider<List<SentNotice>>(
+  (ref) => ref.watch(adminRepositoryProvider).sentNotices(),
+);
+
 /// The managed muscle groups, live, in picker order.
 final muscleGroupsProvider = StreamProvider<List<MuscleGroup>>(
   (ref) => ref.watch(adminRepositoryProvider).watchMuscleGroups(),

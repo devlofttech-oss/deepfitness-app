@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:deepfitness/core/repositories/base_repository.dart';
 import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
@@ -37,13 +38,17 @@ Future<void> connectToEmulators() async {
   await FirebaseStorage.instance.useStorageEmulator(emulatorHost, 9199);
 }
 
+/// Whether analytics and crash reporting collect anything: release builds
+/// talking to the real project only.
+const bool telemetryEnabled = kReleaseMode && !useEmulator;
+
 /// Turns analytics and crash reporting on, and only in release builds.
 ///
 /// The developer guide is explicit that both are off in debug: a
 /// developer stepping through a screen should not land in the gym's
 /// funnels, and a deliberate crash while testing should not page anyone.
 Future<void> configureTelemetry() async {
-  final enabled = kReleaseMode && !useEmulator;
+  const enabled = telemetryEnabled;
 
   await FirebaseAnalytics.instance.setAnalyticsCollectionEnabled(enabled);
 
@@ -57,6 +62,12 @@ Future<void> configureTelemetry() async {
 
   // Flutter framework errors, and anything the framework did not catch.
   FlutterError.onError = FirebaseCrashlytics.instance.recordFlutterFatalError;
+  // Failed authoritative writes, as non-fatals named by operation.
+  BaseRepository.reportNonFatal = (error, stack, operation) {
+    FirebaseCrashlytics.instance
+        .recordError(error, stack, fatal: false, reason: operation)
+        .catchError((Object _) {});
+  };
   PlatformDispatcher.instance.onError = (error, stack) {
     FirebaseCrashlytics.instance.recordError(error, stack, fatal: true);
     return true;

@@ -9,6 +9,7 @@ import 'package:deepfitness/core/widgets/df_chrome.dart';
 import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:deepfitness/features/group_classes/presentation/classes_controller.dart';
 import 'package:deepfitness/features/workout_report/domain/report_range.dart';
+import 'package:deepfitness/core/utils/ist_time.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -383,9 +384,8 @@ class _SessionCard extends ConsumerWidget {
     );
   }
 
-  static String _time(DateTime value) =>
-      '${value.hour.toString().padLeft(2, '0')}:'
-      '${value.minute.toString().padLeft(2, '0')}';
+  /// The gym's clock, India time, whatever zone the phone is in.
+  static String _time(DateTime value) => formatIstTime(value);
 }
 
 /// How full the session is, as a bar and a count.

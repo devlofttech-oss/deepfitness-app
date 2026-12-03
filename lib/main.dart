@@ -3,6 +3,8 @@ import 'package:deepfitness/app/router.dart';
 import 'package:deepfitness/app/theme.dart';
 import 'package:deepfitness/core/config/firebase_setup.dart';
 import 'package:deepfitness/core/constants/app_constants.dart';
+import 'package:deepfitness/core/services/analytics_events.dart';
+import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:deepfitness/features/notifications/application/notification_handler.dart';
 import 'package:deepfitness/firebase_options.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -60,9 +62,34 @@ class DeepFitnessApp extends ConsumerStatefulWidget {
 class _DeepFitnessAppState extends ConsumerState<DeepFitnessApp> {
   final _messengerKey = GlobalKey<ScaffoldMessengerState>();
 
+  /// The uid the `login` event was last logged for, so a rebuild or a
+  /// profile refresh does not log it again.
+  String? _loggedInUid;
+
+  /// Logs `login` the first time the session becomes ready for a uid.
+  /// Watches the session from outside the sign-in code, which is left as
+  /// it is.
+  void _onSession(AuthSession? session) {
+    final user = session?.user;
+    if (session == null || user == null) {
+      _loggedInUid = null;
+      return;
+    }
+    if (session.stage != AuthStage.ready || user.uid == _loggedInUid) return;
+    _loggedInUid = user.uid;
+    ref
+        .read(analyticsEventsProvider)
+        .login(loginMethodFor(user.providerData.map((p) => p.providerId)));
+  }
+
   @override
   void initState() {
     super.initState();
+    ref.listenManual(
+      authControllerProvider,
+      (_, next) => _onSession(next.value),
+      fireImmediately: true,
+    );
     // After the first frame, so the router and the messenger both exist
     // before a notification tries to navigate.
     WidgetsBinding.instance.addPostFrameCallback((_) {

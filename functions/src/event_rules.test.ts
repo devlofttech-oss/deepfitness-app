@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 
 import {
   changedEventFields,
+  classReminderMinutes,
   reminderDue,
   reminderMinutes,
 } from "./event_rules";
@@ -58,4 +59,18 @@ test("only member-facing changes count as an edit", () => {
     changedEventFields(before, { ...before, title: "Open house" }),
     ["title"]
   );
+});
+
+test("a class session is reminded two hours ahead unless staff set otherwise", () => {
+  assert.equal(classReminderMinutes(undefined), 120);
+  assert.equal(classReminderMinutes("garbage"), 120);
+  assert.equal(classReminderMinutes(30), 30);
+  assert.equal(classReminderMinutes(1), 15);
+  assert.equal(classReminderMinutes(99999), 10080);
+  // Due from two hours before the start until the start, not after.
+  const offset = classReminderMinutes(undefined);
+  assert.equal(reminderDue(start, offset, start - 121 * MINUTE), false);
+  assert.equal(reminderDue(start, offset, start - 120 * MINUTE), true);
+  assert.equal(reminderDue(start, offset, start - 1 * MINUTE), true);
+  assert.equal(reminderDue(start, offset, start), false);
 });

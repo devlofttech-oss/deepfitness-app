@@ -1,4 +1,5 @@
 import 'package:deepfitness/app/colors.dart';
+import 'package:deepfitness/core/services/analytics_events.dart';
 import 'package:deepfitness/core/widgets/df_card.dart';
 import 'package:deepfitness/features/workout_report/data/report_repository.dart';
 import 'package:deepfitness/features/workout_report/domain/report_range.dart';
@@ -36,6 +37,15 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
   Widget build(BuildContext context) {
     final range = ref.watch(reportRangeProvider);
     final report = ref.watch(workoutReportProvider);
+
+    // Once per successful load: a load that ends in data, not a rebuild.
+    ref.listen(workoutReportProvider, (previous, next) {
+      if (next.hasValue && !next.isLoading && previous?.isLoading != false) {
+        ref
+            .read(analyticsEventsProvider)
+            .reportViewed(ref.read(reportRangeProvider).kind.name);
+      }
+    });
 
     return Scaffold(
       backgroundColor: AppColors.surface,

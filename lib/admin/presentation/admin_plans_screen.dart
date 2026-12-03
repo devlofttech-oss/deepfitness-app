@@ -7,6 +7,7 @@ import 'package:deepfitness/core/models/base_fields.dart';
 import 'package:deepfitness/core/models/exercise.dart';
 import 'package:deepfitness/core/models/workout_plan.dart';
 import 'package:deepfitness/core/repositories/base_repository.dart';
+import 'package:deepfitness/admin/presentation/changed_by.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -172,7 +173,14 @@ class AdminPlansScreen extends ConsumerWidget {
                       final plan = list[index];
                       return ListTile(
                         title: Text(plan.title),
-                        subtitle: Text('${plan.exerciseRefs.length} exercises'),
+                        subtitle: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text('${plan.exerciseRefs.length} exercises'),
+                            ChangedByLine(base: plan.base),
+                          ],
+                        ),
                         onTap: () => _build(context, ref, existing: plan),
                         trailing: Row(
                           mainAxisSize: MainAxisSize.min,

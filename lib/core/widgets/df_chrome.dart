@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:deepfitness/app/colors.dart';
 import 'package:deepfitness/core/constants/app_constants.dart';
 import 'package:deepfitness/core/widgets/df_card.dart';
+import 'package:deepfitness/core/widgets/df_network_image.dart';
 import 'package:flutter/material.dart';
 
 /// The app bar used across the member screens: the wordmark on the left,
@@ -90,7 +91,7 @@ class DfBrandBar extends StatelessWidget implements PreferredSizeWidget {
               backgroundColor: AppColors.surfaceContainerHigh,
               backgroundImage: photoUrl == null
                   ? null
-                  : NetworkImage(photoUrl!),
+                  : dfAvatarImageProvider(photoUrl!),
               child: photoUrl == null
                   ? const Icon(Icons.person, size: 18)
                   : null,

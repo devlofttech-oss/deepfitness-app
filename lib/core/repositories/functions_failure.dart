@@ -1,3 +1,4 @@
+import 'package:deepfitness/core/constants/app_constants.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:deepfitness/core/repositories/repository_failure.dart';
 
@@ -36,7 +37,7 @@ RepositoryFailure failureFromFunctions(
     ),
     'unavailable' || 'deadline-exceeded' => RepositoryFailure(
       FailureKind.network,
-      'No connection. Check your network and try again.',
+      AppConstants.offlineActionMessage,
       cause: error,
     ),
     'resource-exhausted' => RepositoryFailure(

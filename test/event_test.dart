@@ -82,13 +82,14 @@ void main() {
     test('an event saved before endsAt existed reads it as null', () {
       final event = Event.fromMap({
         'title': 'Open day',
-        'startsAt': DateTime(2026, 12, 10, 18),
+        'startsAt': DateTime.utc(2026, 12, 10, 12, 30),
       }, 'evt-1');
       expect(event.endsAt, isNull);
       expect(event.reminderMinutesBefore, kDefaultReminderMinutes);
       expect(kDefaultReminderMinutes, 1440);
-      // A point event: the label is the start alone, never "in progress".
-      expect(eventWhenLabel(event), '10/12/2026 at 18:00');
+      // A point event: the label is the start alone, never "in progress",
+      // and it is India time whatever zone the test machine is in.
+      expect(eventWhenLabel(event), '10 Dec, 18:00');
       expect(event.isInProgressAt(DateTime(2026, 12, 10, 19)), isFalse);
     });
 
@@ -98,7 +99,16 @@ void main() {
         'startsAt': DateTime(2026, 12, 10, 18),
         'endsAt': DateTime(2026, 12, 10, 20, 30),
       }, 'evt-1');
-      expect(eventWhenLabel(event), '10/12/2026 at 18:00 – 20:30');
+      expect(
+        eventWhenLabel(
+          Event.fromMap({
+            'title': 'Open day',
+            'startsAt': DateTime.utc(2026, 12, 10, 12, 30),
+            'endsAt': DateTime.utc(2026, 12, 10, 15),
+          }, 'evt-1'),
+        ),
+        '10 Dec, 18:00 – 20:30',
+      );
       expect(event.isInProgressAt(DateTime(2026, 12, 10, 19)), isTrue);
       expect(event.isInProgressAt(DateTime(2026, 12, 10, 20, 30)), isFalse);
       expect(event.rsvpOpenAt(DateTime(2026, 12, 10, 19)), isFalse);

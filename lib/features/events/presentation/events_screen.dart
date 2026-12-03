@@ -6,6 +6,7 @@ import 'package:deepfitness/core/widgets/df_chrome.dart';
 import 'package:deepfitness/core/models/event.dart';
 import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:deepfitness/features/events/presentation/events_controller.dart';
+import 'package:deepfitness/core/widgets/df_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -137,12 +138,7 @@ class _EventCard extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (event.imageUrl != null)
-              Image.network(
-                event.imageUrl!,
-                height: 150,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => const SizedBox.shrink(),
-              ),
+              DfNetworkImage(url: event.imageUrl, height: 150),
             Padding(
               padding: const EdgeInsets.all(16),
               child: Column(

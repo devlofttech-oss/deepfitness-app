@@ -15,6 +15,7 @@ export {
 } from "./bookings";
 export { onEventUpdated } from "./events";
 export {
+  classReminders,
   dailyReminders,
   eventReminders,
   inactivityNudge,

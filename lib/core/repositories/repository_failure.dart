@@ -1,3 +1,4 @@
+import 'package:deepfitness/core/constants/app_constants.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 /// Why a repository call did not succeed.
@@ -32,7 +33,7 @@ class RepositoryFailure implements Exception {
       ),
       'unavailable' || 'deadline-exceeded' => RepositoryFailure(
         FailureKind.network,
-        'No connection. Check your network and try again.',
+        AppConstants.offlineActionMessage,
         cause: error,
       ),
       'aborted' || 'failed-precondition' => RepositoryFailure(
@@ -121,7 +122,7 @@ class RepositoryFailure implements Exception {
       ),
       'network-request-failed' => RepositoryFailure(
         FailureKind.network,
-        'No connection. Check your network and try again.',
+        AppConstants.offlineActionMessage,
         cause: error,
       ),
       _ => RepositoryFailure(

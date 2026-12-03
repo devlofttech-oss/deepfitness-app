@@ -1,15 +1,24 @@
 import 'package:deepfitness/core/models/event.dart';
 import 'package:deepfitness/core/repositories/base_repository.dart';
+import 'package:deepfitness/core/services/analytics_events.dart';
 import 'package:deepfitness/features/auth/data/member_repository.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 final eventRepositoryProvider = Provider<EventRepository>(
-  (ref) => EventRepository(ref.watch(firestoreProvider)),
+  (ref) => EventRepository(
+    ref.watch(firestoreProvider),
+    analytics: ref.watch(analyticsEventsProvider),
+  ),
 );
 
 /// Upcoming events, and the member's own RSVPs.
 class EventRepository extends BaseRepository {
-  const EventRepository(super.firestore);
+  const EventRepository(
+    super.firestore, {
+    this.analytics = const AnalyticsEvents.disabled(),
+  });
+
+  final AnalyticsEvents analytics;
 
   /// Most events either upcoming query reads. The whole list, not a page.
   static const listCap = 50;
@@ -95,19 +104,20 @@ class EventRepository extends BaseRepository {
 
   /// Says the member is coming. Writing to a derived id makes a second
   /// tap idempotent rather than a duplicate.
-  Future<void> rsvp({required String eventId, required String memberId}) {
-    return guard(() async {
+  Future<void> rsvp({required String eventId, required String memberId}) async {
+    await guard(operation: 'rsvp', () async {
       await firestore
           .collection(Collections.eventRsvps)
           .doc(EventRsvp.idFor(eventId: eventId, memberId: memberId))
           .set(EventRsvp.create(eventId: eventId, memberId: memberId));
     });
+    analytics.eventRsvp(eventId);
   }
 
   /// Withdraws the RSVP. A hard delete, because the rules allow a member
   /// to remove only their own and there is no history worth keeping.
   Future<void> cancelRsvp({required String eventId, required String memberId}) {
-    return guard(() async {
+    return guard(operation: 'cancelRsvp', () async {
       await firestore
           .collection(Collections.eventRsvps)
           .doc(EventRsvp.idFor(eventId: eventId, memberId: memberId))

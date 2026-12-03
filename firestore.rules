@@ -32,12 +32,6 @@ service cloud.firestore {
       return /databases/$(database)/documents/class_sessions/$(sessionId);
     }
 
-    // A session with no status field is scheduled. A cancelled one cannot
-    // be booked by any client, old or new; reopening it is an Admin SDK job.
-    function sessionNotCancelled(sessionId) {
-      return get(sessionPath(sessionId)).data.get('status', 'scheduled') != 'cancelled';
-    }
-
     function assignedPlanPath(planId) {
       return /databases/$(database)/documents/assigned_plans/$(planId);
     }
@@ -185,41 +179,29 @@ service cloud.firestore {
     }
 
     // Members read sessions to see what is on and how full it is, but the
-    // counters move only inside a booking transaction or by staff.
+    // counters move only inside the booking callables.
     match /class_sessions/{id} {
-      function onlyCountersChanged() {
-        return changed().hasOnly(['bookedCount', 'waitlistCount', 'updatedAt'].toSet());
+      // The counters move only inside the booking callables (Admin SDK).
+      // Staff may still edit everything else on a session.
+      function countersUntouched() {
+        return !changed().hasAny(['bookedCount', 'waitlistCount'].toSet());
       }
 
       allow read:   if isSignedIn();
       allow create, delete: if isStaff();
-      allow update: if isStaff()
-                    || (isSignedIn()
-                        && onlyCountersChanged()
-                        && resource.data.get('status', 'scheduled') != 'cancelled');
+      allow update: if isStaff() && countersUntouched();
     }
 
-    // A member books and cancels for themselves. Promotion off the
-    // waitlist is a privileged write, so status changes are staff or the
-    // onBookingCancelled function, never the member.
+    // Booking, cancelling, promotion and removal all run in the callables
+    // with the Admin SDK, so no client writes a booking at all. A member
+    // reads their own; staff read every roster.
     match /bookings/{id} {
-      function onlyCancelled() {
-        return changed().hasOnly(['status', 'updatedAt'].toSet())
-               && incoming().status == 'cancelled';
-      }
-
       allow read:   if isStaff() || isSelf(resource.data.memberId);
-      allow create: if isSelf(incoming().memberId)
-                    && incoming().status in ['booked', 'waitlisted']
-                    && isActiveMember(request.auth.uid)
-                    && sessionNotCancelled(incoming().sessionId);
-      allow update: if isStaff()
-                    || (isSelf(resource.data.memberId) && onlyCancelled());
-      allow delete: if isStaff();
+      allow create, update, delete: if false;
     }
 
-    // App switches read by every signed-in client. `bookingCallable` moves
-    // booking to the server; a missing document means the old path.
+    // App switches read by every signed-in client. `bookingCallable` is
+    // no longer read: booking always goes through the server.
     match /config/app {
       allow read:  if isSignedIn();
       allow write: if isStaff();
@@ -258,6 +240,14 @@ service cloud.firestore {
     // bypasses these rules; from a client they are read-only.
     match /announcements/{id} {
       allow read:  if isSignedIn();
+      allow write: if false;
+    }
+
+    // What the dashboard sent, to whom and what it reached. Written only by
+    // sendAnnouncement with the Admin SDK; members never see it, because a
+    // segment send is private to the members it went to.
+    match /announcement_log/{id} {
+      allow read:  if isStaff();
       allow write: if false;
     }
 

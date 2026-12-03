@@ -9,6 +9,7 @@ import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:deepfitness/features/group_classes/data/group_class_repository.dart';
 import 'package:deepfitness/features/group_classes/presentation/classes_controller.dart';
 import 'package:deepfitness/features/group_classes/presentation/video_player_view.dart';
+import 'package:deepfitness/core/utils/ist_time.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -201,11 +202,7 @@ class _SessionTile extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  starts == null
-                      ? 'Time to be confirmed'
-                      : '${starts.day}/${starts.month} at '
-                            '${starts.hour.toString().padLeft(2, '0')}:'
-                            '${starts.minute.toString().padLeft(2, '0')}',
+                  starts == null ? 'Time to be confirmed' : formatIst(starts),
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
                 const SizedBox(height: 4),

@@ -7,6 +7,7 @@ import 'package:deepfitness/core/utils/validators.dart';
 import 'package:deepfitness/core/widgets/df_button.dart';
 import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:deepfitness/features/profile/application/profile_controller.dart';
+import 'package:deepfitness/core/widgets/df_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
@@ -221,8 +222,7 @@ class _Avatar extends StatelessWidget {
         backgroundColor: AppColors.surfaceContainerLow,
         backgroundImage: bytes != null
             ? MemoryImage(bytes)
-            : (photoUrl != null ? NetworkImage(photoUrl!) : null)
-                  as ImageProvider<Object>?,
+            : (photoUrl != null ? dfAvatarImageProvider(photoUrl!) : null),
         child: bytes == null && photoUrl == null
             ? const Icon(Icons.add_a_photo_outlined, size: 28)
             : null,

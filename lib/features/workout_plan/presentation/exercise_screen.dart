@@ -8,6 +8,7 @@ import 'package:deepfitness/core/widgets/df_chrome.dart';
 import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:deepfitness/features/workout_plan/application/assigned_plan_controller.dart';
 import 'package:deepfitness/features/workout_plan/presentation/skip_reason_sheet.dart';
+import 'package:deepfitness/core/widgets/df_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -40,17 +41,22 @@ class _ExerciseScreenState extends ConsumerState<ExerciseScreen> {
       return;
     }
 
-    String? reason;
+    SkipChoice? choice;
     if (skipped) {
       // A skip is refused without a reason, and still advances the plan,
       // so a member is never stuck on an exercise they cannot do today.
-      reason = await showSkipReasonSheet(context);
-      if (reason == null || !mounted) return;
+      choice = await showSkipReasonSheet(context);
+      if (choice == null || !mounted) return;
     }
 
     final controller = ref.read(planProgressControllerProvider.notifier);
     final ok = skipped
-        ? await controller.skip(plan: plan, exercise: exercise, reason: reason!)
+        ? await controller.skip(
+            plan: plan,
+            exercise: exercise,
+            reason: choice!.reason,
+            note: choice.note,
+          )
         : await controller.complete(
             plan: plan,
             exercise: exercise,
@@ -245,27 +251,9 @@ class _Demonstration extends StatelessWidget {
             borderRadius: BorderRadius.circular(Radii.base),
             child: ColoredBox(
               color: AppColors.surfaceContainerLow,
-              child: Image.network(
-                url,
-                fit: BoxFit.cover,
-                loadingBuilder: (context, child, progress) => progress == null
-                    ? child
-                    : const Center(
-                        child: SizedBox(
-                          width: 24,
-                          height: 24,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                      ),
-                // A missing demonstration is not worth an error state: the
-                // name, the sets and the instructions are all still there.
-                errorBuilder: (_, _, _) => const Center(
-                  child: Icon(
-                    Icons.fitness_center,
-                    color: AppColors.onSurfaceVariant,
-                  ),
-                ),
-              ),
+              // A missing demonstration is not worth an error state: the
+              // name, the sets and the instructions are all still there.
+              child: DfNetworkImage(url: url),
             ),
           ),
         ),

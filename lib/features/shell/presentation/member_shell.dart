@@ -1,4 +1,5 @@
 import 'package:deepfitness/app/colors.dart';
+import 'package:deepfitness/core/widgets/offline_banner.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -55,7 +56,7 @@ class MemberShell extends StatelessWidget {
 
     return Scaffold(
       backgroundColor: AppColors.surface,
-      body: child,
+      body: OfflineBannerFrame(child: child),
       bottomNavigationBar: Container(
         decoration: const BoxDecoration(
           color: AppColors.surfaceContainerLowest,

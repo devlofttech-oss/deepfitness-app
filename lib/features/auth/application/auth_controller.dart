@@ -79,7 +79,13 @@ class AuthController extends AsyncNotifier<AuthSession> {
     try {
       role = await ref.read(authServiceProvider).currentRole();
     } on RepositoryFailure {
-      await _clearSessionAndCache(userId: user.uid, signOutAuth: true);
+      // Inside build: providers that watch this controller cannot be
+      // invalidated from here, and rebuild with the new session anyway.
+      await _clearSessionAndCache(
+        userId: user.uid,
+        signOutAuth: true,
+        invalidateProviders: false,
+      );
       return const AuthSession.signedOut();
     }
 
@@ -245,6 +251,7 @@ class AuthController extends AsyncNotifier<AuthSession> {
   Future<void> _clearSessionAndCache({
     required String? userId,
     required bool signOutAuth,
+    bool invalidateProviders = true,
   }) async {
     if (userId != null) {
       try {
@@ -259,10 +266,10 @@ class AuthController extends AsyncNotifier<AuthSession> {
       await ref.read(authServiceProvider).signOut();
     }
 
-    await _clearLocalCaches();
+    await _clearLocalCaches(invalidateProviders: invalidateProviders);
   }
 
-  Future<void> _clearLocalCaches() async {
+  Future<void> _clearLocalCaches({bool invalidateProviders = true}) async {
     if (!kIsWeb) {
       try {
         final firestore = ref.read(firestoreProvider);
@@ -278,6 +285,7 @@ class AuthController extends AsyncNotifier<AuthSession> {
       PaintingBinding.instance.imageCache.clearLiveImages();
     } catch (_) {}
 
+    if (!invalidateProviders) return;
     ref.invalidate(activePlansProvider);
     ref.invalidate(latestPlanProvider);
     ref.invalidate(currentPlanProvider);

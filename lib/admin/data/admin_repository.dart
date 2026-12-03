@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:deepfitness/admin/domain/plan_assignment.dart';
 import 'package:deepfitness/core/models/base_fields.dart';
+import 'package:deepfitness/core/models/class_session.dart';
 import 'package:deepfitness/core/models/completion_log.dart';
 import 'package:deepfitness/core/models/event.dart';
 import 'package:deepfitness/core/models/group_class.dart';
@@ -359,6 +360,7 @@ class AdminRepository extends BaseRepository {
     required DateTime startsAt,
     required int capacity,
     required String authorId,
+    int reminderMinutesBefore = kDefaultClassReminderMinutes,
   }) {
     return guard(() async {
       // The title is copied on so pushes can name the class; a class with
@@ -374,6 +376,7 @@ class AdminRepository extends BaseRepository {
         'instructor': instructor,
         'startsAt': Timestamp.fromDate(startsAt),
         'capacity': capacity,
+        'reminderMinutesBefore': reminderMinutesBefore,
         // Counters start at zero and only ever move inside a booking
         // transaction, so they are set here and never written again
         // from the dashboard.
@@ -654,4 +657,67 @@ class EventRsvpRow {
   final String rsvpId;
   final String memberId;
   final String name;
+}
+
+/// One send from the dashboard, as `sendAnnouncement` recorded it.
+class SentNotice {
+  const SentNotice({
+    required this.id,
+    required this.title,
+    required this.body,
+    required this.audience,
+    required this.sentBy,
+    this.sentAt,
+    this.recipients,
+    this.delivered,
+    this.topicSent,
+  });
+
+  factory SentNotice.fromMap(String id, Map<String, dynamic> data) {
+    final stats = (data['deliveryStats'] as Map?) ?? const {};
+    int? asInt(Object? value) => value is num ? value.toInt() : null;
+    return SentNotice(
+      id: id,
+      title: (data['title'] as String?) ?? '',
+      body: (data['body'] as String?) ?? '',
+      audience: (data['audience'] as String?) ?? 'all',
+      sentBy: (data['sentBy'] as String?) ?? '',
+      sentAt: readTimestamp(data['sentAt']),
+      recipients: asInt(stats['recipients']),
+      delivered: asInt(stats['delivered']),
+      topicSent: stats['topicSent'] as bool?,
+    );
+  }
+
+  final String id;
+  final String title;
+  final String body;
+  final String audience;
+  final String sentBy;
+  final DateTime? sentAt;
+
+  /// Members the send was addressed to; null for an all-members send.
+  final int? recipients;
+
+  /// Devices the push reached; null for an all-members send.
+  final int? delivered;
+
+  /// Whether the all-members topic send went out; null for a segment.
+  final bool? topicSent;
+}
+
+extension SentNotices on AdminRepository {
+  /// The newest sends first, every audience.
+  Future<List<SentNotice>> sentNotices({int limit = 50}) {
+    return guard(() async {
+      final snapshot = await firestore
+          .collection(Collections.announcementLog)
+          .orderBy('sentAt', descending: true)
+          .limit(limit)
+          .get();
+      return [
+        for (final doc in snapshot.docs) SentNotice.fromMap(doc.id, doc.data()),
+      ];
+    });
+  }
 }

@@ -6,6 +6,7 @@ import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:deepfitness/features/group_classes/presentation/classes_controller.dart';
 import 'package:deepfitness/features/profile/application/profile_controller.dart';
 import 'package:deepfitness/features/workout_report/presentation/report_controller.dart';
+import 'package:deepfitness/core/widgets/df_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -65,7 +66,9 @@ class ProfileScreen extends ConsumerWidget {
                     subtitle: 'Every plan you have been assigned',
                     onTap: () => context.push('/plan/history'),
                   ),
-                  _NotificationsToggleTile(enabled: member.notificationsEnabled),
+                  _NotificationsToggleTile(
+                    enabled: member.notificationsEnabled,
+                  ),
                   const SizedBox(height: Insets.md),
                   _ConsoleTile(
                     icon: Icons.logout,
@@ -106,7 +109,7 @@ class _IdentityCard extends ConsumerWidget {
                 backgroundColor: AppColors.surfaceContainerHigh,
                 backgroundImage: member.photoUrl == null
                     ? null
-                    : NetworkImage(member.photoUrl!),
+                    : dfAvatarImageProvider(member.photoUrl!),
                 child: member.photoUrl == null
                     ? const Icon(Icons.person, size: 28)
                     : null,
@@ -490,10 +493,7 @@ class _NotificationsToggleTile extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    'PUSH NOTIFICATIONS',
-                    style: theme.headlineSmall,
-                  ),
+                  Text('PUSH NOTIFICATIONS', style: theme.headlineSmall),
                   const SizedBox(height: 2),
                   Text(
                     'Announcements, event & class reminders. Booking and '

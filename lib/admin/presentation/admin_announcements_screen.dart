@@ -6,7 +6,8 @@ import 'package:deepfitness/core/models/event.dart';
 import 'package:deepfitness/core/models/group_class.dart';
 import 'package:deepfitness/features/events/presentation/events_controller.dart';
 import 'package:deepfitness/features/group_classes/presentation/classes_controller.dart';
-import 'package:deepfitness/features/notifications/presentation/announcements_controller.dart';
+import 'package:deepfitness/admin/data/admin_repository.dart';
+import 'package:deepfitness/core/utils/ist_time.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -124,7 +125,7 @@ class _AdminAnnouncementsScreenState
                 ? _memberIds.toList()
                 : const [],
           ),
-          refresh: [announcementsProvider],
+          refresh: [sentNoticesProvider],
         );
 
     if (!mounted) return;
@@ -141,7 +142,7 @@ class _AdminAnnouncementsScreenState
   @override
   Widget build(BuildContext context) {
     final sending = ref.watch(adminActionProvider).isLoading;
-    final past = ref.watch(announcementsProvider);
+    final past = ref.watch(sentNoticesProvider);
 
     return ListView(
       padding: EdgeInsets.zero,
@@ -220,7 +221,7 @@ class _AdminAnnouncementsScreenState
               },
               const SizedBox(height: 32),
               Text(
-                'Sent to everyone before',
+                'Sent before',
                 style: Theme.of(context).textTheme.titleLarge,
               ),
               const SizedBox(height: 8),
@@ -234,11 +235,14 @@ class _AdminAnnouncementsScreenState
                       )
                     : Column(
                         children: [
-                          for (final announcement in list)
+                          for (final notice in list)
                             ListTile(
                               contentPadding: EdgeInsets.zero,
-                              title: Text(announcement.title),
-                              subtitle: Text(announcement.body),
+                              title: Text(notice.title),
+                              isThreeLine: true,
+                              subtitle: Text(
+                                '${notice.body}\n${sentSummary(notice)}',
+                              ),
                             ),
                         ],
                       ),
@@ -251,11 +255,25 @@ class _AdminAnnouncementsScreenState
   }
 }
 
-String _when(DateTime? value) => value == null
-    ? 'time to be confirmed'
-    : '${value.day}/${value.month} at '
-          '${value.hour.toString().padLeft(2, '0')}:'
-          '${value.minute.toString().padLeft(2, '0')}';
+String _when(DateTime? value) =>
+    value == null ? 'time to be confirmed' : formatIst(value);
+
+/// "Active members · 3 Dec, 09:00 · by Asha · 12 members, 15 devices".
+String sentSummary(SentNotice notice) {
+  final audience = AnnouncementAudience.values
+      .where((a) => a.wire == notice.audience)
+      .map((a) => a.label)
+      .firstOrNull;
+  final reach = notice.recipients == null
+      ? (notice.topicSent == false ? 'topic send failed' : 'all devices')
+      : '${notice.recipients} members, ${notice.delivered ?? 0} devices';
+  return [
+    audience ?? notice.audience,
+    if (notice.sentAt != null) formatIst(notice.sentAt!),
+    if (notice.sentBy.isNotEmpty) 'by ${notice.sentBy}',
+    reach,
+  ].join(' · ');
+}
 
 class _SessionPicker extends ConsumerWidget {
   const _SessionPicker({required this.selected, required this.onChanged});

@@ -31,6 +31,8 @@ export const Collections = {
   classSessions: "class_sessions",
   bookings: "bookings",
   announcements: "announcements",
+  /** Every send, any audience, for the dashboard. Staff read only. */
+  announcementLog: "announcement_log",
   /** One member's in-app inbox; written only here, with the Admin SDK. */
   notifications: "notifications",
   videoReports: "video_reports",

@@ -1,19 +1,53 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:deepfitness/core/constants/app_constants.dart';
 import 'package:deepfitness/core/models/assigned_plan.dart';
 import 'package:deepfitness/core/models/completion_log.dart';
 import 'package:deepfitness/core/repositories/base_repository.dart';
 import 'package:deepfitness/core/repositories/repository_failure.dart';
+import 'package:deepfitness/core/services/analytics_events.dart';
+import 'package:deepfitness/core/services/connectivity_service.dart';
 import 'package:deepfitness/features/auth/data/member_repository.dart';
 import 'package:deepfitness/features/workout_plan/domain/plan_progress.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-final assignedPlanRepositoryProvider = Provider<AssignedPlanRepository>(
-  (ref) => AssignedPlanRepository(ref.watch(firestoreProvider)),
-);
+final assignedPlanRepositoryProvider = Provider<AssignedPlanRepository>((ref) {
+  final connectivity = ref.watch(connectivityMonitorProvider);
+  return AssignedPlanRepository(
+    ref.watch(firestoreProvider),
+    isOffline: () => connectivity.isOffline,
+    analytics: ref.watch(analyticsEventsProvider),
+  );
+});
+
+/// The analytics for one recorded outcome: `plan_started` for the first
+/// exercise, then completed or skipped. Called only after the write
+/// committed, so a failed or offline attempt logs nothing.
+void recordOutcomeEvents(
+  AnalyticsEvents analytics, {
+  required String assignedPlanId,
+  required int exerciseIndex,
+  required bool skipped,
+}) {
+  if (exerciseIndex == 0) analytics.planStarted(assignedPlanId);
+  if (skipped) {
+    analytics.exerciseSkipped(assignedPlanId);
+  } else {
+    analytics.exerciseCompleted(assignedPlanId, exerciseIndex);
+  }
+}
 
 /// Reads a member's assigned plans and records their progress through one.
 class AssignedPlanRepository extends BaseRepository {
-  const AssignedPlanRepository(super.firestore);
+  const AssignedPlanRepository(
+    super.firestore, {
+    this._isOffline,
+    this.analytics = const AnalyticsEvents.disabled(),
+  });
+
+  /// Whether the device says it has no network. Null reads as online.
+  final bool Function()? _isOffline;
+
+  final AnalyticsEvents analytics;
 
   Query<Map<String, dynamic>> _forMember(String memberId) {
     return notDeleted(
@@ -128,8 +162,18 @@ class AssignedPlanRepository extends BaseRepository {
     required int setsDone,
     required bool skipped,
     String? skipReason,
-  }) {
-    return guard(() async {
+    String? skipNote,
+  }) async {
+    // A transaction never queues: offline it would only wait out a
+    // timeout. Fail at once with the message the screen already shows.
+    if (_isOffline?.call() ?? false) {
+      throw const RepositoryFailure(
+        FailureKind.network,
+        AppConstants.offlineActionMessage,
+      );
+    }
+    final exerciseIndex = plan.currentIndex;
+    await guard(operation: 'recordOutcome', () async {
       if (skipped && (skipReason == null || skipReason.trim().isEmpty)) {
         throw const RepositoryFailure(
           FailureKind.invalidInput,
@@ -137,7 +181,6 @@ class AssignedPlanRepository extends BaseRepository {
         );
       }
 
-      final exerciseIndex = plan.currentIndex;
       final planRef = firestore
           .collection(Collections.assignedPlans)
           .doc(plan.id);
@@ -175,6 +218,8 @@ class AssignedPlanRepository extends BaseRepository {
         // The live snapshot, not the one the screen held.
         final recorded = live.exercises[exerciseIndex];
         final reason = skipped ? skipReason?.trim() : null;
+        final note = skipped ? skipNote?.trim() : null;
+        final cleanNote = note == null || note.isEmpty ? null : note;
 
         tx.set(
           logRef,
@@ -189,6 +234,8 @@ class AssignedPlanRepository extends BaseRepository {
             repsDone: recorded.reps,
             skipped: skipped,
             skipReason: reason,
+            skipNote: cleanNote,
+            planSize: live.exercises.length,
           ),
         );
         tx.set(
@@ -201,10 +248,17 @@ class AssignedPlanRepository extends BaseRepository {
             setsDone: setsDone,
             repsDone: recorded.reps,
             skipReason: reason,
+            skipNote: cleanNote,
           ),
         );
         tx.update(planRef, live.advanceUpdate());
       });
     });
+    recordOutcomeEvents(
+      analytics,
+      assignedPlanId: plan.id,
+      exerciseIndex: exerciseIndex,
+      skipped: skipped,
+    );
   }
 }

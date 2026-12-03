@@ -2,7 +2,11 @@ import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { logger } from "firebase-functions";
 
-import { REMINDER_HORIZON_MS, reminderDue } from "./event_rules";
+import {
+  REMINDER_HORIZON_MS,
+  classReminderMinutes,
+  reminderDue,
+} from "./event_rules";
 import {
   Collections,
   db,
@@ -14,8 +18,8 @@ import {
 const TIMEZONE = "Asia/Kolkata";
 
 /**
- * Class reminders and membership-expiry warnings. Event reminders have
- * their own offset per event, so they run in `eventReminders` below.
+ * Membership-expiry warnings. Class and event reminders have their own
+ * offset per session or event, so they run every 15 minutes below.
  *
  * None of these writes a document that would re-trigger this function — the
  * usual cause of a surprise bill.
@@ -23,14 +27,8 @@ const TIMEZONE = "Asia/Kolkata";
 export const dailyReminders = onSchedule(
   { schedule: "every day 07:00", timeZone: TIMEZONE },
   async () => {
-    const now = Timestamp.now();
-    const tomorrow = daysFromNow(1);
-
     // Independent jobs: one failing must not stop the others.
-    for (const job of [
-      () => remindClassBookings(now, tomorrow),
-      () => warnExpiringMemberships(),
-    ]) {
+    for (const job of [() => warnExpiringMemberships()]) {
       try {
         await job();
       } catch (error) {
@@ -78,33 +76,83 @@ export const lapseExpiredMemberships = onSchedule(
   }
 );
 
-/** Members booked into a session starting in the next 24 hours. */
-async function remindClassBookings(now: Timestamp, tomorrow: Timestamp) {
-  const sessions = await db
-    .collection(Collections.classSessions)
-    .where("startsAt", ">=", now)
-    .where("startsAt", "<=", tomorrow)
-    .get();
-
-  for (const session of sessions.docs) {
-    const bookings = await db
-      .collection(Collections.bookings)
-      .where("sessionId", "==", session.id)
-      .where("status", "==", "booked")
+/**
+ * Class reminders, at the offset each session sets (default two hours).
+ *
+ * The same shape as `eventReminders`: a 15-minute poll, any run after the
+ * reminder time and before the start sends, and each booking is claimed
+ * with a `reminderSentAt` stamp in a transaction so two runs cannot both
+ * push. Only `booked` places are reminded; a waitlisted member is not yet
+ * in the class. A cancelled or deleted session sends nothing.
+ */
+export const classReminders = onSchedule(
+  { schedule: "every 15 minutes", timeZone: TIMEZONE },
+  async () => {
+    const nowMs = Date.now();
+    const sessions = await db
+      .collection(Collections.classSessions)
+      .where("startsAt", ">", Timestamp.fromMillis(nowMs))
+      .where("startsAt", "<=", Timestamp.fromMillis(nowMs + REMINDER_HORIZON_MS))
       .get();
 
-    const title = String(session.data().classTitle ?? "your class");
-    for (const booking of bookings.docs) {
-      await pushToMember(
-        String(booking.data().memberId ?? ""),
-        { title: "Class tomorrow", body: `${title} is on tomorrow.` },
-        { route: "/classes", type: "class_reminder", sessionId: session.id }
-      );
-    }
-  }
+    let sent = 0;
+    for (const session of sessions.docs) {
+      const data = session.data();
+      if (data.deletedAt != null || data.status === "cancelled") continue;
 
-  logger.info(`Class reminders sent for ${sessions.size} sessions.`);
-}
+      const startsAt = data.startsAt as Timestamp | undefined;
+      if (!startsAt) continue;
+      const offset = classReminderMinutes(data.reminderMinutesBefore);
+      if (!reminderDue(startsAt.toMillis(), offset, nowMs)) continue;
+
+      const bookings = await db
+        .collection(Collections.bookings)
+        .where("sessionId", "==", session.id)
+        .where("status", "==", "booked")
+        .get();
+
+      const title = String(data.classTitle || "Your class");
+      const minutesLeft = Math.max(
+        1,
+        Math.round((startsAt.toMillis() - nowMs) / 60_000)
+      );
+      for (const booking of bookings.docs) {
+        try {
+          const claimed = await db.runTransaction(async (tx) => {
+            const fresh = await tx.get(booking.ref);
+            const current = fresh.data();
+            if (
+              !fresh.exists ||
+              current?.status !== "booked" ||
+              current?.reminderSentAt != null
+            ) {
+              return false;
+            }
+            tx.update(booking.ref, {
+              reminderSentAt: FieldValue.serverTimestamp(),
+            });
+            return true;
+          });
+          if (!claimed) continue;
+
+          await pushToMember(
+            String(booking.data().memberId ?? ""),
+            {
+              title: "Class coming up",
+              body: `${title} starts ${describeOffset(minutesLeft)}.`,
+            },
+            { route: "/classes", type: "class_reminder", sessionId: session.id }
+          );
+          sent += 1;
+        } catch (error) {
+          logger.warn(`Class reminder failed for ${booking.id}.`, error);
+        }
+      }
+    }
+
+    logger.info(`Class reminders: ${sent} sent across ${sessions.size} sessions.`);
+  }
+);
 
 /**
  * Event reminders, at the offset each event sets (default 24 hours).

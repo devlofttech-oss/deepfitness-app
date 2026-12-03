@@ -9,6 +9,8 @@ import 'package:deepfitness/core/models/group_class.dart';
 import 'package:deepfitness/core/repositories/base_repository.dart';
 import 'package:deepfitness/core/repositories/repository_failure.dart';
 import 'package:deepfitness/features/group_classes/presentation/classes_controller.dart';
+import 'package:deepfitness/core/utils/ist_time.dart';
+import 'package:deepfitness/admin/presentation/changed_by.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -57,7 +59,12 @@ class _AdminClassesScreenState extends ConsumerState<AdminClassesScreen> {
   Future<void> _addSession(GroupClass groupClass) async {
     final draft =
         await showDialog<
-          ({DateTime startsAt, String instructor, int capacity})
+          ({
+            DateTime startsAt,
+            String instructor,
+            int capacity,
+            int reminderMinutes,
+          })
         >(context: context, builder: (context) => const _SessionDialog());
     if (draft == null) return;
 
@@ -69,6 +76,7 @@ class _AdminClassesScreenState extends ConsumerState<AdminClassesScreen> {
             instructor: draft.instructor,
             startsAt: draft.startsAt,
             capacity: draft.capacity,
+            reminderMinutesBefore: draft.reminderMinutes,
             authorId: ref.read(adminAuthorIdProvider),
           ),
         );
@@ -162,8 +170,13 @@ class _AdminClassesScreenState extends ConsumerState<AdminClassesScreen> {
                               ListTile(
                                 selected: _selectedClassId == groupClass.id,
                                 title: Text(groupClass.title),
-                                subtitle: Text(
-                                  '${groupClass.durationMins} min',
+                                subtitle: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text('${groupClass.durationMins} min'),
+                                    ChangedByLine(base: groupClass.base),
+                                  ],
                                 ),
                                 onTap: () => setState(
                                   () => _selectedClassId = groupClass.id,
@@ -360,13 +373,7 @@ class _SessionTile extends ConsumerWidget {
         onPressed: () => _cancelSession(context, ref),
         child: const Text('Cancel session'),
       ),
-      title: Text(
-        starts == null
-            ? 'Time to be confirmed'
-            : '${starts.day}/${starts.month} at '
-                  '${starts.hour.toString().padLeft(2, '0')}:'
-                  '${starts.minute.toString().padLeft(2, '0')}',
-      ),
+      title: Text(starts == null ? 'Time to be confirmed' : formatIst(starts)),
       subtitle: Text(
         '${session.bookedCount}/${session.capacity} booked'
         '${session.waitlistCount > 0 ? ' · ${session.waitlistCount} waiting' : ''}'
@@ -429,6 +436,17 @@ class _SessionDialog extends StatefulWidget {
 class _SessionDialogState extends State<_SessionDialog> {
   final _instructor = TextEditingController();
   final _capacity = TextEditingController(text: '12');
+  int _reminderMinutes = kDefaultClassReminderMinutes;
+
+  static const _reminderChoices = <int, String>{
+    15: '15 minutes before',
+    30: '30 minutes before',
+    60: '1 hour before',
+    120: '2 hours before',
+    360: '6 hours before',
+    720: '12 hours before',
+    1440: '1 day before',
+  };
   DateTime? _startsAt;
 
   @override
@@ -439,10 +457,13 @@ class _SessionDialogState extends State<_SessionDialog> {
   }
 
   Future<void> _pickDateTime() async {
+    // Dates and times here are the gym's clock, India time, so a staff
+    // browser in another zone still schedules the class it means.
+    final today = istToday();
     final date = await showDatePicker(
       context: context,
-      initialDate: DateTime.now(),
-      firstDate: DateTime.now(),
+      initialDate: today,
+      firstDate: today,
       lastDate: DateTime(2100),
     );
     if (date == null || !mounted) return;
@@ -454,7 +475,7 @@ class _SessionDialogState extends State<_SessionDialog> {
     if (!mounted) return;
 
     setState(() {
-      _startsAt = DateTime(
+      _startsAt = fromIstWallClock(
         date.year,
         date.month,
         date.day,
@@ -490,14 +511,24 @@ class _SessionDialogState extends State<_SessionDialog> {
               title: Text(
                 starts == null
                     ? 'No time set'
-                    : '${starts.day}/${starts.month} at '
-                          '${starts.hour.toString().padLeft(2, '0')}:'
-                          '${starts.minute.toString().padLeft(2, '0')}',
+                    : '${formatIst(starts)} (India time)',
               ),
               trailing: TextButton(
                 onPressed: _pickDateTime,
                 child: const Text('Pick time'),
               ),
+            ),
+            DropdownButtonFormField<int>(
+              initialValue: _reminderMinutes,
+              decoration: const InputDecoration(
+                labelText: 'Remind booked members',
+              ),
+              items: [
+                for (final entry in _reminderChoices.entries)
+                  DropdownMenuItem(value: entry.key, child: Text(entry.value)),
+              ],
+              onChanged: (value) =>
+                  setState(() => _reminderMinutes = value ?? _reminderMinutes),
             ),
           ],
         ),
@@ -518,6 +549,7 @@ class _SessionDialogState extends State<_SessionDialog> {
               startsAt: _startsAt!,
               instructor: _instructor.text.trim(),
               capacity: capacity,
+              reminderMinutes: _reminderMinutes,
             ));
           },
           child: const Text('Add'),

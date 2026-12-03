@@ -10,6 +10,21 @@ export const MAX_REMINDER_MINUTES = 10080;
 /** How far ahead the reminder job looks for events. */
 export const REMINDER_HORIZON_MS = MAX_REMINDER_MINUTES * 60_000;
 
+/** A class session's reminder offset when staff set none: two hours. */
+export const DEFAULT_CLASS_REMINDER_MINUTES = 120;
+
+/**
+ * A session's reminder offset in minutes: the stored value clamped to the
+ * same 15 minutes to 7 days as events, or two hours when it is missing.
+ */
+export function classReminderMinutes(value: unknown): number {
+  const minutes =
+    typeof value === "number" && Number.isFinite(value)
+      ? Math.round(value)
+      : DEFAULT_CLASS_REMINDER_MINUTES;
+  return Math.min(MAX_REMINDER_MINUTES, Math.max(MIN_REMINDER_MINUTES, minutes));
+}
+
 /** A stored offset, defaulted and clamped into the allowed range. */
 export function reminderMinutes(value: unknown): number {
   const minutes =

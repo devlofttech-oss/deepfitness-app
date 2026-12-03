@@ -56,9 +56,33 @@ export const sendAnnouncement = onCall(async (request) => {
   }
 
   const route = deepLink ?? "/notices";
+  const senderDoc = await db.collection(Collections.members).doc(senderId).get();
+  const sentBy = String(senderDoc.data()?.name || senderDoc.data()?.email || senderId);
+
+  // The dashboard's record of what was sent, for every audience. Segment
+  // sends never reach `announcements` (members can read that), so without
+  // this they would leave no trace staff can review. Written after the
+  // send, with what it reached; a failure here does not fail the send.
+  const record = async (stats: Record<string, unknown>) => {
+    try {
+      await db.collection(Collections.announcementLog).add({
+        title,
+        body,
+        audience,
+        sessionId: audience === "session" ? request.data?.sessionId ?? null : null,
+        eventId: audience === "event" ? request.data?.eventId ?? null : null,
+        sentBy,
+        sentById: senderId,
+        sentAt: FieldValue.serverTimestamp(),
+        deliveryStats: stats,
+        ...onCreate(senderId),
+      });
+    } catch (error) {
+      logger.error("Could not record an announcement send.", error);
+    }
+  };
 
   if (audience === "all") {
-    const senderDoc = await db.collection(Collections.members).doc(senderId).get();
     // Mirror first: if the send fails the announcement is still on record,
     // which is easier to reconcile than a push nobody can trace.
     const ref = await db.collection(Collections.announcements).add({
@@ -66,7 +90,7 @@ export const sendAnnouncement = onCall(async (request) => {
       body,
       audience,
       deepLink,
-      sentBy: String(senderDoc.data()?.name ?? senderId),
+      sentBy,
       sentAt: FieldValue.serverTimestamp(),
       ...onCreate(senderId),
     });
@@ -84,6 +108,7 @@ export const sendAnnouncement = onCall(async (request) => {
       topicSent = false;
       logger.error("Topic send for an announcement failed.", error);
     }
+    await record({ announcementId: ref.id, topicSent });
     return { announcementId: ref.id, recipients: null, delivered: null, topicSent };
   }
 
@@ -94,6 +119,7 @@ export const sendAnnouncement = onCall(async (request) => {
     { route, type: "announcement", sourceId: `announcement:${audience}` }
   );
 
+  await record({ recipients: recipients.length, delivered });
   return { announcementId: null, recipients: recipients.length, delivered };
 });
 

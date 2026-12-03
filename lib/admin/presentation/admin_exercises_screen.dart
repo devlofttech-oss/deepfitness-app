@@ -8,6 +8,7 @@ import 'package:deepfitness/core/models/base_fields.dart';
 import 'package:deepfitness/core/models/exercise.dart';
 import 'package:deepfitness/core/models/muscle_group.dart';
 import 'package:deepfitness/core/repositories/base_repository.dart';
+import 'package:deepfitness/admin/presentation/changed_by.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -145,12 +146,19 @@ class AdminExercisesScreen extends ConsumerWidget {
                       final exercise = list[index];
                       return ListTile(
                         title: Text(exercise.name),
-                        subtitle: Text(
-                          [
-                            if (exercise.muscleGroup.isNotEmpty)
-                              exercise.muscleGroup,
-                            '${exercise.defaultSets} × ${exercise.defaultReps}',
-                          ].join(' · '),
+                        subtitle: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              [
+                                if (exercise.muscleGroup.isNotEmpty)
+                                  exercise.muscleGroup,
+                                '${exercise.defaultSets} × ${exercise.defaultReps}',
+                              ].join(' · '),
+                            ),
+                            ChangedByLine(base: exercise.base),
+                          ],
                         ),
                         onTap: () => _edit(context, ref, existing: exercise),
                         trailing: IconButton(
