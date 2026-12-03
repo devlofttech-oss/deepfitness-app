@@ -206,7 +206,8 @@ void main() {
         setsDone: 3,
         skipped: false,
       );
-      expect(old.repsDone, 0);
+      expect(old.repsDone, isNull);
+      expect(old.hasRepCount, isFalse);
       expect(old.volume, 0);
     });
 

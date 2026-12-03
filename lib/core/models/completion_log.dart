@@ -16,7 +16,7 @@ class CompletionLog {
     this.completedAt,
     this.exerciseId = '',
     this.exerciseIndex,
-    this.repsDone = 0,
+    this.repsDone,
     this.planTitle = '',
   });
 
@@ -38,7 +38,7 @@ class CompletionLog {
       exerciseIndex: data['exerciseIndex'] == null
           ? null
           : readInt(data['exerciseIndex'], 0),
-      repsDone: readInt(data['repsDone'], 0),
+      repsDone: data['repsDone'] == null ? null : readInt(data['repsDone'], 0),
       planTitle: (data['planTitle'] as String?) ?? '',
     );
   }
@@ -59,9 +59,13 @@ class CompletionLog {
   /// Position in the snapshot at completion time; null on older logs.
   final int? exerciseIndex;
 
-  /// The snapshot's rep count when completed, 0 when skipped. Logs written
-  /// before it was recorded read 0 and contribute no volume.
-  final int repsDone;
+  /// The snapshot's rep count when completed, 0 when skipped. Null on logs
+  /// written before it was recorded: they contribute no volume, and the
+  /// report says so rather than guessing reps from the plan.
+  final int? repsDone;
+
+  /// Whether this log carries a rep count at all.
+  bool get hasRepCount => repsDone != null;
 
   /// Copied from the plan, so a report does not depend on the plan
   /// document still existing.
@@ -70,7 +74,7 @@ class CompletionLog {
   String get id => base.id;
 
   /// Sets × reps. Never stored: derived when read, and 0 for a skip.
-  int get volume => skipped ? 0 : setsDone * repsDone;
+  int get volume => skipped ? 0 : setsDone * (repsDone ?? 0);
 
   /// The document id for the log of one exercise in one assignment.
   ///

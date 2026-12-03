@@ -1,5 +1,6 @@
 import 'package:deepfitness/app/colors.dart';
 import 'package:deepfitness/core/widgets/df_card.dart';
+import 'package:deepfitness/features/workout_report/data/report_repository.dart';
 import 'package:deepfitness/features/workout_report/domain/report_range.dart';
 import 'package:deepfitness/features/workout_report/domain/workout_report.dart';
 import 'package:deepfitness/features/workout_report/presentation/report_controller.dart';
@@ -103,12 +104,25 @@ class ReportSummary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final muted = TextStyle(color: AppColors.onSurfaceVariant);
+    final heading = Theme.of(context).textTheme.headlineSmall;
+
     return Container(
       color: AppColors.surface,
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (report.truncated) ...[
+            DfCard(
+              child: Text(
+                'Earlier days in this range were left out. Figures use the '
+                'latest ${ReportRepository.logCap} logs.',
+                style: muted,
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
           Row(
             children: [
               Expanded(
@@ -136,25 +150,60 @@ class ReportSummary extends StatelessWidget {
               ),
             ],
           ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: _StatTile(
+                  label: 'Volume',
+                  value: formatThousands(report.volume),
+                  caption: 'sets × reps',
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _StatTile(
+                  label: 'Consistency',
+                  value: '${(report.consistency * 100).round()}%',
+                  caption:
+                      '${report.activeDays} active '
+                      'day${report.activeDays == 1 ? '' : 's'}',
+                ),
+              ),
+            ],
+          ),
+          if (report.missingRepCounts) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Older sessions have no rep count, so they add no volume.',
+              style: Theme.of(
+                context,
+              ).textTheme.bodySmall?.copyWith(color: AppColors.outline),
+            ),
+          ],
           const SizedBox(height: 28),
-          Text(
-            'SETS COMPLETED PER DAY',
-            style: Theme.of(context).textTheme.headlineSmall,
-          ),
+          Text('SETS COMPLETED PER DAY', style: heading),
           const SizedBox(height: 4),
-          Text(
-            report.range.label,
-            style: TextStyle(color: AppColors.onSurfaceVariant),
-          ),
+          Text(report.range.label, style: muted),
           const SizedBox(height: 16),
           VolumeChart(report: report),
-          if (report.skipped > 0) ...[
-            const SizedBox(height: 16),
-            Text(
-              '${report.skipped} exercise${report.skipped == 1 ? '' : 's'} '
-              'skipped in this period.',
-              style: TextStyle(color: AppColors.onSurfaceVariant),
-            ),
+          if (report.perPlan.isNotEmpty) ...[
+            const SizedBox(height: 28),
+            Text('BY PLAN', style: heading),
+            const SizedBox(height: 8),
+            for (final plan in report.perPlan)
+              _FigureRow(
+                label: plan.title,
+                value: '${(plan.rate * 100).round()}%',
+                detail: '${plan.completed} of ${plan.logged} completed',
+              ),
+          ],
+          if (report.skipsByReason.isNotEmpty) ...[
+            const SizedBox(height: 28),
+            Text('SKIPPED (${report.skipped})', style: heading),
+            const SizedBox(height: 8),
+            for (final entry in report.skipsByReason.entries)
+              _FigureRow(label: entry.key, value: '${entry.value}'),
           ],
         ],
       ),
@@ -199,6 +248,51 @@ class _RangeSelector extends StatelessWidget {
           onTap: onCustom,
         ),
       ],
+    );
+  }
+}
+
+/// A whole number with thousands separators, e.g. 12,450.
+String formatThousands(int value) {
+  final digits = value.abs().toString();
+  final grouped = digits.replaceAllMapped(
+    RegExp(r'\B(?=(\d{3})+(?!\d))'),
+    (_) => ',',
+  );
+  return value < 0 ? '-$grouped' : grouped;
+}
+
+/// One line of a breakdown: a name, its figure, and an optional detail.
+class _FigureRow extends StatelessWidget {
+  const _FigureRow({required this.label, required this.value, this.detail});
+
+  final String label;
+  final String value;
+  final String? detail;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label, style: theme.bodyLarge),
+                if (detail != null)
+                  Text(
+                    detail!,
+                    style: theme.bodySmall?.copyWith(color: AppColors.outline),
+                  ),
+              ],
+            ),
+          ),
+          Text(value, style: theme.headlineSmall),
+        ],
+      ),
     );
   }
 }

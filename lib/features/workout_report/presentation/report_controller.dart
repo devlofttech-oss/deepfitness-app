@@ -29,9 +29,13 @@ final workoutReportProvider = FutureProvider<WorkoutReport>((ref) async {
     return WorkoutReport.from(range: range, logs: const []);
   }
 
-  final logs = await ref
+  final result = await ref
       .watch(reportRepositoryProvider)
       .logsInRange(memberId: memberId, range: range);
 
-  return WorkoutReport.from(range: range, logs: logs);
+  return WorkoutReport.from(
+    range: range,
+    logs: result.logs,
+    truncated: result.truncated,
+  );
 });
