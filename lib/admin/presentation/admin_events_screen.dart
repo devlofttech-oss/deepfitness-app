@@ -1,11 +1,20 @@
 import 'package:deepfitness/admin/application/admin_controllers.dart';
+import 'package:deepfitness/admin/data/admin_repository.dart';
 import 'package:deepfitness/admin/presentation/admin_shell.dart';
+import 'package:deepfitness/admin/presentation/deleted_items_dialog.dart';
 import 'package:deepfitness/admin/presentation/image_field.dart';
+import 'package:deepfitness/app/colors.dart';
+import 'package:deepfitness/core/repositories/base_repository.dart';
 import 'package:deepfitness/core/models/base_fields.dart';
 import 'package:deepfitness/core/models/event.dart';
 import 'package:deepfitness/features/events/presentation/events_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+/// Who is going to one event, with names; read-only apart from Remove.
+final eventRsvpsProvider = FutureProvider.family<List<EventRsvpRow>, String>(
+  (ref, eventId) => ref.watch(adminRepositoryProvider).eventRsvps(eventId),
+);
 
 /// Gym events. The list is the same query the app runs, so staff see
 /// exactly what a member sees.
@@ -39,6 +48,36 @@ class AdminEventsScreen extends ConsumerWidget {
     );
   }
 
+  Future<void> _delete(BuildContext context, WidgetRef ref, Event event) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Delete ${event.title}?'),
+        content: const Text(
+          'It leaves the members\' events list. Find it under Deleted to '
+          'restore it.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await ref
+        .read(adminActionProvider.notifier)
+        .run(
+          (repository) => repository.softDelete(Collections.events, event.id),
+          refresh: [upcomingEventsProvider],
+        );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final events = ref.watch(upcomingEventsProvider);
@@ -48,10 +87,23 @@ class AdminEventsScreen extends ConsumerWidget {
       children: [
         AdminHeader(
           title: 'Events',
-          action: FilledButton.icon(
-            onPressed: () => _edit(context, ref),
-            icon: const Icon(Icons.add),
-            label: const Text('New event'),
+          action: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DeletedButton(
+                onPressed: () => showDeletedItems(
+                  context,
+                  collection: Collections.events,
+                  title: 'events',
+                  refresh: [upcomingEventsProvider],
+                ),
+              ),
+              FilledButton.icon(
+                onPressed: () => _edit(context, ref),
+                icon: const Icon(Icons.add),
+                label: const Text('New event'),
+              ),
+            ],
           ),
         ),
         Expanded(
@@ -77,6 +129,25 @@ class AdminEventsScreen extends ConsumerWidget {
                           ].join(' · '),
                         ),
                         onTap: () => _edit(context, ref, existing: event),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            TextButton.icon(
+                              onPressed: () => showDialog<void>(
+                                context: context,
+                                builder: (context) =>
+                                    _RsvpListDialog(event: event),
+                              ),
+                              icon: const Icon(Icons.people_outline),
+                              label: const Text('Going'),
+                            ),
+                            IconButton(
+                              tooltip: 'Delete',
+                              icon: const Icon(Icons.delete_outline),
+                              onPressed: () => _delete(context, ref, event),
+                            ),
+                          ],
+                        ),
                       );
                     },
                   ),
@@ -290,6 +361,81 @@ class _EventDialogState extends State<_EventDialog> {
             );
           },
           child: const Text('Save'),
+        ),
+      ],
+    );
+  }
+}
+
+/// The members going to one event. Staff may take someone off, before or
+/// after the start.
+class _RsvpListDialog extends ConsumerWidget {
+  const _RsvpListDialog({required this.event});
+
+  final Event event;
+
+  Future<void> _remove(
+    BuildContext context,
+    WidgetRef ref,
+    EventRsvpRow row,
+  ) async {
+    final ok = await ref
+        .read(adminActionProvider.notifier)
+        .run(
+          (repository) => repository.removeRsvp(row.rsvpId),
+          refresh: [eventRsvpsProvider(event.id)],
+        );
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(ok ? 'Removed.' : 'Could not remove that.')),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final rsvps = ref.watch(eventRsvpsProvider(event.id));
+
+    return AlertDialog(
+      title: Text('Going to ${event.title}'),
+      content: SizedBox(
+        width: 420,
+        height: 420,
+        child: rsvps.when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (_, _) =>
+              const Center(child: Text('Could not load the list.')),
+          data: (rows) => rows.isEmpty
+              ? Center(
+                  child: Text(
+                    'Nobody yet.',
+                    style: TextStyle(color: AppColors.onSurfaceVariant),
+                  ),
+                )
+              : ListView(
+                  children: [
+                    Text(
+                      rows.length >= 50
+                          ? 'Showing the first 50.'
+                          : '${rows.length} going',
+                      style: TextStyle(color: AppColors.onSurfaceVariant),
+                    ),
+                    for (final row in rows)
+                      ListTile(
+                        title: Text(row.name.isEmpty ? row.memberId : row.name),
+                        trailing: IconButton(
+                          tooltip: 'Remove from the list',
+                          icon: const Icon(Icons.person_remove_outlined),
+                          onPressed: () => _remove(context, ref, row),
+                        ),
+                      ),
+                  ],
+                ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Close'),
         ),
       ],
     );

@@ -1,12 +1,16 @@
+import 'package:deepfitness/admin/presentation/staff_denied_screen.dart';
 import 'package:deepfitness/app/colors.dart';
+import 'package:deepfitness/core/models/member.dart';
+import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 /// The dashboard frame: a navigation rail beside the current section.
 ///
 /// Built for a wide window, because this runs on Flutter Web for staff at
 /// a desk, not on a phone.
-class AdminShell extends StatelessWidget {
+class AdminShell extends ConsumerWidget {
   const AdminShell({super.key, required this.child, required this.location});
 
   final Widget child;
@@ -40,8 +44,42 @@ class AdminShell extends StatelessWidget {
     return index < 0 ? 0 : index;
   }
 
+  Future<void> _signOut(BuildContext context, WidgetRef ref) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Sign out?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Sign out'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    // The same sign-out as the member app: token removed, caches cleared,
+    // then the router takes the signed-out session to /sign-in.
+    await ref.read(authControllerProvider.notifier).signOut();
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final role =
+        ref.watch(authControllerProvider).value?.role ?? UserRole.member;
+    // The router never sends a member here; this is the backstop if it
+    // ever does. The rules still refuse the data either way.
+    if (!role.isStaff) {
+      return const Scaffold(
+        backgroundColor: AppColors.surface,
+        body: StaffOnlyMessage(),
+      );
+    }
+
     return Scaffold(
       backgroundColor: AppColors.surface,
       body: Row(
@@ -57,6 +95,19 @@ class AdminShell extends StatelessWidget {
               child: Icon(
                 Icons.shield_outlined,
                 color: AppColors.primaryContainer,
+              ),
+            ),
+            trailing: Expanded(
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 24),
+                  child: IconButton(
+                    tooltip: 'Sign out',
+                    icon: const Icon(Icons.logout),
+                    onPressed: () => _signOut(context, ref),
+                  ),
+                ),
               ),
             ),
             destinations: [

@@ -1,10 +1,12 @@
 import 'package:deepfitness/admin/application/admin_controllers.dart';
+import 'package:deepfitness/admin/domain/plan_assignment.dart';
 import 'package:deepfitness/admin/presentation/admin_shell.dart';
+import 'package:deepfitness/admin/presentation/deleted_items_dialog.dart';
 import 'package:deepfitness/app/colors.dart';
 import 'package:deepfitness/core/models/base_fields.dart';
 import 'package:deepfitness/core/models/exercise.dart';
-import 'package:deepfitness/core/models/member.dart';
 import 'package:deepfitness/core/models/workout_plan.dart';
+import 'package:deepfitness/core/repositories/base_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -42,12 +44,11 @@ class AdminPlansScreen extends ConsumerWidget {
     WidgetRef ref,
     WorkoutPlan plan,
   ) async {
-    final members = ref.read(adminMembersProvider).value ?? const <Member>[];
-    final memberId = await showDialog<String>(
+    final memberIds = await showDialog<List<String>>(
       context: context,
-      builder: (context) => _PickMemberDialog(members: members),
+      builder: (context) => const _PickMembersDialog(),
     );
-    if (memberId == null) return;
+    if (memberIds == null || memberIds.isEmpty) return;
 
     final assigned = await ref
         .read(adminActionProvider.notifier)
@@ -55,7 +56,7 @@ class AdminPlansScreen extends ConsumerWidget {
           (repository) => repository.assignPlan(
             plan: plan,
             library: ref.read(adminExercisesProvider).value ?? const [],
-            memberIds: [memberId],
+            memberIds: memberIds,
             authorId: ref.read(adminAuthorIdProvider),
           ),
         );
@@ -65,11 +66,56 @@ class AdminPlansScreen extends ConsumerWidget {
       SnackBar(
         content: Text(
           assigned
-              ? 'Assigned. The member sees it on their home screen.'
+              ? (memberIds.length == 1
+                    ? 'Assigned. The member sees it on their home screen.'
+                    : 'Assigned to ${memberIds.length} members.')
               : 'Could not assign that plan.',
         ),
       ),
     );
+  }
+
+  Future<void> _duplicate(
+    BuildContext context,
+    WidgetRef ref,
+    WorkoutPlan plan,
+  ) async {
+    final ok = await ref
+        .read(adminActionProvider.notifier)
+        .run(
+          (repository) => repository.duplicatePlan(
+            plan.id,
+            authorId: ref.read(adminAuthorIdProvider),
+          ),
+          refresh: [adminPlansProvider],
+        );
+    if (!context.mounted) return;
+    final message = ok
+        ? 'Copied as "Copy of ${plan.title}".'
+        : 'Could not copy that plan.';
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _delete(
+    BuildContext context,
+    WidgetRef ref,
+    WorkoutPlan plan,
+  ) async {
+    final ok = await ref
+        .read(adminActionProvider.notifier)
+        .run(
+          (repository) => repository.deletePlan(plan.id),
+          refresh: [adminPlansProvider],
+        );
+    if (!context.mounted) return;
+    final message = ok
+        ? '"${plan.title}" deleted. Find it under Deleted to restore it.'
+        : 'Could not delete that plan.';
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -84,10 +130,23 @@ class AdminPlansScreen extends ConsumerWidget {
       children: [
         AdminHeader(
           title: 'Workout plans',
-          action: FilledButton.icon(
-            onPressed: () => _build(context, ref),
-            icon: const Icon(Icons.add),
-            label: const Text('New plan'),
+          action: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DeletedButton(
+                onPressed: () => showDeletedItems(
+                  context,
+                  collection: Collections.workoutPlans,
+                  title: 'plans',
+                  refresh: [adminPlansProvider],
+                ),
+              ),
+              FilledButton.icon(
+                onPressed: () => _build(context, ref),
+                icon: const Icon(Icons.add),
+                label: const Text('New plan'),
+              ),
+            ],
           ),
         ),
         Expanded(
@@ -115,9 +174,25 @@ class AdminPlansScreen extends ConsumerWidget {
                         title: Text(plan.title),
                         subtitle: Text('${plan.exerciseRefs.length} exercises'),
                         onTap: () => _build(context, ref, existing: plan),
-                        trailing: FilledButton.tonal(
-                          onPressed: () => _assign(context, ref, plan),
-                          child: const Text('Assign'),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              tooltip: 'Duplicate',
+                              icon: const Icon(Icons.copy_outlined),
+                              onPressed: () => _duplicate(context, ref, plan),
+                            ),
+                            IconButton(
+                              tooltip: 'Delete',
+                              icon: const Icon(Icons.delete_outline),
+                              onPressed: () => _delete(context, ref, plan),
+                            ),
+                            const SizedBox(width: 8),
+                            FilledButton.tonal(
+                              onPressed: () => _assign(context, ref, plan),
+                              child: const Text('Assign'),
+                            ),
+                          ],
                         ),
                       );
                     },
@@ -405,37 +480,100 @@ class _ItemRow extends StatelessWidget {
   }
 }
 
-class _PickMemberDialog extends StatelessWidget {
-  const _PickMemberDialog({required this.members});
+/// Picks the members a plan is assigned to: any number up to
+/// [kMaxAssignMembers], from the member list with load-more.
+class _PickMembersDialog extends ConsumerStatefulWidget {
+  const _PickMembersDialog();
 
-  final List<Member> members;
+  @override
+  ConsumerState<_PickMembersDialog> createState() => _PickMembersDialogState();
+}
+
+class _PickMembersDialogState extends ConsumerState<_PickMembersDialog> {
+  final Set<String> _picked = {};
+
+  void _toggle(String id, bool? on) {
+    setState(() {
+      if (on == true) {
+        _picked.add(id);
+      } else {
+        _picked.remove(id);
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
+    final members = ref.watch(adminMembersProvider);
+    final list = ref.read(adminMembersProvider.notifier);
+    final full = _picked.length >= kMaxAssignMembers;
+
     return AlertDialog(
       title: const Text('Assign to'),
       content: SizedBox(
-        width: 400,
-        height: 420,
-        child: members.isEmpty
-            ? const Center(child: Text('No members loaded.'))
-            : ListView(
-                children: [
-                  for (final member in members)
-                    ListTile(
-                      title: Text(
-                        member.name.isEmpty ? 'Unnamed member' : member.name,
+        width: 420,
+        height: 460,
+        child: members.when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (_, _) => const Center(child: Text('Could not load members.')),
+          data: (rows) => rows.isEmpty
+              ? const Center(child: Text('No members yet.'))
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${_picked.length} of at most $kMaxAssignMembers picked',
+                      style: TextStyle(
+                        color: full
+                            ? AppColors.primaryContainer
+                            : AppColors.onSurfaceVariant,
                       ),
-                      subtitle: Text(member.phone ?? member.email ?? ''),
-                      onTap: () => Navigator.of(context).pop(member.id),
                     ),
-                ],
-              ),
+                    Expanded(
+                      child: ListView(
+                        children: [
+                          for (final member in rows)
+                            CheckboxListTile(
+                              value: _picked.contains(member.id),
+                              title: Text(
+                                member.name.isEmpty
+                                    ? 'Unnamed member'
+                                    : member.name,
+                              ),
+                              subtitle: Text(
+                                member.phone ?? member.email ?? '',
+                              ),
+                              // At the cap, only unticking is allowed.
+                              onChanged: full && !_picked.contains(member.id)
+                                  ? null
+                                  : (on) => _toggle(member.id, on),
+                            ),
+                          if (list.hasMore)
+                            Center(
+                              child: TextButton(
+                                onPressed: list.loadMore,
+                                child: const Text('Load more members'),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+        ),
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _picked.isEmpty
+              ? null
+              : () => Navigator.of(context).pop(_picked.toList()),
+          child: Text(
+            _picked.length <= 1 ? 'Assign' : 'Assign to ${_picked.length}',
+          ),
         ),
       ],
     );

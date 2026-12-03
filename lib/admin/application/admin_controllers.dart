@@ -4,6 +4,7 @@ import 'package:deepfitness/core/repositories/base_repository.dart';
 import 'package:deepfitness/core/models/completion_log.dart';
 import 'package:deepfitness/core/models/exercise.dart';
 import 'package:deepfitness/core/models/member.dart';
+import 'package:deepfitness/core/models/muscle_group.dart';
 import 'package:deepfitness/core/models/workout_plan.dart';
 import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -30,6 +31,10 @@ abstract class PagedAdminList<T> extends AsyncNotifier<List<T>> {
 
   @override
   Future<List<T>> build() async {
+    // Rebuilt when the signed-in user changes, so after one staff member
+    // signs out and another signs in on the same browser, nothing the
+    // first one loaded is shown to the second.
+    ref.watch(authControllerProvider.select((s) => s.value?.user?.uid));
     final page = await fetch(ref.watch(adminRepositoryProvider));
     _lastPage = page;
     return page.items;
@@ -124,3 +129,8 @@ class AdminActionController extends AsyncNotifier<void> {
     return true;
   }
 }
+
+/// The managed muscle groups, live, in picker order.
+final muscleGroupsProvider = StreamProvider<List<MuscleGroup>>(
+  (ref) => ref.watch(adminRepositoryProvider).watchMuscleGroups(),
+);

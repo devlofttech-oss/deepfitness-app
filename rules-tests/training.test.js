@@ -86,6 +86,17 @@ describe('assigned plans', () => {
     );
   });
 
+  test('a member progress update that carries updatedBy is refused', async () => {
+    await assertFails(
+      updateDoc(doc(asMember(env), 'assigned_plans/plan-1'), {
+        currentIndex: 1,
+        status: 'active',
+        updatedAt: new Date(),
+        updatedBy: 'member-1',
+      }),
+    );
+  });
+
   test('a member cannot swap the exercise snapshot', async () => {
     // If this were allowed, a member could rewrite what they were asked
     // to do and every report built on it.
@@ -399,6 +410,61 @@ describe('plan progress', () => {
         status: 'active',
         updatedAt: new Date(),
       }),
+    );
+  });
+});
+
+describe('muscle groups', () => {
+  test('any signed-in user reads them', async () => {
+    await seed(env, (db) =>
+      setDoc(doc(db, 'muscle_groups/legs'), { name: 'Legs', sortOrder: 0 }),
+    );
+    await assertSucceeds(getDoc(doc(asMember(env), 'muscle_groups/legs')));
+  });
+
+  test('a member cannot write them', async () => {
+    await assertFails(
+      setDoc(doc(asMember(env), 'muscle_groups/legs'), { name: 'Legs' }),
+    );
+  });
+
+  test('staff create, rename and soft-delete them, with a stamp', async () => {
+    const db = asTrainer(env);
+    await assertSucceeds(
+      setDoc(doc(db, 'muscle_groups/legs'), {
+        name: 'Legs',
+        sortOrder: 0,
+        deletedAt: null,
+      }),
+    );
+    await assertSucceeds(
+      updateDoc(doc(db, 'muscle_groups/legs'), {
+        name: 'Lower body',
+        updatedBy: 'trainer-1',
+      }),
+    );
+    await assertSucceeds(
+      updateDoc(doc(db, 'muscle_groups/legs'), {
+        deletedAt: new Date(),
+        deletedBy: 'trainer-1',
+      }),
+    );
+  });
+});
+
+describe('staff stamps on content', () => {
+  test('staff may write updatedBy on a plan template; a member still cannot write one', async () => {
+    await seed(env, (db) =>
+      setDoc(doc(db, 'workout_plans/tpl-1'), { title: 'Legs', deletedAt: null }),
+    );
+    await assertSucceeds(
+      updateDoc(doc(asTrainer(env), 'workout_plans/tpl-1'), {
+        title: 'Legs v2',
+        updatedBy: 'trainer-1',
+      }),
+    );
+    await assertFails(
+      updateDoc(doc(asMember(env), 'workout_plans/tpl-1'), { title: 'Mine' }),
     );
   });
 });

@@ -4,6 +4,7 @@ import 'package:deepfitness/app/colors.dart';
 import 'package:deepfitness/core/models/member.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 /// The member roll, with each member's workout history behind it.
 class AdminMembersScreen extends ConsumerStatefulWidget {
@@ -135,9 +136,18 @@ class _MemberRow extends ConsumerWidget {
         ].join(' · '),
         style: TextStyle(color: member.isLapsed ? AppColors.error : null),
       ),
-      trailing: TextButton(
-        onPressed: () => _editMembership(context, ref),
-        child: const Text('Membership'),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextButton(
+            onPressed: () => _editMembership(context, ref),
+            child: const Text('Membership'),
+          ),
+          TextButton(
+            onPressed: () => context.go('/admin/members/${member.id}'),
+            child: const Text('Open'),
+          ),
+        ],
       ),
       children: [_MemberHistory(memberId: member.id)],
     );

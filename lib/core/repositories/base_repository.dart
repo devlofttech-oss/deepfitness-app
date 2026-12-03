@@ -84,6 +84,7 @@ abstract class BaseRepository {
 abstract final class Collections {
   static const members = 'members';
   static const exercises = 'exercises';
+  static const muscleGroups = 'muscle_groups';
   static const workoutPlans = 'workout_plans';
   static const assignedPlans = 'assigned_plans';
   static const completionLogs = 'completion_logs';

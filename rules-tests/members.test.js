@@ -100,6 +100,39 @@ describe('members', () => {
     );
   });
 
+  test('a member cannot stamp updatedBy or deletedBy on themselves', async () => {
+    await assertFails(
+      updateDoc(doc(asMember(env), 'members/member-1'), {
+        name: 'Asha K',
+        updatedBy: 'admin-1',
+      }),
+    );
+    await assertFails(
+      updateDoc(doc(asMember(env), 'members/member-1'), {
+        deletedBy: 'member-1',
+      }),
+    );
+  });
+
+  test('a profile update without updatedBy still succeeds', async () => {
+    await assertSucceeds(
+      updateDoc(doc(asMember(env), 'members/member-1'), {
+        name: 'Asha K',
+        updatedAt: new Date(),
+      }),
+    );
+  });
+
+  test('an admin edit may stamp updatedBy', async () => {
+    await assertSucceeds(
+      updateDoc(doc(asAdmin(env), 'members/member-1'), {
+        expiryDate: new Date('2028-01-01'),
+        updatedBy: 'admin-1',
+        updatedAt: new Date(),
+      }),
+    );
+  });
+
   test('a member cannot soft delete themselves out of the roll', async () => {
     await assertFails(
       updateDoc(doc(asMember(env), 'members/member-1'), {

@@ -1,10 +1,12 @@
 import 'package:deepfitness/admin/application/admin_controllers.dart';
 import 'package:deepfitness/admin/data/admin_repository.dart';
 import 'package:deepfitness/admin/presentation/admin_shell.dart';
+import 'package:deepfitness/admin/presentation/deleted_items_dialog.dart';
 import 'package:deepfitness/admin/presentation/group_class_dialog.dart';
 import 'package:deepfitness/app/colors.dart';
 import 'package:deepfitness/core/models/class_session.dart';
 import 'package:deepfitness/core/models/group_class.dart';
+import 'package:deepfitness/core/repositories/base_repository.dart';
 import 'package:deepfitness/core/repositories/repository_failure.dart';
 import 'package:deepfitness/features/group_classes/presentation/classes_controller.dart';
 import 'package:flutter/material.dart';
@@ -79,6 +81,41 @@ class _AdminClassesScreenState extends ConsumerState<AdminClassesScreen> {
     );
   }
 
+  Future<void> _deleteClass(GroupClass groupClass) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Delete ${groupClass.title}?'),
+        content: const Text(
+          'It leaves the class library. Sessions already scheduled are not '
+          'cancelled; cancel those first if they should not run. Find the '
+          'class under Deleted to restore it.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    final ok = await ref
+        .read(adminActionProvider.notifier)
+        .run(
+          (repository) =>
+              repository.softDelete(Collections.groupClasses, groupClass.id),
+          refresh: [classesProvider],
+        );
+    if (ok && mounted && _selectedClassId == groupClass.id) {
+      setState(() => _selectedClassId = null);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final classes = ref.watch(classesProvider);
@@ -88,10 +125,23 @@ class _AdminClassesScreenState extends ConsumerState<AdminClassesScreen> {
       children: [
         AdminHeader(
           title: 'Classes',
-          action: FilledButton.icon(
-            onPressed: () => _editClass(),
-            icon: const Icon(Icons.add),
-            label: const Text('New class'),
+          action: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DeletedButton(
+                onPressed: () => showDeletedItems(
+                  context,
+                  collection: Collections.groupClasses,
+                  title: 'classes',
+                  refresh: [classesProvider],
+                ),
+              ),
+              FilledButton.icon(
+                onPressed: () => _editClass(),
+                icon: const Icon(Icons.add),
+                label: const Text('New class'),
+              ),
+            ],
           ),
         ),
         Expanded(
@@ -118,10 +168,21 @@ class _AdminClassesScreenState extends ConsumerState<AdminClassesScreen> {
                                 onTap: () => setState(
                                   () => _selectedClassId = groupClass.id,
                                 ),
-                                trailing: IconButton(
-                                  icon: const Icon(Icons.edit_outlined),
-                                  onPressed: () =>
-                                      _editClass(existing: groupClass),
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    IconButton(
+                                      tooltip: 'Edit',
+                                      icon: const Icon(Icons.edit_outlined),
+                                      onPressed: () =>
+                                          _editClass(existing: groupClass),
+                                    ),
+                                    IconButton(
+                                      tooltip: 'Delete',
+                                      icon: const Icon(Icons.delete_outline),
+                                      onPressed: () => _deleteClass(groupClass),
+                                    ),
+                                  ],
                                 ),
                               ),
                           ],
@@ -138,6 +199,7 @@ class _AdminClassesScreenState extends ConsumerState<AdminClassesScreen> {
                             : _SessionsPanel(
                                 groupClass: list.firstWhere(
                                   (item) => item.id == _selectedClassId,
+                                  orElse: () => list.first,
                                 ),
                                 onAddSession: _addSession,
                               ),

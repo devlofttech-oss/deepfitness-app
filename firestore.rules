@@ -71,7 +71,8 @@ service cloud.firestore {
     function touchesProtected() {
       return changed().hasAny([
         'membershipStatus', 'expiryDate', 'joinedAt',
-        'createdAt', 'createdBy', 'deletedAt'
+        'createdAt', 'createdBy', 'deletedAt',
+        'updatedBy', 'deletedBy'
       ].toSet());
     }
 
@@ -87,6 +88,13 @@ service cloud.firestore {
     // The exercise library is admin-managed and readable by everyone
     // signed in, because assigned plans are built from it.
     match /exercises/{id} {
+      allow read:  if isSignedIn();
+      allow write: if isStaff();
+    }
+
+    // Muscle groups the exercise picker offers. Renaming or deleting one
+    // never rewrites exercises, which keep their own string.
+    match /muscle_groups/{id} {
       allow read:  if isSignedIn();
       allow write: if isStaff();
     }

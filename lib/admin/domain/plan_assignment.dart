@@ -74,3 +74,33 @@ List<Map<String, Object?>> assignmentDocuments({
       },
   ];
 }
+
+/// The plan a "Duplicate" writes: same exercises, `Copy of` title.
+///
+/// Plans saved before items existed hold only `exerciseRefs`, which read
+/// as items with no sets or reps. The copy fills those in from the
+/// library defaults, the same values an assignment would snapshot, so the
+/// copy is a complete modern plan. An exercise no longer in the library
+/// is kept as it was rather than dropped: duplicating must never lose an
+/// exercise the original still lists. No assignments are copied.
+WorkoutPlan duplicatePlanFrom({
+  required WorkoutPlan plan,
+  required List<Exercise> library,
+}) {
+  final byId = {for (final exercise in library) exercise.id: exercise};
+
+  return WorkoutPlan(
+    base: const BaseFields(id: ''),
+    title: 'Copy of ${plan.title}',
+    description: plan.description,
+    items: [
+      for (final item in plan.items)
+        PlanItem(
+          exerciseId: item.exerciseId,
+          sets: item.sets ?? byId[item.exerciseId]?.defaultSets,
+          reps: item.reps ?? byId[item.exerciseId]?.defaultReps,
+          note: item.note,
+        ),
+    ],
+  );
+}
