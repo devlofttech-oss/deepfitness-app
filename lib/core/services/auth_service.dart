@@ -38,6 +38,42 @@ class AuthService {
   /// Fires on sign-in, sign-out, and ID token refresh/revocation.
   Stream<User?> get idTokenChanges => _auth.idTokenChanges();
 
+  /// Whether the server says the saved sign-in no longer works.
+  ///
+  /// Asked once as the app opens. A sign-in whose account was deleted
+  /// (from another phone, or by the gym), disabled, or whose refresh token
+  /// was revoked otherwise looks signed in on the device, and Firestore
+  /// then retries its reads forever with a token that is always refused:
+  /// the app never gets past the splash. With no network the answer is
+  /// "still fine", so the app keeps opening offline.
+  Future<bool> savedSessionIsDead() async {
+    final user = _auth.currentUser;
+    if (user == null) return false;
+    try {
+      await user.reload();
+      return false;
+    } on FirebaseAuthException catch (error) {
+      return sessionErrorIsFatal(error.code, error.message);
+    } on FirebaseException catch (error) {
+      return sessionErrorIsFatal(error.code, error.message);
+    }
+  }
+
+  /// Whether an error from checking the saved sign-in means it is gone for
+  /// good, rather than that the check could not be made right now.
+  static bool sessionErrorIsFatal(String code, String? message) {
+    const transient = {
+      'network-request-failed',
+      'too-many-requests',
+      'unavailable',
+      'deadline-exceeded',
+    };
+    if (transient.contains(code)) return false;
+    final text = (message ?? '').toLowerCase();
+    if (text.contains('network') || text.contains('timeout')) return false;
+    return true;
+  }
+
   bool get hasPasswordProvider =>
       _auth.currentUser?.providerData.any(
         (info) => info.providerId == 'password',

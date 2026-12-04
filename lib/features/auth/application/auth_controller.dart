@@ -75,6 +75,18 @@ class AuthController extends AsyncNotifier<AuthSession> {
     final user = await ref.watch(authStateChangesProvider.future);
     if (user == null) return const AuthSession.signedOut();
 
+    // A saved sign-in the server has since refused (account deleted or
+    // disabled, token revoked) would otherwise hang here: the member read
+    // below retries forever with a token that is always rejected.
+    if (await ref.read(authServiceProvider).savedSessionIsDead()) {
+      await _clearSessionAndCache(
+        userId: user.uid,
+        signOutAuth: true,
+        invalidateProviders: false,
+      );
+      return const AuthSession.signedOut();
+    }
+
     final UserRole? role;
     try {
       role = await ref.read(authServiceProvider).currentRole();
@@ -126,8 +138,7 @@ class AuthController extends AsyncNotifier<AuthSession> {
         return;
       }
       final nextStage = _stageFor(updated);
-      if (nextStage == AuthStage.ready &&
-          current.stage != AuthStage.ready) {
+      if (nextStage == AuthStage.ready && current.stage != AuthStage.ready) {
         _registerForPush(uid);
       }
       state = AsyncData(
@@ -226,12 +237,7 @@ class AuthController extends AsyncNotifier<AuthSession> {
       final role =
           await ref.read(authServiceProvider).currentRole() ?? UserRole.member;
       _watchMemberAndToken(uid: user.uid, initialRole: role);
-      return AuthSession(
-        stage: stage,
-        user: user,
-        member: member,
-        role: role,
-      );
+      return AuthSession(stage: stage, user: user, member: member, role: role);
     });
   }
 
