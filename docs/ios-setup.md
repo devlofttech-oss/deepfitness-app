@@ -34,7 +34,7 @@ repository has been; everything here is left.
    the App Manager role. Download the .p8; note the Issuer ID and Key ID.
 5. **Codemagic:** sign up with GitHub, add the repository. In Team
    settings, Integrations, Developer Portal, add the API key from step 4
-   and name it `deepfitness_asc` (the name `codemagic.yaml` uses).
+   and name it `codemagic` (the name `codemagic.yaml` uses).
 6. Start the `ios-testflight` workflow. Codemagic creates the signing
    certificate and profile itself, builds, and uploads to TestFlight.
 7. In App Store Connect fill in the listing, privacy answers (matching
