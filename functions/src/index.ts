@@ -4,7 +4,12 @@
 // dispatch and scheduled jobs. Everything else stays client-direct against
 // Firestore, with the security rules as the access control.
 
-export { onMemberCreate, setUserRole, createMember } from "./members";
+export {
+  onMemberCreate,
+  setUserRole,
+  createMember,
+  deleteOwnAccount,
+} from "./members";
 export { sendAnnouncement } from "./announcements";
 export {
   bookSession,

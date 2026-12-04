@@ -1,3 +1,4 @@
+import 'package:deepfitness/core/haptics.dart';
 import 'package:deepfitness/app/colors.dart';
 import 'package:deepfitness/core/models/booking.dart';
 import 'package:deepfitness/core/models/class_session.dart';
@@ -244,6 +245,7 @@ class _SessionCard extends ConsumerWidget {
         .read(bookingControllerProvider.notifier)
         .book(session.id);
     if (!context.mounted) return;
+    if (decision != null) Haptics.success();
 
     final error = ref.read(bookingControllerProvider).error;
     final message = decision == null

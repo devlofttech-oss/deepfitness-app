@@ -331,15 +331,33 @@ async function pushPromotion(memberId: string, sessionId: string, title: string)
   }
 }
 
+/**
+ * Gives one member's place back: cancels their row, promotes the head of
+ * the waitlist or frees the place, and renumbers the queue, in one
+ * transaction. The promoted member is pushed only after it commits.
+ *
+ * Shared by cancelBooking, removeMemberFromSession and deleteOwnAccount,
+ * so every way a place is given up repairs the session the same way. The
+ * row is marked `promotionHandled`, so onBookingCancelled does not promote
+ * a second time. A row already cancelled is left as it is.
+ */
+export async function releaseBooking(
+  sessionId: string,
+  memberId: string
+): Promise<{ promoted: string | null }> {
+  const { promoted, title } = await db.runTransaction((tx) =>
+    releaseInTransaction(tx, sessionId, memberId)
+  );
+  if (promoted) await pushPromotion(promoted, sessionId, title);
+  return { promoted };
+}
+
 export const cancelBooking = onCall(async (request) => {
   const uid = requireSignedIn(request);
   const sessionId = sessionIdFrom(request.data);
   await assertMemberCanBook(uid);
 
-  const { promoted, title } = await db.runTransaction((tx) =>
-    releaseInTransaction(tx, sessionId, uid)
-  );
-  if (promoted) await pushPromotion(promoted, sessionId, title);
+  await releaseBooking(sessionId, uid);
   return { ok: true };
 });
 
@@ -350,10 +368,7 @@ export const removeMemberFromSession = onCall(async (request) => {
   const memberId = String(request.data?.memberId ?? "").trim();
   if (!memberId) throw new HttpsError("invalid-argument", "Which member?");
 
-  const { promoted, title } = await db.runTransaction((tx) =>
-    releaseInTransaction(tx, sessionId, memberId)
-  );
-  if (promoted) await pushPromotion(promoted, sessionId, title);
+  await releaseBooking(sessionId, memberId);
   return { ok: true };
 });
 

@@ -1,5 +1,6 @@
 import 'package:deepfitness/app/colors.dart';
 import 'package:deepfitness/core/models/member.dart';
+import 'package:deepfitness/core/services/functions_provider.dart';
 import 'package:deepfitness/core/widgets/df_card.dart';
 import 'package:deepfitness/core/widgets/df_chrome.dart';
 import 'package:deepfitness/features/auth/application/auth_controller.dart';
@@ -7,6 +8,7 @@ import 'package:deepfitness/features/group_classes/presentation/classes_controll
 import 'package:deepfitness/features/profile/application/profile_controller.dart';
 import 'package:deepfitness/features/workout_report/presentation/report_controller.dart';
 import 'package:deepfitness/core/widgets/df_network_image.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -77,6 +79,13 @@ class ProfileScreen extends ConsumerWidget {
                     danger: true,
                     onTap: () =>
                         ref.read(authControllerProvider.notifier).signOut(),
+                  ),
+                  _ConsoleTile(
+                    icon: Icons.delete_forever_outlined,
+                    title: 'Delete account',
+                    subtitle: 'Close your account and erase your data',
+                    danger: true,
+                    onTap: () => deleteAccountFlow(context, ref),
                   ),
                 ],
               ),
@@ -525,4 +534,82 @@ class _NotificationsToggleTile extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// Asks once, then closes the member's account for good.
+///
+/// The server does the work (deleteOwnAccount): it gives back class
+/// places, erases the member's data and removes the sign-in. Only then is
+/// the app signed out, which takes the member back to the login screen.
+Future<void> deleteAccountFlow(BuildContext context, WidgetRef ref) async {
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Delete your account?'),
+      content: const Text(
+        'This cannot be undone. Your profile, workout history, plans, '
+        'measurements and class bookings are erased, and any class place '
+        'you hold is given to the next person waiting.\n\n'
+        'Your gym membership itself is not cancelled; speak to the front '
+        'desk about that. You can sign up again later with the same email.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Cancel'),
+        ),
+        TextButton(
+          key: const Key('confirm-delete-account'),
+          style: TextButton.styleFrom(foregroundColor: AppColors.error),
+          onPressed: () => Navigator.of(context).pop(true),
+          child: const Text('Delete'),
+        ),
+      ],
+    ),
+  );
+  if (confirmed != true || !context.mounted) return;
+
+  final navigator = Navigator.of(context, rootNavigator: true);
+  final messenger = ScaffoldMessenger.of(context);
+  showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => const PopScope(
+      canPop: false,
+      child: Center(child: CircularProgressIndicator()),
+    ),
+  );
+  try {
+    await ref
+        .read(functionsProvider)
+        .httpsCallable('deleteOwnAccount')
+        .call<Object?>();
+  } on FirebaseFunctionsException catch (error) {
+    navigator.pop();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          error.code == 'failed-precondition'
+              ? (error.message ?? 'This account cannot be deleted here.')
+              : 'Could not delete your account. Check your connection and try again.',
+        ),
+      ),
+    );
+    return;
+  } on Object {
+    navigator.pop();
+    messenger.showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Could not delete your account. Check your connection and try again.',
+        ),
+      ),
+    );
+    return;
+  }
+  navigator.pop();
+  messenger.showSnackBar(
+    const SnackBar(content: Text('Your account has been deleted.')),
+  );
+  await ref.read(authControllerProvider.notifier).signOut();
 }

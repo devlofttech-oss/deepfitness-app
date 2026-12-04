@@ -1,3 +1,4 @@
+import 'package:deepfitness/core/haptics.dart';
 import 'package:deepfitness/app/colors.dart';
 import 'package:deepfitness/core/constants/app_constants.dart';
 import 'package:deepfitness/core/models/assigned_plan.dart';
@@ -66,6 +67,7 @@ class _ExerciseScreenState extends ConsumerState<ExerciseScreen> {
 
     if (!mounted) return;
     if (ok) {
+      if (!skipped) Haptics.success();
       setState(() => _setsDone = 0);
       Navigator.of(context).pop();
     } else {

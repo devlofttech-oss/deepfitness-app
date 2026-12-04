@@ -1,6 +1,15 @@
-import { FieldValue } from "firebase-admin/firestore";
+import { FieldValue, type Query } from "firebase-admin/firestore";
+import { logger } from "firebase-functions";
 import * as functionsV1 from "firebase-functions/v1";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
+
+import {
+  DELETE_BATCH,
+  PERSONAL_COLLECTIONS,
+  memberTombstone,
+} from "./account_deletion";
+import { isActiveStatus } from "./booking_decision";
+import { releaseBooking } from "./bookings";
 
 import {
   auth,
@@ -9,6 +18,7 @@ import {
   onCreate,
   onUpdate,
   requireRole,
+  requireSignedIn,
   type Role,
 } from "./shared";
 
@@ -220,4 +230,125 @@ export const createMember = onCall(async (request) => {
     },
     inviteText,
   };
+});
+
+/** Deletes everything a query matches, a batch at a time. */
+async function deleteAll(query: Query): Promise<number> {
+  let deleted = 0;
+  for (;;) {
+    const page = await query.limit(DELETE_BATCH).get();
+    if (page.empty) return deleted;
+    const batch = db.batch();
+    for (const doc of page.docs) batch.delete(doc.ref);
+    await batch.commit();
+    deleted += page.size;
+  }
+}
+
+/**
+ * Deletes the caller's own account and personal data, at once.
+ *
+ * Takes no arguments: the only uid is the caller's, from the token, so it
+ * can never delete anyone else. The order matters:
+ *
+ * 1. Refresh tokens are revoked, so no new ID token is issued.
+ * 2. Every booking gives its place back through releaseBooking (the
+ *    waitlist is promoted and renumbered, the promoted member pushed after
+ *    commit), and only then is the row deleted. A raw delete of an active
+ *    row would leave a place taken by nobody.
+ * 3. The member's other rows go: logs, assigned plans with their progress,
+ *    measurements, RSVPs, inbox, video reports.
+ * 4. The profile photo is removed from Storage.
+ * 5. The member document is overwritten (see memberTombstone), not deleted.
+ * 6. The Auth user is deleted, which frees the email to register again.
+ *
+ * Re-running after a failure part-way is safe: every step skips what is
+ * already gone. Staff accounts are not closed this way, so the gym cannot
+ * lose its last admin from a phone.
+ */
+export const deleteOwnAccount = onCall(async (request) => {
+  const uid = requireSignedIn(request);
+  const role = request.auth?.token.role;
+  if (role === "admin" || role === "trainer") {
+    throw new HttpsError(
+      "failed-precondition",
+      "Staff accounts are closed by an admin from the dashboard."
+    );
+  }
+
+  await auth.revokeRefreshTokens(uid).catch((error: { code?: string }) => {
+    if (error.code !== "auth/user-not-found") throw error;
+  });
+
+  const bookings = await db
+    .collection(Collections.bookings)
+    .where("memberId", "==", uid)
+    .get();
+  for (const doc of bookings.docs) {
+    const data = doc.data();
+    const sessionId = String(data.sessionId ?? "");
+    if (isActiveStatus(data.status) && sessionId) {
+      await releaseBooking(sessionId, uid);
+      // Never the only write to an active row: if the release did not
+      // take (a row under an unexpected id), stop rather than leave a
+      // place held by nobody.
+      const after = await doc.ref.get();
+      if (after.exists && isActiveStatus(after.data()?.status)) {
+        logger.error(`Booking ${doc.id} did not release; account not deleted.`);
+        throw new HttpsError(
+          "internal",
+          "Could not give back a class place. Nothing else was deleted; try again."
+        );
+      }
+    }
+    await doc.ref.delete();
+  }
+
+  const plans = await db
+    .collection(Collections.assignedPlans)
+    .where("memberId", "==", uid)
+    .get();
+  for (const plan of plans.docs) {
+    // Takes the progress subcollection with it.
+    await db.recursiveDelete(plan.ref);
+  }
+
+  const counts: Record<string, number> = {
+    bookings: bookings.size,
+    assigned_plans: plans.size,
+  };
+  for (const name of PERSONAL_COLLECTIONS) {
+    counts[name] = await deleteAll(
+      db.collection(name).where("memberId", "==", uid)
+    );
+  }
+
+  try {
+    // Loaded here, not at the top: the Storage client is heavy, and every
+    // function's cold start (and the deploy's 10 s load check) pays for
+    // a top-level import.
+    const { getStorage } = await import("firebase-admin/storage");
+    await getStorage()
+      .bucket()
+      .deleteFiles({ prefix: `members/${uid}/profile/` });
+  } catch (error) {
+    // No photo is not a failure; anything else is logged and the account
+    // is still closed, since the photo is unreachable once the user is.
+    logger.warn(`Profile photo removal for ${uid} failed.`, error);
+  }
+
+  await db
+    .collection(Collections.members)
+    .doc(uid)
+    .set(
+      { ...memberTombstone(FieldValue.serverTimestamp()), ...onUpdate() },
+      { merge: true }
+    );
+
+  await auth.deleteUser(uid).catch((error: { code?: string }) => {
+    if (error.code !== "auth/user-not-found") throw error;
+  });
+
+  logger.info(`Account ${uid} deleted.`, counts);
+  return { deleted: true };
 });

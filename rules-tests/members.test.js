@@ -62,6 +62,16 @@ describe('members', () => {
     );
   });
 
+  test('a member cannot mark their own account deleted', async () => {
+    // Only deleteOwnAccount (Admin SDK) writes deletedAt; a member setting
+    // it themselves could hide from staff lists without closing anything.
+    await assertFails(
+      updateDoc(doc(asMember(env), 'members/member-1'), {
+        deletedAt: new Date(),
+      }),
+    );
+  });
+
   test('a member cannot extend their own membership', async () => {
     // The whole point of the protected-field rule.
     await assertFails(
