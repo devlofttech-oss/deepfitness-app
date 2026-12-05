@@ -9,7 +9,7 @@ import 'package:deepfitness/features/profile/application/profile_controller.dart
 import 'package:deepfitness/features/workout_report/presentation/report_controller.dart';
 import 'package:deepfitness/core/widgets/df_network_image.dart';
 import 'package:cloud_functions/cloud_functions.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 

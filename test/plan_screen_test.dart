@@ -3,7 +3,7 @@ import 'package:deepfitness/core/models/assigned_plan.dart';
 import 'package:deepfitness/core/models/base_fields.dart';
 import 'package:deepfitness/core/models/completion_log.dart';
 import 'package:deepfitness/features/workout_plan/presentation/plan_screen.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 AssignedPlan plan({required int currentIndex, int count = 3}) {

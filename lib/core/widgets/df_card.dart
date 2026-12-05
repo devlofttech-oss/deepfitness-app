@@ -1,5 +1,5 @@
 import 'package:deepfitness/app/colors.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A Level 1 surface: flat fill, 1px border, 8px corners.
 ///

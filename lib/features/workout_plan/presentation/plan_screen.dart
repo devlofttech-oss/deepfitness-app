@@ -8,7 +8,7 @@ import 'package:deepfitness/core/models/completion_log.dart';
 import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:deepfitness/features/workout_plan/application/assigned_plan_controller.dart';
 import 'package:deepfitness/features/workout_plan/data/assigned_plan_repository.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 

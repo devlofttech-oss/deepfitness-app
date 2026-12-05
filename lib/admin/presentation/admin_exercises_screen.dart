@@ -11,7 +11,7 @@ import 'package:deepfitness/core/models/muscle_group.dart';
 import 'package:deepfitness/core/repositories/base_repository.dart';
 import 'package:deepfitness/core/widgets/df_network_image.dart';
 import 'package:deepfitness/admin/presentation/changed_by.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// The exercise library. Plans are built from this.

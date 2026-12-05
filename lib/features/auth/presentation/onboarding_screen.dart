@@ -3,7 +3,7 @@ import 'package:deepfitness/core/services/auth_service.dart';
 import 'package:deepfitness/core/utils/validators.dart';
 import 'package:deepfitness/core/widgets/df_button.dart';
 import 'package:deepfitness/features/auth/application/auth_controller.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// Shown once, to a signed-in user with no member document yet.

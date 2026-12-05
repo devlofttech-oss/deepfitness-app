@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:deepfitness/admin/presentation/admin_announcements_screen.dart';
 import 'package:deepfitness/admin/presentation/admin_classes_screen.dart';
 import 'package:deepfitness/admin/presentation/admin_events_screen.dart';

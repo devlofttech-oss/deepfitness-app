@@ -14,7 +14,7 @@ import 'package:deepfitness/features/events/presentation/events_controller.dart'
 import 'package:deepfitness/features/group_classes/presentation/classes_controller.dart';
 import 'package:deepfitness/features/workout_plan/application/assigned_plan_controller.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 

@@ -4,7 +4,7 @@ import 'package:deepfitness/core/models/group_class.dart';
 import 'package:deepfitness/features/group_classes/presentation/book_class_tab.dart';
 import 'package:deepfitness/features/group_classes/presentation/classes_controller.dart';
 import 'package:deepfitness/core/widgets/df_network_image.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 

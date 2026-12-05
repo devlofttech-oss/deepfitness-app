@@ -1,7 +1,7 @@
 import 'package:deepfitness/app/colors.dart';
 import 'package:deepfitness/core/models/group_class.dart';
 import 'package:deepfitness/core/services/analytics_events.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 

@@ -10,7 +10,7 @@ import 'package:deepfitness/core/models/event.dart';
 import 'package:deepfitness/features/events/presentation/events_controller.dart';
 import 'package:deepfitness/core/utils/ist_time.dart';
 import 'package:deepfitness/admin/presentation/changed_by.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// Who is going to one event, with names; read-only apart from Remove.

@@ -1,7 +1,7 @@
 import 'package:deepfitness/app/colors.dart';
 import 'package:deepfitness/core/models/assigned_plan.dart';
 import 'package:deepfitness/features/workout_plan/application/assigned_plan_controller.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// Every plan the member has been given, newest first.

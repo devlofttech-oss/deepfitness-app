@@ -4,7 +4,7 @@ import 'package:deepfitness/core/models/app_notification.dart';
 import 'package:deepfitness/core/widgets/df_card.dart';
 import 'package:deepfitness/features/notifications/data/announcement_repository.dart';
 import 'package:deepfitness/features/notifications/presentation/announcements_controller.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
