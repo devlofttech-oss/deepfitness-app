@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Obsidian Kinetic — the palette from
 /// `stitch/stitch_deep_fitness_member_app/obsidian_kinetic/DESIGN.md`.

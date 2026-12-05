@@ -3,7 +3,7 @@ import 'dart:typed_data';
 import 'package:deepfitness/app/colors.dart';
 import 'package:deepfitness/core/services/storage_service.dart';
 import 'package:deepfitness/core/widgets/df_network_image.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 

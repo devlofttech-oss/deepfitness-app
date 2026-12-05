@@ -9,7 +9,7 @@ import 'package:deepfitness/core/models/exercise.dart';
 import 'package:deepfitness/core/models/workout_plan.dart';
 import 'package:deepfitness/core/repositories/base_repository.dart';
 import 'package:deepfitness/admin/presentation/changed_by.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 

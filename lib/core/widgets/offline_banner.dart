@@ -1,7 +1,7 @@
 import 'package:deepfitness/app/colors.dart';
 import 'package:deepfitness/core/constants/app_constants.dart';
 import 'package:deepfitness/core/services/connectivity_service.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// Puts the offline banner above [child] while the device has no network.

@@ -4,7 +4,7 @@ import 'package:deepfitness/core/models/base_fields.dart';
 import 'package:deepfitness/core/models/exercise.dart';
 import 'package:deepfitness/core/widgets/df_looping_video.dart';
 import 'package:deepfitness/core/widgets/df_network_image.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Exercise _exercise(

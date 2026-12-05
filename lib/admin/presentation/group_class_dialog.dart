@@ -2,7 +2,7 @@ import 'package:deepfitness/admin/presentation/image_field.dart';
 import 'package:deepfitness/app/colors.dart';
 import 'package:deepfitness/core/models/base_fields.dart';
 import 'package:deepfitness/core/models/group_class.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Creates or edits a class in the library.
 ///

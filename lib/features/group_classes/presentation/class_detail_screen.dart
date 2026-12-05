@@ -11,7 +11,7 @@ import 'package:deepfitness/features/group_classes/data/group_class_repository.d
 import 'package:deepfitness/features/group_classes/presentation/classes_controller.dart';
 import 'package:deepfitness/features/group_classes/presentation/video_player_view.dart';
 import 'package:deepfitness/core/utils/ist_time.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// One class: the video, and the sessions a member can book a place in.

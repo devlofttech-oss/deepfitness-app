@@ -11,7 +11,7 @@ import 'package:deepfitness/features/workout_plan/application/assigned_plan_cont
 import 'package:deepfitness/features/workout_plan/presentation/skip_reason_sheet.dart';
 import 'package:deepfitness/core/widgets/df_looping_video.dart';
 import 'package:deepfitness/core/widgets/df_network_image.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// The exercise the member is on: tick off sets, then complete or skip.

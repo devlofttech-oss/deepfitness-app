@@ -3,7 +3,7 @@ import 'package:deepfitness/admin/presentation/admin_shell.dart';
 import 'package:deepfitness/app/colors.dart';
 import 'package:deepfitness/core/models/member.dart';
 import 'package:deepfitness/core/widgets/df_network_image.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 

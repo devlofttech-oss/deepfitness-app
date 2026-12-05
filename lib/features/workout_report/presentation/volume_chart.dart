@@ -1,7 +1,7 @@
 import 'package:deepfitness/app/colors.dart';
 import 'package:deepfitness/features/workout_report/domain/workout_report.dart';
 import 'package:fl_chart/fl_chart.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Sets completed per day.
 ///

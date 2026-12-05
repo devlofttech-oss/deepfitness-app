@@ -1,5 +1,5 @@
 import 'package:deepfitness/app/colors.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
 /// Shown to a signed-in member who opens a dashboard URL.

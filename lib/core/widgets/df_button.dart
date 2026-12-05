@@ -1,5 +1,5 @@
 import 'package:deepfitness/app/colors.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// The primary call to action: full width, 52 high, solid accent, near
 /// black uppercase condensed label.
