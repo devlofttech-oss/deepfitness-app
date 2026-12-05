@@ -3,9 +3,11 @@ import 'dart:typed_data';
 import 'package:deepfitness/app/colors.dart';
 import 'package:deepfitness/core/models/member.dart';
 import 'package:deepfitness/core/repositories/repository_failure.dart';
+import 'package:deepfitness/core/utils/validators.dart';
 import 'package:deepfitness/core/widgets/df_button.dart';
 import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:deepfitness/features/profile/application/profile_controller.dart';
+import 'package:deepfitness/core/widgets/df_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
@@ -19,6 +21,7 @@ class EditProfileScreen extends ConsumerStatefulWidget {
 }
 
 class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
+  final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
   final _phoneController = TextEditingController();
   final _emailController = TextEditingController();
@@ -58,25 +61,69 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     if (mounted) setState(() => _pickedPhoto = bytes);
   }
 
-  Future<void> _save() async {
-    final saved = await ref
+  Future<String?> _promptCurrentPassword() async {
+    final controller = TextEditingController();
+    final result = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Confirm your password'),
+        content: TextField(
+          controller: controller,
+          obscureText: true,
+          autofocus: true,
+          decoration: const InputDecoration(labelText: 'Current password'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(controller.text),
+            child: const Text('Continue'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    return result;
+  }
+
+  Future<void> _save({String? currentPassword}) async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+
+    final phone = _phoneController.text.trim();
+    final email = _emailController.text.trim();
+
+    final result = await ref
         .read(profileControllerProvider.notifier)
         .save(
           name: _nameController.text,
-          phone: _phoneController.text.trim().isEmpty
-              ? null
-              : _phoneController.text.trim(),
-          email: _emailController.text.trim().isEmpty
-              ? null
-              : _emailController.text.trim(),
+          phone: phone.isEmpty ? null : phone,
+          email: email.isEmpty ? null : email,
           photoBytes: _pickedPhoto,
+          currentPassword: currentPassword,
         );
 
-    if (!mounted || !saved) return;
+    if (!mounted) return;
+    if (result.needsReauth && currentPassword == null) {
+      final password = await _promptCurrentPassword();
+      if (!mounted || password == null || password.isEmpty) return;
+      await _save(currentPassword: password);
+      return;
+    }
+
+    if (!result.saved) return;
     setState(() => _pickedPhoto = null);
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('Profile saved.')));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          result.emailVerificationSent
+              ? 'Profile saved. Check $email to verify your new sign-in email.'
+              : 'Profile saved.',
+        ),
+      ),
+    );
   }
 
   @override
@@ -101,51 +148,56 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
             Insets.margin,
             Insets.xl,
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Center(
-                child: _Avatar(
-                  photoUrl: member.photoUrl,
-                  picked: _pickedPhoto,
-                  onTap: saving.isLoading ? null : _pickPhoto,
+          child: Form(
+            key: _formKey,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: _Avatar(
+                    photoUrl: member.photoUrl,
+                    picked: _pickedPhoto,
+                    onTap: saving.isLoading ? null : _pickPhoto,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 24),
-              TextField(
-                controller: _nameController,
-                textCapitalization: TextCapitalization.words,
-                decoration: const InputDecoration(labelText: 'Name'),
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: _phoneController,
-                keyboardType: TextInputType.phone,
-                decoration: const InputDecoration(labelText: 'Phone'),
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: _emailController,
-                keyboardType: TextInputType.emailAddress,
-                decoration: const InputDecoration(labelText: 'Email'),
-              ),
-              if (failure != null) ...[
+                const SizedBox(height: 24),
+                TextFormField(
+                  controller: _nameController,
+                  textCapitalization: TextCapitalization.words,
+                  validator: validateName,
+                  decoration: const InputDecoration(labelText: 'Name'),
+                ),
                 const SizedBox(height: 16),
-                Text(
-                  failure is RepositoryFailure
-                      ? failure.message
-                      : 'Could not save. Try again.',
-                  style: const TextStyle(color: AppColors.error),
+                TextField(
+                  controller: _phoneController,
+                  keyboardType: TextInputType.phone,
+                  decoration: const InputDecoration(labelText: 'Phone'),
+                ),
+                const SizedBox(height: 16),
+                TextFormField(
+                  controller: _emailController,
+                  keyboardType: TextInputType.emailAddress,
+                  validator: validateOptionalEmail,
+                  decoration: const InputDecoration(labelText: 'Email'),
+                ),
+                if (failure != null) ...[
+                  const SizedBox(height: 16),
+                  Text(
+                    failure is RepositoryFailure
+                        ? failure.message
+                        : 'Could not save. Try again.',
+                    style: const TextStyle(color: AppColors.error),
+                  ),
+                ],
+                const SizedBox(height: 24),
+                DfPrimaryButton(
+                  label: 'Save changes',
+                  trailingIcon: Icons.check,
+                  busy: saving.isLoading,
+                  onPressed: _save,
                 ),
               ],
-              const SizedBox(height: 24),
-              DfPrimaryButton(
-                label: 'Save changes',
-                trailingIcon: Icons.check,
-                busy: saving.isLoading,
-                onPressed: _save,
-              ),
-            ],
+            ),
           ),
         ),
       ),
@@ -170,8 +222,7 @@ class _Avatar extends StatelessWidget {
         backgroundColor: AppColors.surfaceContainerLow,
         backgroundImage: bytes != null
             ? MemoryImage(bytes)
-            : (photoUrl != null ? NetworkImage(photoUrl!) : null)
-                  as ImageProvider<Object>?,
+            : (photoUrl != null ? dfAvatarImageProvider(photoUrl!) : null),
         child: bytes == null && photoUrl == null
             ? const Icon(Icons.add_a_photo_outlined, size: 28)
             : null,

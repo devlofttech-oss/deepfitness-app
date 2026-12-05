@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:deepfitness/core/models/base_fields.dart';
 import 'package:deepfitness/core/models/group_class.dart';
 import 'package:deepfitness/core/repositories/base_repository.dart';
 import 'package:deepfitness/features/auth/data/member_repository.dart';
@@ -38,5 +39,31 @@ class GroupClassRepository extends BaseRepository {
       limit: limit,
       startAfter: startAfter,
     );
+  }
+
+  /// Files a broken-video report, once per member per class.
+  ///
+  /// The id is `${classId}_${memberId}` and the rules allow create only, so
+  /// a second tap would be refused; it is read first and a report already
+  /// there counts as done. Returns false when it was already filed.
+  Future<bool> reportBrokenVideo({
+    required GroupClass groupClass,
+    required String memberId,
+  }) {
+    return guard(() async {
+      final ref = firestore
+          .collection(Collections.videoReports)
+          .doc('${groupClass.id}_$memberId');
+      if ((await ref.get()).exists) return false;
+
+      await ref.set({
+        'classId': groupClass.id,
+        'memberId': memberId,
+        'videoId': groupClass.videoId,
+        'provider': groupClass.videoProvider.name,
+        ...BaseFields.onCreate(createdBy: memberId),
+      });
+      return true;
+    });
   }
 }

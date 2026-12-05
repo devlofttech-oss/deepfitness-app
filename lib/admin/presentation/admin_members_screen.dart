@@ -2,8 +2,10 @@ import 'package:deepfitness/admin/application/admin_controllers.dart';
 import 'package:deepfitness/admin/presentation/admin_shell.dart';
 import 'package:deepfitness/app/colors.dart';
 import 'package:deepfitness/core/models/member.dart';
+import 'package:deepfitness/core/widgets/df_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 /// The member roll, with each member's workout history behind it.
 class AdminMembersScreen extends ConsumerStatefulWidget {
@@ -122,7 +124,7 @@ class _MemberRow extends ConsumerWidget {
         backgroundColor: AppColors.surfaceContainerLow,
         backgroundImage: member.photoUrl == null
             ? null
-            : NetworkImage(member.photoUrl!),
+            : dfAvatarImageProvider(member.photoUrl!),
         child: member.photoUrl == null
             ? Text(member.name.isEmpty ? '?' : member.name[0].toUpperCase())
             : null,
@@ -135,9 +137,18 @@ class _MemberRow extends ConsumerWidget {
         ].join(' · '),
         style: TextStyle(color: member.isLapsed ? AppColors.error : null),
       ),
-      trailing: TextButton(
-        onPressed: () => _editMembership(context, ref),
-        child: const Text('Membership'),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextButton(
+            onPressed: () => _editMembership(context, ref),
+            child: const Text('Membership'),
+          ),
+          TextButton(
+            onPressed: () => context.go('/admin/members/${member.id}'),
+            child: const Text('Open'),
+          ),
+        ],
       ),
       children: [_MemberHistory(memberId: member.id)],
     );
@@ -171,7 +182,7 @@ class _MemberHistory extends ConsumerWidget {
                       child: Text(
                         '${_date(entry.completedAt)} · '
                         '${entry.exerciseName} · '
-                        '${entry.skipped ? 'skipped${entry.skipReason == null ? '' : ' (${entry.skipReason})'}' : '${entry.setsDone} sets'}',
+                        '${entry.skipped ? 'skipped${entry.skipReason == null ? '' : ' (${entry.skipReason}${entry.skipNote == null ? '' : ': ${entry.skipNote}'})'}' : '${entry.setsDone} sets'}',
                         style: TextStyle(
                           color: entry.skipped
                               ? AppColors.onSurfaceVariant

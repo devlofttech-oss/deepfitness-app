@@ -62,6 +62,16 @@ describe('members', () => {
     );
   });
 
+  test('a member cannot mark their own account deleted', async () => {
+    // Only deleteOwnAccount (Admin SDK) writes deletedAt; a member setting
+    // it themselves could hide from staff lists without closing anything.
+    await assertFails(
+      updateDoc(doc(asMember(env), 'members/member-1'), {
+        deletedAt: new Date(),
+      }),
+    );
+  });
+
   test('a member cannot extend their own membership', async () => {
     // The whole point of the protected-field rule.
     await assertFails(
@@ -96,6 +106,39 @@ describe('members', () => {
     await assertFails(
       updateDoc(doc(asMember(env), 'members/member-1'), {
         createdBy: 'somebody-else',
+      }),
+    );
+  });
+
+  test('a member cannot stamp updatedBy or deletedBy on themselves', async () => {
+    await assertFails(
+      updateDoc(doc(asMember(env), 'members/member-1'), {
+        name: 'Asha K',
+        updatedBy: 'admin-1',
+      }),
+    );
+    await assertFails(
+      updateDoc(doc(asMember(env), 'members/member-1'), {
+        deletedBy: 'member-1',
+      }),
+    );
+  });
+
+  test('a profile update without updatedBy still succeeds', async () => {
+    await assertSucceeds(
+      updateDoc(doc(asMember(env), 'members/member-1'), {
+        name: 'Asha K',
+        updatedAt: new Date(),
+      }),
+    );
+  });
+
+  test('an admin edit may stamp updatedBy', async () => {
+    await assertSucceeds(
+      updateDoc(doc(asAdmin(env), 'members/member-1'), {
+        expiryDate: new Date('2028-01-01'),
+        updatedBy: 'admin-1',
+        updatedAt: new Date(),
       }),
     );
   });
@@ -137,6 +180,26 @@ describe('members', () => {
     );
   });
 
+  test('the real onboarding write (name, email, updatedAt) is allowed', async () => {
+    await assertSucceeds(
+      setDoc(
+        doc(asClaimless(env, 'new-3'), 'members/new-3'),
+        { name: 'New', email: 'a@b.co', updatedAt: new Date() },
+        { merge: true },
+      ),
+    );
+  });
+
+  test('the old onboarding write with joinedAt/createdAt is rejected', async () => {
+    await assertFails(
+      setDoc(doc(asClaimless(env, 'new-4'), 'members/new-4'), {
+        name: 'New',
+        joinedAt: new Date(),
+        createdAt: new Date(),
+      }),
+    );
+  });
+
   test('a new sign-in cannot create somebody else', async () => {
     await assertFails(
       setDoc(doc(asClaimless(env, 'new-1'), 'members/member-9'), {
@@ -160,5 +223,58 @@ describe('members', () => {
     await assertFails(deleteDoc(doc(asMember(env), 'members/member-1')));
     await assertFails(deleteDoc(doc(asTrainer(env), 'members/member-1')));
     await assertSucceeds(deleteDoc(doc(asAdmin(env), 'members/member-1')));
+  });
+
+  test('a lapsed member cannot complete workouts, RSVP, or book a class', async () => {
+    await seed(env, async (db) => {
+      await setDoc(doc(db, 'members/lapsed-1'), {
+        name: 'Lapsed',
+        membershipStatus: 'lapsed',
+        expiryDate: new Date('2020-01-01'),
+        deletedAt: null,
+      });
+      await setDoc(doc(db, 'assigned_plans/plan-lapsed'), {
+        memberId: 'lapsed-1',
+        title: 'Push',
+        exercises: [],
+        currentIndex: 0,
+        status: 'active',
+        deletedAt: null,
+      });
+    });
+
+    const lapsed = asMember(env, 'lapsed-1');
+    const { addDoc, collection } = await import('firebase/firestore');
+
+    await assertFails(
+      updateDoc(doc(lapsed, 'assigned_plans/plan-lapsed'), {
+        currentIndex: 1,
+        status: 'active',
+        updatedAt: new Date(),
+      }),
+    );
+    await assertFails(
+      addDoc(collection(lapsed, 'completion_logs'), {
+        memberId: 'lapsed-1',
+        assignedPlanId: 'plan-lapsed',
+        exerciseName: 'Squat',
+        setsDone: 3,
+        skipped: false,
+      }),
+    );
+    await assertFails(
+      setDoc(doc(lapsed, 'event_rsvps/evt-1_lapsed-1'), {
+        eventId: 'evt-1',
+        memberId: 'lapsed-1',
+      }),
+    );
+    await assertFails(
+      setDoc(doc(lapsed, 'bookings/session-1_lapsed-1'), {
+        sessionId: 'session-1',
+        memberId: 'lapsed-1',
+        status: 'booked',
+        position: 0,
+      }),
+    );
   });
 });

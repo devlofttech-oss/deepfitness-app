@@ -1,15 +1,18 @@
 import 'package:deepfitness/app/colors.dart';
+import 'package:deepfitness/core/utils/validators.dart';
 import 'package:deepfitness/core/widgets/df_card.dart';
 import 'package:deepfitness/core/repositories/repository_failure.dart';
 import 'package:deepfitness/core/services/auth_service.dart';
 import 'package:deepfitness/core/widgets/df_button.dart';
+import 'package:deepfitness/features/auth/application/auth_controller.dart';
+import 'package:deepfitness/features/auth/data/member_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-/// Sign-in. Phone OTP is the primary route; email and password is the
-/// fallback for members whose number has changed or who never had one.
+/// Sign-in and email registration. Email/password is shown by default;
+/// phone OTP remains available via the mode toggle.
 class SignInScreen extends ConsumerStatefulWidget {
   const SignInScreen({super.key});
 
@@ -19,18 +22,26 @@ class SignInScreen extends ConsumerStatefulWidget {
 
 class _SignInScreenState extends ConsumerState<SignInScreen> {
   final _phoneController = TextEditingController();
+  final _nameController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _confirmPasswordController = TextEditingController();
+  final _emailFormKey = GlobalKey<FormState>();
 
-  bool _useEmail = false;
+  bool _useEmail = true;
+  bool _isSignUp = false;
+  bool _obscurePassword = true;
+  bool _obscureConfirm = true;
   bool _busy = false;
   String? _error;
 
   @override
   void dispose() {
     _phoneController.dispose();
+    _nameController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
+    _confirmPasswordController.dispose();
     super.dispose();
   }
 
@@ -71,19 +82,40 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
         );
   }
 
-  Future<void> _signInWithEmail() async {
+  Future<void> _submitEmail() async {
+    if (!(_emailFormKey.currentState?.validate() ?? false)) return;
+
     setState(() {
       _busy = true;
       _error = null;
     });
 
     try {
-      await ref
-          .read(authServiceProvider)
-          .signInWithEmail(
-            email: _emailController.text,
-            password: _passwordController.text,
-          );
+      final auth = ref.read(authServiceProvider);
+      if (_isSignUp) {
+        final name = _nameController.text.trim();
+        final cred = await auth.registerWithEmail(
+          email: _emailController.text,
+          password: _passwordController.text,
+        );
+        await auth.updateDisplayName(name);
+        final uid = cred.user?.uid;
+        if (uid != null) {
+          await ref
+              .read(memberRepositoryProvider)
+              .createProfile(
+                uid: uid,
+                name: name,
+                email: cred.user?.email ?? _emailController.text.trim(),
+              );
+          ref.invalidate(authControllerProvider);
+        }
+      } else {
+        await auth.signInWithEmail(
+          email: _emailController.text,
+          password: _passwordController.text,
+        );
+      }
     } on RepositoryFailure catch (failure) {
       if (mounted) setState(() => _error = failure.message);
     } finally {
@@ -132,8 +164,10 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                   const SizedBox(height: Insets.md),
                   Text(
                     _useEmail
-                        ? 'Sign in with the email address the gym has on '
-                              'file for you.'
+                        ? (_isSignUp
+                              ? 'Create your member account with your email address.'
+                              : 'Sign in with the email address the gym has on '
+                                    'file for you.')
                         : 'Enter your registered mobile number to reach '
                               'your workouts and training logs.',
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
@@ -141,7 +175,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                     ),
                   ),
                   const SizedBox(height: Insets.lg),
-                  if (_useEmail) ..._emailFields() else ..._phoneFields(),
+                  if (_useEmail) _emailForm() else ..._phoneFields(),
                   if (_error != null) ...[
                     const SizedBox(height: Insets.md),
                     Text(
@@ -153,17 +187,40 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                   ],
                   const SizedBox(height: Insets.lg),
                   DfPrimaryButton(
-                    label: _useEmail ? 'Sign in' : 'Get verification code',
+                    label: _useEmail
+                        ? (_isSignUp ? 'Create account' : 'Sign in')
+                        : 'Get verification code',
                     busy: _busy,
-                    onPressed: _useEmail ? _signInWithEmail : _sendCode,
+                    onPressed: _useEmail ? _submitEmail : _sendCode,
                   ),
-                  const SizedBox(height: Insets.sm),
+                  if (_useEmail) ...[
+                    const SizedBox(height: Insets.xs),
+                    Center(
+                      child: TextButton(
+                        onPressed: _busy
+                            ? null
+                            : () => setState(() {
+                                _isSignUp = !_isSignUp;
+                                _error = null;
+                                _emailFormKey.currentState?.reset();
+                              }),
+                        child: Text(
+                          (_isSignUp
+                                  ? 'Already have an account? Sign in'
+                                  : 'New member? Create account')
+                              .toUpperCase(),
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: Insets.xs),
                   Center(
                     child: TextButton(
                       onPressed: _busy
                           ? null
                           : () => setState(() {
                               _useEmail = !_useEmail;
+                              _isSignUp = false;
                               _error = null;
                             }),
                       child: Text(
@@ -197,44 +254,114 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     ),
   ];
 
-  List<Widget> _emailFields() => [
-    TextField(
-      controller: _emailController,
-      keyboardType: TextInputType.emailAddress,
-      autofillHints: const [AutofillHints.email],
-      decoration: const InputDecoration(labelText: 'Email'),
+  Widget _emailForm() => Form(
+    key: _emailFormKey,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_isSignUp) ...[
+          TextFormField(
+            controller: _nameController,
+            textCapitalization: TextCapitalization.words,
+            autofillHints: const [AutofillHints.name],
+            textInputAction: TextInputAction.next,
+            validator: validateName,
+            decoration: const InputDecoration(labelText: 'Full name'),
+          ),
+          const SizedBox(height: 16),
+        ],
+        TextFormField(
+          controller: _emailController,
+          keyboardType: TextInputType.emailAddress,
+          autofillHints: const [AutofillHints.email],
+          textInputAction: TextInputAction.next,
+          validator: validateEmail,
+          decoration: const InputDecoration(labelText: 'Email'),
+        ),
+        const SizedBox(height: 16),
+        TextFormField(
+          controller: _passwordController,
+          obscureText: _obscurePassword,
+          autofillHints: _isSignUp
+              ? const [AutofillHints.newPassword]
+              : const [AutofillHints.password],
+          textInputAction: _isSignUp
+              ? TextInputAction.next
+              : TextInputAction.done,
+          validator: validatePassword,
+          onFieldSubmitted: _isSignUp ? null : (_) => _submitEmail(),
+          decoration: InputDecoration(
+            labelText: 'Password',
+            helperText: _isSignUp ? 'Minimum $kMinPasswordLength characters.' : null,
+            suffixIcon: IconButton(
+              icon: Icon(
+                _obscurePassword
+                    ? Icons.visibility_outlined
+                    : Icons.visibility_off_outlined,
+              ),
+              onPressed: () =>
+                  setState(() => _obscurePassword = !_obscurePassword),
+            ),
+          ),
+        ),
+        if (_isSignUp) ...[
+          const SizedBox(height: 16),
+          TextFormField(
+            controller: _confirmPasswordController,
+            obscureText: _obscureConfirm,
+            autofillHints: const [AutofillHints.newPassword],
+            textInputAction: TextInputAction.done,
+            validator: (value) =>
+                validateConfirmPassword(value, _passwordController.text),
+            onFieldSubmitted: (_) => _submitEmail(),
+            decoration: InputDecoration(
+              labelText: 'Confirm password',
+              suffixIcon: IconButton(
+                icon: Icon(
+                  _obscureConfirm
+                      ? Icons.visibility_outlined
+                      : Icons.visibility_off_outlined,
+                ),
+                onPressed: () =>
+                    setState(() => _obscureConfirm = !_obscureConfirm),
+              ),
+            ),
+          ),
+        ] else
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              onPressed: _busy ? null : _resetPassword,
+              child: const Text('Forgot password?'),
+            ),
+          ),
+      ],
     ),
-    const SizedBox(height: 16),
-    TextField(
-      controller: _passwordController,
-      obscureText: true,
-      autofillHints: const [AutofillHints.password],
-      decoration: const InputDecoration(labelText: 'Password'),
-    ),
-    Align(
-      alignment: Alignment.centerRight,
-      child: TextButton(
-        onPressed: _busy ? null : _resetPassword,
-        child: const Text('Forgot password?'),
-      ),
-    ),
-  ];
+  );
 
   Future<void> _resetPassword() async {
-    final email = _emailController.text.trim();
-    if (email.isEmpty) {
-      setState(() => _error = 'Enter your email first.');
+    final emailError = validateEmail(_emailController.text);
+    if (emailError != null) {
+      setState(() => _error = emailError);
       return;
     }
 
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
-      await ref.read(authServiceProvider).sendPasswordReset(email);
+      await ref
+          .read(authServiceProvider)
+          .sendPasswordReset(_emailController.text.trim());
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Password reset email sent.')),
       );
     } on RepositoryFailure catch (failure) {
       if (mounted) setState(() => _error = failure.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 }

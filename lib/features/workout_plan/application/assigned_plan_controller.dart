@@ -1,14 +1,68 @@
+import 'dart:async';
+
+import 'package:deepfitness/core/constants/app_constants.dart';
 import 'package:deepfitness/core/models/assigned_plan.dart';
+import 'package:deepfitness/core/repositories/repository_failure.dart';
 import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:deepfitness/features/workout_plan/data/assigned_plan_repository.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// The member's current plan, watched so staff assigning a new one or
-/// another device advancing the unlock shows up without a restart.
-final currentPlanProvider = StreamProvider<AssignedPlan?>((ref) {
+/// The member's active plans, newest first: at most
+/// [AssignedPlanRepository.activeCap] + 1, so the screen can tell when some
+/// were left out.
+final activePlansProvider = StreamProvider<List<AssignedPlan>>((ref) {
+  final memberId = ref.watch(authControllerProvider).value?.member?.id;
+  if (memberId == null) return Stream.value(const []);
+  return ref.watch(assignedPlanRepositoryProvider).watchActive(memberId);
+});
+
+/// The newest plan of any status, the fallback when none is active.
+final latestPlanProvider = StreamProvider<AssignedPlan?>((ref) {
   final memberId = ref.watch(authControllerProvider).value?.member?.id;
   if (memberId == null) return Stream.value(null);
   return ref.watch(assignedPlanRepositoryProvider).watchCurrent(memberId);
+});
+
+/// The member's default plan: the newest active one, or the newest of any
+/// status when none is active. What `/plan` opens when nothing was picked.
+final currentPlanProvider = Provider<AsyncValue<AssignedPlan?>>((ref) {
+  final active = ref.watch(activePlansProvider);
+  return switch (active) {
+    AsyncData(:final value) when value.isNotEmpty => AsyncData(value.first),
+    AsyncData() => ref.watch(latestPlanProvider),
+    AsyncError(:final error, :final stackTrace) => AsyncError(
+      error,
+      stackTrace,
+    ),
+    _ => const AsyncLoading(),
+  };
+});
+
+/// The assignment the member opened from the home screen, or null for the
+/// default. Selection lives here rather than in the route, so `/plan` and
+/// `/plan/exercise` keep working as plain links.
+final selectedPlanIdProvider = NotifierProvider<SelectedPlanId, String?>(
+  SelectedPlanId.new,
+);
+
+class SelectedPlanId extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  void select(String? assignedPlanId) => state = assignedPlanId;
+}
+
+/// One assignment, watched by id.
+final assignedPlanByIdProvider = StreamProvider.family<AssignedPlan?, String>(
+  (ref, id) => ref.watch(assignedPlanRepositoryProvider).watchById(id),
+);
+
+/// The plan the plan and exercise screens show: the one picked, otherwise
+/// the default. Completing one plan therefore never advances another.
+final planOnScreenProvider = Provider<AsyncValue<AssignedPlan?>>((ref) {
+  final selected = ref.watch(selectedPlanIdProvider);
+  if (selected == null) return ref.watch(currentPlanProvider);
+  return ref.watch(assignedPlanByIdProvider(selected));
 });
 
 /// Every plan the member has been assigned, newest first.
@@ -29,7 +83,7 @@ final planProgressControllerProvider =
 /// Records completions and skips against the current plan.
 class PlanProgressController extends AsyncNotifier<void> {
   @override
-  Future<void> build() async {}
+  FutureOr<void> build() {}
 
   Future<bool> complete({
     required AssignedPlan plan,
@@ -51,6 +105,7 @@ class PlanProgressController extends AsyncNotifier<void> {
     required AssignedPlan plan,
     required PlanExercise exercise,
     required String reason,
+    String? note,
   }) {
     if (reason.trim().isEmpty) return Future.value(false);
     return _record(
@@ -59,6 +114,7 @@ class PlanProgressController extends AsyncNotifier<void> {
       setsDone: 0,
       skipped: true,
       skipReason: reason,
+      skipNote: note,
     );
   }
 
@@ -68,9 +124,21 @@ class PlanProgressController extends AsyncNotifier<void> {
     required int setsDone,
     required bool skipped,
     String? skipReason,
+    String? skipNote,
   }) async {
-    final memberId = ref.read(authControllerProvider).value?.member?.id;
+    final session = ref.read(authControllerProvider).value;
+    final memberId = session?.member?.id;
     if (memberId == null) return false;
+    if (session?.isLapsed ?? false) {
+      state = AsyncError(
+        const RepositoryFailure(
+          FailureKind.permissionDenied,
+          AppConstants.lapsedActionMessage,
+        ),
+        StackTrace.current,
+      );
+      return false;
+    }
 
     state = const AsyncLoading();
     state = await AsyncValue.guard(() async {
@@ -83,6 +151,7 @@ class PlanProgressController extends AsyncNotifier<void> {
             setsDone: setsDone,
             skipped: skipped,
             skipReason: skipReason,
+            skipNote: skipNote,
           );
     });
 

@@ -12,18 +12,24 @@ final reportRepositoryProvider = Provider<ReportRepository>(
 class ReportRepository extends BaseRepository {
   const ReportRepository(super.firestore);
 
-  /// The member's logs inside [range], as a single query on `completedAt`.
+  /// Most logs one report reads.
+  static const logCap = 2000;
+
+  /// The member's logs inside [range], as a single query on `completedAt`,
+  /// returned oldest first.
   ///
   /// One query, not one per day: the document asks for the range to be a
   /// single read, and the maths is then done in Dart.
   ///
-  /// The limit is a guard against a range so wide it would pull a year of
-  /// documents onto the device; a member doing twenty exercises a day
-  /// would reach it only after a hundred days.
-  Future<List<CompletionLog>> logsInRange({
+  /// The query runs newest first, so if the cap is hit it is the earliest
+  /// days that drop out, not the recent ones the streak depends on, and
+  /// `truncated` says so. A member doing twenty exercises a day reaches
+  /// the cap only after a hundred days. Uses the committed
+  /// `memberId ASC, completedAt DESC` index.
+  Future<({List<CompletionLog> logs, bool truncated})> logsInRange({
     required String memberId,
     required ReportRange range,
-    int limit = 2000,
+    int limit = logCap,
   }) {
     return guard(() async {
       final snapshot = await firestore
@@ -31,13 +37,17 @@ class ReportRepository extends BaseRepository {
           .where('memberId', isEqualTo: memberId)
           .where('completedAt', isGreaterThanOrEqualTo: range.start)
           .where('completedAt', isLessThan: range.end)
-          .orderBy('completedAt')
+          .orderBy('completedAt', descending: true)
           .limit(limit)
           .get();
 
-      return snapshot.docs
+      final logs = snapshot.docs
           .map((doc) => CompletionLog.fromFirestore(doc, null))
+          .toList()
+          .reversed
           .toList(growable: false);
+
+      return (logs: logs, truncated: snapshot.docs.length >= limit);
     });
   }
 }

@@ -62,10 +62,11 @@ void main() {
     });
 
     test('writes only the three fields the security rule permits', () {
-      expect(
-        plan().advanceUpdate().keys.toSet(),
-        {'currentIndex', 'status', 'updatedAt'},
-      );
+      expect(plan().advanceUpdate().keys.toSet(), {
+        'currentIndex',
+        'status',
+        'updatedAt',
+      });
     });
 
     test('stays active while exercises remain', () {
@@ -111,8 +112,10 @@ void main() {
     });
 
     test('an unknown status falls back to active', () {
-      expect(AssignedPlanStatus.fromName('nonsense'),
-          AssignedPlanStatus.active);
+      expect(
+        AssignedPlanStatus.fromName('nonsense'),
+        AssignedPlanStatus.active,
+      );
     });
   });
 
@@ -174,7 +177,9 @@ void main() {
     });
 
     test('the poster is used when nothing was uploaded', () {
-      final imported = libraryExercise(posterUrl: 'https://cdn/poster/0184.webp');
+      final imported = libraryExercise(
+        posterUrl: 'https://cdn/poster/0184.webp',
+      );
 
       expect(imported.stillUrl, 'https://cdn/poster/0184.webp');
       expect(
@@ -238,13 +243,60 @@ void main() {
         'currentIndex': 0,
         'status': 'active',
         'exercises': [
-          {'exerciseId': 'bench-press', 'name': 'Bench Press', 'sets': 4, 'reps': '8'},
+          {
+            'exerciseId': 'bench-press',
+            'name': 'Bench Press',
+            'sets': 4,
+            'reps': '8',
+          },
           {'exerciseId': 'plank', 'name': 'Plank', 'sets': 3, 'reps': '45s'},
         ],
       }, 'plan-1');
 
       expect(plan.exercises, hasLength(2));
       expect(plan.exercises.map((e) => e.reps), [8, 45]);
+    });
+  });
+
+  group('trainer note', () {
+    test('round trips through the stored map', () {
+      const original = PlanExercise(
+        exerciseId: 'ex-1',
+        name: 'Squat',
+        reps: 8,
+        note: 'Pause at the bottom',
+      );
+      final restored = PlanExercise.fromMap(original.toMap());
+      expect(restored.note, 'Pause at the bottom');
+      expect(restored.reps, 8);
+    });
+
+    test('an assignment written before notes existed reads as empty', () {
+      final restored = PlanExercise.fromMap(const {
+        'exerciseId': 'ex-1',
+        'name': 'Squat',
+      });
+      expect(restored.note, '');
+    });
+
+    test('advanceUpdate still writes only the three permitted keys', () {
+      const plan = AssignedPlan(
+        base: BaseFields(id: 'p'),
+        memberId: 'm',
+        planId: 't',
+        title: 'Push',
+        exercises: [
+          PlanExercise(exerciseId: 'a', name: 'A', note: 'n'),
+          PlanExercise(exerciseId: 'b', name: 'B'),
+        ],
+        currentIndex: 0,
+        status: AssignedPlanStatus.active,
+      );
+      expect(plan.advanceUpdate().keys.toSet(), {
+        'currentIndex',
+        'status',
+        'updatedAt',
+      });
     });
   });
 }

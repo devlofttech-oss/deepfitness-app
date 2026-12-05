@@ -1,7 +1,9 @@
 import 'dart:async';
 
+import 'package:deepfitness/core/services/analytics_events.dart';
 import 'package:deepfitness/core/services/auth_service.dart';
 import 'package:deepfitness/core/services/messaging_service.dart';
+import 'package:deepfitness/features/notifications/data/announcement_repository.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -99,6 +101,19 @@ class NotificationHandler {
   /// kind of notification needs no app release; an unrecognised one falls
   /// back to the notices list instead of doing nothing.
   void _openFor(GoRouter router, RemoteMessage message) {
+    // Opening the push is reading it: the inbox row it came with is
+    // marked read, so the badge does not count it again.
+    final notificationId = message.data['notificationId'];
+    if (notificationId is String && notificationId.isNotEmpty) {
+      _ref
+          .read(announcementRepositoryProvider)
+          .markRead(notificationId)
+          .catchError((Object _) {});
+    }
+    final type = message.data['type'];
+    _ref
+        .read(analyticsEventsProvider)
+        .notificationOpened(type is String ? type : '');
     router.go(routeFor(message.data));
   }
 
@@ -108,8 +123,12 @@ class NotificationHandler {
     if (route is String && route.startsWith('/')) return route;
 
     return switch (data['type']) {
-      'class_reminder' || 'booking_promoted' => '/classes',
-      'event_reminder' => '/events',
+      'class_reminder' ||
+      'booking_promoted' ||
+      'booking_confirmed' ||
+      'session_cancelled' => '/classes',
+      'event_reminder' || 'event_updated' => '/events',
+      'membership_lapsed' => '/renew',
       'plan_assigned' || 'inactivity' => '/plan',
       'membership_expiry' => '/profile',
       _ => '/notices',

@@ -1,9 +1,11 @@
+import 'package:deepfitness/admin/application/exercise_search.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:deepfitness/admin/data/admin_repository.dart';
 import 'package:deepfitness/core/repositories/base_repository.dart';
 import 'package:deepfitness/core/models/completion_log.dart';
 import 'package:deepfitness/core/models/exercise.dart';
 import 'package:deepfitness/core/models/member.dart';
+import 'package:deepfitness/core/models/muscle_group.dart';
 import 'package:deepfitness/core/models/workout_plan.dart';
 import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -30,6 +32,10 @@ abstract class PagedAdminList<T> extends AsyncNotifier<List<T>> {
 
   @override
   Future<List<T>> build() async {
+    // Rebuilt when the signed-in user changes, so after one staff member
+    // signs out and another signs in on the same browser, nothing the
+    // first one loaded is shown to the second.
+    ref.watch(authControllerProvider.select((s) => s.value?.user?.uid));
     final page = await fetch(ref.watch(adminRepositoryProvider));
     _lastPage = page;
     return page.items;
@@ -73,7 +79,11 @@ class AdminExercisesList extends PagedAdminList<Exercise> {
   Future<Page<Exercise>> fetch(
     AdminRepository repository, {
     DocumentSnapshot<Map<String, dynamic>>? startAfter,
-  }) => repository.exercises(startAfter: startAfter);
+  }) => repository.exercises(
+    startAfter: startAfter,
+    // The whole library in one read, so search covers all of it.
+    limit: kExerciseLibraryLimit,
+  );
 }
 
 final adminPlansProvider =
@@ -124,3 +134,20 @@ class AdminActionController extends AsyncNotifier<void> {
     return true;
   }
 }
+
+/// Whether the signed-in staff member is an admin, not only a trainer.
+/// Role changes and notices are admin-only on the server; the dashboard
+/// hides those controls from a trainer rather than letting them fail.
+final isAdminProvider = Provider<bool>(
+  (ref) => ref.watch(authControllerProvider).value?.role == UserRole.admin,
+);
+
+/// Everything the dashboard has sent, newest first, any audience.
+final sentNoticesProvider = FutureProvider<List<SentNotice>>(
+  (ref) => ref.watch(adminRepositoryProvider).sentNotices(),
+);
+
+/// The managed muscle groups, live, in picker order.
+final muscleGroupsProvider = StreamProvider<List<MuscleGroup>>(
+  (ref) => ref.watch(adminRepositoryProvider).watchMuscleGroups(),
+);

@@ -1,14 +1,26 @@
 import 'dart:math' as math;
 
 import 'package:deepfitness/app/colors.dart';
+import 'package:deepfitness/core/constants/app_constants.dart';
+import 'package:deepfitness/core/widgets/df_card.dart';
+import 'package:deepfitness/core/widgets/df_network_image.dart';
 import 'package:flutter/material.dart';
 
 /// The app bar used across the member screens: the wordmark on the left,
 /// notices and the member's avatar on the right.
 class DfBrandBar extends StatelessWidget implements PreferredSizeWidget {
-  const DfBrandBar({super.key, this.photoUrl, this.onNotices, this.onProfile});
+  const DfBrandBar({
+    super.key,
+    this.photoUrl,
+    this.onNotices,
+    this.onProfile,
+    this.unread = 0,
+  });
 
   final String? photoUrl;
+
+  /// Unread inbox rows, shown as a badge on the bell. Zero hides it.
+  final int unread;
   final VoidCallback? onNotices;
   final VoidCallback? onProfile;
 
@@ -63,8 +75,12 @@ class DfBrandBar extends StatelessWidget implements PreferredSizeWidget {
       actions: [
         IconButton(
           onPressed: onNotices,
-          tooltip: 'Notices',
-          icon: const Icon(Icons.notifications_none),
+          tooltip: unread > 0 ? 'Notices, $unread unread' : 'Notices',
+          icon: Badge(
+            isLabelVisible: unread > 0,
+            label: Text(unread >= 50 ? '50+' : '$unread'),
+            child: const Icon(Icons.notifications_none),
+          ),
         ),
         GestureDetector(
           onTap: onProfile,
@@ -75,7 +91,7 @@ class DfBrandBar extends StatelessWidget implements PreferredSizeWidget {
               backgroundColor: AppColors.surfaceContainerHigh,
               backgroundImage: photoUrl == null
                   ? null
-                  : NetworkImage(photoUrl!),
+                  : dfAvatarImageProvider(photoUrl!),
               child: photoUrl == null
                   ? const Icon(Icons.person, size: 18)
                   : null,
@@ -177,6 +193,46 @@ class DfProgressBar extends StatelessWidget {
         minHeight: height,
         backgroundColor: AppColors.surfaceContainerHigh,
         valueColor: const AlwaysStoppedAnimation(AppColors.primaryContainer),
+      ),
+    );
+  }
+}
+
+/// Banner shown when the member's pass has lapsed, explaining that history
+/// stays readable while workouts, RSVPs, and bookings require renewal.
+class DfLapsedBanner extends StatelessWidget {
+  const DfLapsedBanner({super.key, this.onTap});
+
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return DfCard(
+      onTap: onTap,
+      borderColour: AppColors.error,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.gpp_bad_outlined, color: AppColors.error, size: 20),
+          const SizedBox(width: Insets.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const DfLabel('Membership lapsed', colour: AppColors.error),
+                const SizedBox(height: Insets.xs),
+                Text(
+                  AppConstants.lapsedActionMessage,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: AppColors.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (onTap != null)
+            const Icon(Icons.chevron_right, color: AppColors.onSurfaceVariant),
+        ],
       ),
     );
   }

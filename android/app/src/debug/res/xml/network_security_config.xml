@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Debug builds only (this file lives under src/debug). The local Firebase
+  emulators speak plain HTTP, and a physical phone reaches them on the
+  developer's LAN address (EMULATOR_HOST), which changes between networks,
+  so cleartext is allowed generally here. Release builds never include this
+  file and keep Android's default: no cleartext traffic.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

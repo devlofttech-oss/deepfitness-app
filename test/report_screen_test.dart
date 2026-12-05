@@ -1,4 +1,6 @@
 import 'package:deepfitness/app/theme.dart';
+import 'package:deepfitness/core/models/base_fields.dart';
+import 'package:deepfitness/core/models/completion_log.dart';
 import 'package:deepfitness/features/workout_report/domain/report_range.dart';
 import 'package:deepfitness/features/workout_report/domain/workout_report.dart';
 import 'package:deepfitness/features/workout_report/presentation/report_controller.dart';
@@ -94,5 +96,103 @@ void main() {
     expect(find.text('9'), findsOneWidget);
     expect(find.text('best 4'), findsOneWidget);
     expect(find.byIcon(Icons.ios_share), findsOneWidget);
+  });
+
+  testWidgets('shows per-plan rates, volume and skips grouped by reason', (
+    tester,
+  ) async {
+    final today = DateTime(2026, 11, 11, 10);
+    CompletionLog entry({
+      required String plan,
+      required String title,
+      bool skipped = false,
+      String? reason,
+      int? reps = 8,
+    }) => CompletionLog(
+      base: const BaseFields(id: 'log'),
+      memberId: 'member-1',
+      assignedPlanId: plan,
+      planTitle: title,
+      exerciseName: 'Squat',
+      setsDone: skipped ? 0 : 3,
+      repsDone: skipped ? 0 : reps,
+      skipped: skipped,
+      skipReason: reason,
+      completedAt: today,
+    );
+
+    final built = WorkoutReport.from(
+      range: ReportRange.week(today),
+      today: today,
+      logs: [
+        entry(plan: 'a', title: 'Push day'),
+        entry(plan: 'a', title: 'Push day', reps: null),
+        entry(
+          plan: 'b',
+          title: 'Leg day',
+          skipped: true,
+          reason: 'Equipment was busy',
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [workoutReportProvider.overrideWith((ref) async => built)],
+        child: MaterialApp(theme: AppTheme.dark, home: const ReportScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    Future<void> see(Finder finder) async {
+      await tester.scrollUntilVisible(finder, 200);
+      expect(finder, findsOneWidget);
+    }
+
+    // 3 × 8 from the first log; the second has no rep count.
+    await see(find.text('24'));
+    await see(find.textContaining('no rep count'));
+    await see(find.text('Push day'));
+    await see(find.text('2 of 2 completed'));
+    await see(find.text('Leg day'));
+    await see(find.text('Equipment was busy'));
+    expect(find.byIcon(Icons.ios_share), findsOneWidget);
+  });
+
+  testWidgets('a capped query says the earlier days were left out', (
+    tester,
+  ) async {
+    final today = DateTime(2026, 11, 11, 10);
+    final built = WorkoutReport.from(
+      range: ReportRange.month(today),
+      today: today,
+      truncated: true,
+      logs: [
+        CompletionLog(
+          base: const BaseFields(id: 'log'),
+          memberId: 'member-1',
+          assignedPlanId: 'a',
+          exerciseName: 'Squat',
+          setsDone: 3,
+          repsDone: 8,
+          skipped: false,
+          completedAt: today,
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [workoutReportProvider.overrideWith((ref) async => built)],
+        child: MaterialApp(theme: AppTheme.dark, home: const ReportScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('Earlier days in this range were left out'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('first 2000'), findsNothing);
   });
 }

@@ -18,7 +18,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # of the product and file versions while build-number is used as the build suffix.
 # The build number is the Play version code and can never repeat: 1 was
 # spent on the September internal and alpha releases, so this starts at 2.
-version: 1.0.1+2
+version: 1.1.0+3
 
 environment:
   sdk: ^3.12.1
@@ -53,6 +53,9 @@ dependencies:
   url_launcher: ^6.3.2
   share_plus: ^13.2.0
   flutter_svg: ^2.3.0
+  connectivity_plus: ^7.3.2
+  cached_network_image: ^4.1.1
+  video_player: ^2.14.1
 
 dev_dependencies:
   flutter_test:

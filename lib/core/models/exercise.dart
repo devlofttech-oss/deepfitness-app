@@ -17,6 +17,9 @@ class Exercise {
     this.posterUrl,
     this.defaultSets = 3,
     this.defaultReps = 10,
+    this.instructions = const [],
+    this.equipment = '',
+    this.difficulty = '',
   });
 
   factory Exercise.fromFirestore(
@@ -34,6 +37,9 @@ class Exercise {
       posterUrl: data['posterUrl'] as String?,
       defaultSets: readInt(data['defaultSets'], 3),
       defaultReps: readInt(data['defaultReps'], 10),
+      instructions: readStringList(data['instructions']),
+      equipment: (data['equipment'] as String?) ?? '',
+      difficulty: (data['difficulty'] as String?) ?? '',
     );
   }
 
@@ -53,6 +59,17 @@ class Exercise {
 
   final int defaultSets;
   final int defaultReps;
+
+  /// Step-by-step coaching from the animation pack. Empty for exercises
+  /// made by hand. Not in [toFirestore]: the dashboard does not edit it,
+  /// and a dashboard save is an update, so it is left as imported.
+  final List<String> instructions;
+
+  /// The pack's equipment ("dumbbell", "body weight"), for filtering.
+  final String equipment;
+
+  /// The pack's level: beginner, intermediate or advanced.
+  final String difficulty;
 
   String get id => base.id;
 

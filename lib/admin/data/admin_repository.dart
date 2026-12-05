@@ -1,27 +1,29 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:deepfitness/admin/domain/plan_assignment.dart';
-import 'package:deepfitness/core/models/assigned_plan.dart';
 import 'package:deepfitness/core/models/base_fields.dart';
+import 'package:deepfitness/core/models/class_session.dart';
 import 'package:deepfitness/core/models/completion_log.dart';
 import 'package:deepfitness/core/models/event.dart';
 import 'package:deepfitness/core/models/group_class.dart';
 import 'package:deepfitness/core/models/exercise.dart';
 import 'package:deepfitness/core/models/member.dart';
+import 'package:deepfitness/core/models/muscle_group.dart';
+import 'package:deepfitness/core/models/assigned_plan.dart';
 import 'package:deepfitness/core/models/workout_plan.dart';
 import 'package:deepfitness/core/repositories/base_repository.dart';
+import 'package:deepfitness/core/repositories/functions_failure.dart';
 import 'package:deepfitness/core/repositories/repository_failure.dart';
+import 'package:deepfitness/core/services/auth_service.dart';
+import 'package:deepfitness/core/services/functions_provider.dart';
 import 'package:deepfitness/features/auth/data/member_repository.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
-final functionsProvider = Provider<FirebaseFunctions>(
-  (ref) => FirebaseFunctions.instance,
-);
 
 final adminRepositoryProvider = Provider<AdminRepository>(
   (ref) => AdminRepository(
     ref.watch(firestoreProvider),
     ref.watch(functionsProvider),
+    staffUid: () => ref.read(firebaseAuthProvider).currentUser?.uid,
   ),
 );
 
@@ -33,9 +35,14 @@ final adminRepositoryProvider = Provider<AdminRepository>(
 /// caller's token carries the admin or trainer claim, and the rules — not
 /// this class — are what enforce that.
 class AdminRepository extends BaseRepository {
-  const AdminRepository(super.firestore, this._functions);
+  const AdminRepository(super.firestore, this._functions, {this._staffUid});
 
   final FirebaseFunctions _functions;
+  final String? Function()? _staffUid;
+
+  /// The signed-in staff uid, stamped as `updatedBy` / `deletedBy` on
+  /// every dashboard write.
+  String? get _by => _staffUid?.call();
 
   // ---------------------------------------------------------------- members
 
@@ -84,7 +91,7 @@ class AdminRepository extends BaseRepository {
       await firestore.collection(Collections.members).doc(memberId).update({
         'membershipStatus': status.name,
         if (expiryDate != null) 'expiryDate': Timestamp.fromDate(expiryDate),
-        ...BaseFields.onUpdate(),
+        ...BaseFields.onUpdate(by: _by),
       });
     });
   }
@@ -136,7 +143,7 @@ class AdminRepository extends BaseRepository {
       } else {
         await collection.doc(exercise.id).update({
           ...exercise.toFirestore(),
-          ...BaseFields.onUpdate(),
+          ...BaseFields.onUpdate(by: _by),
         });
       }
     });
@@ -149,7 +156,7 @@ class AdminRepository extends BaseRepository {
       await firestore
           .collection(Collections.exercises)
           .doc(id)
-          .update(BaseFields.onDelete());
+          .update(BaseFields.onDelete(by: _by));
     });
   }
 
@@ -180,7 +187,7 @@ class AdminRepository extends BaseRepository {
       } else {
         await collection.doc(plan.id).update({
           ...plan.toFirestore(),
-          ...BaseFields.onUpdate(),
+          ...BaseFields.onUpdate(by: _by),
         });
       }
     });
@@ -191,51 +198,74 @@ class AdminRepository extends BaseRepository {
       await firestore
           .collection(Collections.workoutPlans)
           .doc(id)
-          .update(BaseFields.onDelete());
+          .update(BaseFields.onDelete(by: _by));
     });
   }
 
   // ------------------------------------------------------------- assignment
 
-  /// Assigns a plan to a member, snapshotting the exercises.
+  /// Assigns a plan to one or more members, snapshotting the exercises.
   ///
   /// The snapshot is the point: the assignment copies the details it
   /// needs, so renaming "Squat" in the library afterwards does not
-  /// rewrite what this member has already done.
+  /// rewrite what a member has already done. Each member gets their own
+  /// document and progress. Earlier assignments are left alone: a member
+  /// may hold several active plans. At most [kMaxAssignMembers] at a time.
   Future<void> assignPlan({
     required WorkoutPlan plan,
     required List<Exercise> library,
-    required String memberId,
+    required List<String> memberIds,
     required String authorId,
   }) {
     return guard(() async {
-      final snapshot = snapshotExercises(
-        plan: plan,
-        library: library,
-      ).map((exercise) => exercise.toMap()).toList(growable: false);
+      final List<Map<String, Object?>> documents;
+      try {
+        documents = assignmentDocuments(
+          plan: plan,
+          library: library,
+          memberIds: memberIds,
+          authorId: authorId,
+        );
+      } on ArgumentError catch (error) {
+        throw RepositoryFailure(
+          FailureKind.invalidInput,
+          '${error.message}',
+          cause: error,
+        );
+      }
 
-      await firestore.collection(Collections.assignedPlans).add({
-        'memberId': memberId,
-        'planId': plan.id,
-        'title': plan.title,
-        'exercises': snapshot,
-        'currentIndex': 0,
-        'status': AssignedPlanStatus.active.name,
-        'assignedAt': FieldValue.serverTimestamp(),
-        ...BaseFields.onCreate(createdBy: authorId),
-      });
+      final collection = firestore.collection(Collections.assignedPlans);
+      for (var start = 0; start < documents.length; start += 100) {
+        final batch = firestore.batch();
+        for (final data in documents.skip(start).take(100)) {
+          batch.set(collection.doc(), data);
+        }
+        await batch.commit();
+      }
     });
   }
 
   // ----------------------------------------------------------------- events
 
+  /// Creates or edits an event.
+  ///
+  /// `endsAt` is always written: left blank, or not after the start, it
+  /// becomes the start plus [kDefaultEventLength]. That is how events
+  /// saved before `endsAt` existed pick it up on their next edit. The
+  /// reminder offset is clamped to the allowed range.
   Future<void> saveEvent(Event event, {required String authorId}) {
     return guard(() async {
       final collection = firestore.collection(Collections.events);
+      final starts = event.startsAt;
+      final ends = starts == null
+          ? null
+          : (event.endsAt != null && event.endsAt!.isAfter(starts)
+                ? event.endsAt!
+                : starts.add(kDefaultEventLength));
       final data = {
         ...event.toFirestore(),
-        if (event.startsAt != null)
-          'startsAt': Timestamp.fromDate(event.startsAt!),
+        if (starts != null) 'startsAt': Timestamp.fromDate(starts),
+        if (ends != null) 'endsAt': Timestamp.fromDate(ends),
       };
       if (event.id.isEmpty) {
         await collection.add({
@@ -245,7 +275,7 @@ class AdminRepository extends BaseRepository {
       } else {
         await collection.doc(event.id).update({
           ...data,
-          ...BaseFields.onUpdate(),
+          ...BaseFields.onUpdate(by: _by),
         });
       }
     });
@@ -267,6 +297,7 @@ class AdminRepository extends BaseRepository {
         'videoId': groupClass.videoId,
         'thumbnailUrl': groupClass.thumbnailUrl,
         'durationMins': groupClass.durationMins,
+        'instructor': groupClass.instructor,
       };
 
       if (groupClass.id.isEmpty) {
@@ -277,10 +308,50 @@ class AdminRepository extends BaseRepository {
       } else {
         await collection.doc(groupClass.id).update({
           ...data,
-          ...BaseFields.onUpdate(),
+          ...BaseFields.onUpdate(by: _by),
         });
       }
     });
+  }
+
+  /// Cancels a session for everyone on it.
+  ///
+  /// Through the `cancelSession` callable: it cancels every booking and
+  /// zeroes the counters in one transaction, promotes nobody, and tells
+  /// each member. Returns how many bookings it cancelled.
+  Future<int> cancelSession(String sessionId) async {
+    try {
+      final result = await _functions
+          .httpsCallable('cancelSession')
+          .call<Object?>({'sessionId': sessionId});
+      final data = result.data;
+      final cancelled = data is Map ? data['cancelled'] : null;
+      return cancelled is num ? cancelled.toInt() : 0;
+    } on FirebaseFunctionsException catch (error) {
+      throw failureFromFunctions(
+        error,
+        fallback: 'Could not cancel that session.',
+      );
+    }
+  }
+
+  /// Takes one member off a session, promoting the head of the waitlist
+  /// into a freed place, the same way a member's own cancel does.
+  Future<void> removeMemberFromSession({
+    required String sessionId,
+    required String memberId,
+  }) async {
+    try {
+      await _functions.httpsCallable('removeMemberFromSession').call<Object?>({
+        'sessionId': sessionId,
+        'memberId': memberId,
+      });
+    } on FirebaseFunctionsException catch (error) {
+      throw failureFromFunctions(
+        error,
+        fallback: 'Could not remove that member.',
+      );
+    }
   }
 
   Future<void> saveClassSession({
@@ -289,13 +360,23 @@ class AdminRepository extends BaseRepository {
     required DateTime startsAt,
     required int capacity,
     required String authorId,
+    int reminderMinutesBefore = kDefaultClassReminderMinutes,
   }) {
     return guard(() async {
+      // The title is copied on so pushes can name the class; a class with
+      // no title still saves, and the push falls back to "your class".
+      final parent = await firestore
+          .collection(Collections.groupClasses)
+          .doc(classId)
+          .get();
       await firestore.collection(Collections.classSessions).add({
         'classId': classId,
+        'classTitle': (parent.data()?['title'] as String?) ?? '',
+        'status': 'scheduled',
         'instructor': instructor,
         'startsAt': Timestamp.fromDate(startsAt),
         'capacity': capacity,
+        'reminderMinutesBefore': reminderMinutesBefore,
         // Counters start at zero and only ever move inside a booking
         // transaction, so they are set here and never written again
         // from the dashboard.
@@ -326,21 +407,30 @@ class AdminRepository extends BaseRepository {
 
   // ---------------------------------------------------------- announcements
 
-  /// Sends a broadcast.
+  /// Sends a broadcast through the `sendAnnouncement` callable, never a
+  /// document write: the client cannot reach the tokens, and the rules
+  /// make `announcements` read-only.
   ///
-  /// Through the callable, never a document write: the client cannot
-  /// reach the tokens, and the rules make `announcements` read-only so
-  /// the mirror is written by the function with the Admin SDK.
+  /// `audience` is `all`, `active`, `lapsed`, `session` (needs
+  /// [sessionId]), `event` (needs [eventId]) or `manual` (needs
+  /// [memberIds], at most 200). Only `all` appears in every member's
+  /// notices list; the rest go to the chosen members' own inboxes.
   Future<void> sendAnnouncement({
     required String title,
     required String body,
     required String audience,
+    String? sessionId,
+    String? eventId,
+    List<String> memberIds = const [],
   }) async {
     try {
       await _functions.httpsCallable('sendAnnouncement').call<void>({
         'title': title,
         'body': body,
         'audience': audience,
+        'sessionId': ?sessionId,
+        'eventId': ?eventId,
+        if (memberIds.isNotEmpty) 'memberIds': memberIds,
       });
     } on FirebaseFunctionsException catch (error) {
       throw RepositoryFailure(
@@ -351,5 +441,283 @@ class AdminRepository extends BaseRepository {
         cause: error,
       );
     }
+  }
+
+  // ------------------------------------------------------- plan duplicate
+
+  /// Copies a plan as `Copy of …`, with no assignments.
+  ///
+  /// Read fresh from Firestore rather than from the screen's copy, and the
+  /// library defaults for its exercises are read with it so a plan saved
+  /// before items existed copies with its sets and reps filled in.
+  Future<void> duplicatePlan(String planId, {required String authorId}) {
+    return guard(() async {
+      final snapshot = await firestore
+          .collection(Collections.workoutPlans)
+          .doc(planId)
+          .get();
+      if (!snapshot.exists) {
+        throw const RepositoryFailure(
+          FailureKind.notFound,
+          'That plan no longer exists.',
+        );
+      }
+      final plan = WorkoutPlan.fromFirestore(snapshot, null);
+
+      final library = <Exercise>[];
+      for (final id in plan.exerciseRefs.toSet()) {
+        final exercise = await firestore
+            .collection(Collections.exercises)
+            .doc(id)
+            .get();
+        if (exercise.exists) {
+          library.add(Exercise.fromFirestore(exercise, null));
+        }
+      }
+
+      final copy = duplicatePlanFrom(plan: plan, library: library);
+      await firestore.collection(Collections.workoutPlans).add({
+        ...copy.toFirestore(),
+        ...BaseFields.onCreate(createdBy: authorId),
+      });
+    });
+  }
+
+  // ---------------------------------------------------------- muscle groups
+
+  /// The managed muscle groups, live, in picker order. A short list, so it
+  /// is sorted on the device rather than needing a composite index.
+  Stream<List<MuscleGroup>> watchMuscleGroups() {
+    return notDeleted(firestore.collection(Collections.muscleGroups))
+        .limit(200)
+        .snapshots()
+        .map(
+          (snapshot) => sortMuscleGroups(
+            snapshot.docs.map((doc) => MuscleGroup.fromFirestore(doc, null)),
+          ),
+        );
+  }
+
+  /// Creates a group, or renames one. Renaming does not touch exercises:
+  /// they keep the string they were saved with.
+  Future<void> saveMuscleGroup({
+    String? id,
+    required String name,
+    int sortOrder = 0,
+  }) {
+    return guard(() async {
+      final collection = firestore.collection(Collections.muscleGroups);
+      final data = {'name': name.trim(), 'sortOrder': sortOrder};
+      if (id == null || id.isEmpty) {
+        await collection.add({...data, ...BaseFields.onCreate(createdBy: _by)});
+      } else {
+        await collection.doc(id).update({
+          ...data,
+          ...BaseFields.onUpdate(by: _by),
+        });
+      }
+    });
+  }
+
+  // ----------------------------------------------------- delete and restore
+
+  /// Soft-deletes any staff-managed document: it leaves the lists and can
+  /// be restored. Nothing on the dashboard hard-deletes.
+  Future<void> softDelete(String collection, String id) {
+    return guard(() async {
+      await firestore
+          .collection(collection)
+          .doc(id)
+          .update(BaseFields.onDelete(by: _by));
+    });
+  }
+
+  /// Brings a soft-deleted document back into the lists.
+  Future<void> restore(String collection, String id) {
+    return guard(() async {
+      await firestore
+          .collection(collection)
+          .doc(id)
+          .update(BaseFields.onRestore(by: _by));
+    });
+  }
+
+  /// Soft-deleted documents in [collection], most recently deleted first.
+  ///
+  /// `deletedAt > 0` selects them: live documents hold `deletedAt: null`,
+  /// which a range filter never matches.
+  Future<Page<DeletedItem>> deleted(
+    String collection, {
+    int limit = 50,
+    DocumentSnapshot<Map<String, dynamic>>? startAfter,
+  }) {
+    return paginate<DeletedItem>(
+      firestore
+          .collection(collection)
+          .where('deletedAt', isGreaterThan: Timestamp(0, 0))
+          .orderBy('deletedAt', descending: true),
+      map: DeletedItem.fromDoc,
+      limit: limit,
+      startAfter: startAfter,
+    );
+  }
+
+  // ------------------------------------------------------------ event RSVPs
+
+  /// Who is going to an event, with names, first [limit].
+  Future<List<EventRsvpRow>> eventRsvps(String eventId, {int limit = 50}) {
+    return guard(() async {
+      final rsvps = await firestore
+          .collection(Collections.eventRsvps)
+          .where('eventId', isEqualTo: eventId)
+          .limit(limit)
+          .get();
+
+      return Future.wait(
+        rsvps.docs.map((doc) async {
+          final memberId = (doc.data()['memberId'] as String?) ?? '';
+          final member = memberId.isEmpty
+              ? null
+              : await firestore
+                    .collection(Collections.members)
+                    .doc(memberId)
+                    .get();
+          return EventRsvpRow(
+            rsvpId: doc.id,
+            memberId: memberId,
+            name: (member?.data()?['name'] as String?) ?? '',
+          );
+        }),
+      );
+    });
+  }
+
+  /// Takes a member off an event's list. Staff may delete an RSVP at any
+  /// time, before or after the start.
+  Future<void> removeRsvp(String rsvpId) {
+    return guard(() async {
+      await firestore.collection(Collections.eventRsvps).doc(rsvpId).delete();
+    });
+  }
+
+  // ---------------------------------------------------------- member detail
+
+  Future<Member?> member(String uid) {
+    return guard(() async {
+      final snapshot = await firestore
+          .collection(Collections.members)
+          .doc(uid)
+          .get();
+      return snapshot.exists ? Member.fromFirestore(snapshot, null) : null;
+    });
+  }
+
+  /// A member's assignments, newest first, active and finished.
+  Future<List<AssignedPlan>> assignedPlansFor(String memberId) {
+    return guard(() async {
+      final snapshot = await notDeleted(
+        firestore
+            .collection(Collections.assignedPlans)
+            .where('memberId', isEqualTo: memberId),
+      ).orderBy('assignedAt', descending: true).limit(50).get();
+      return snapshot.docs
+          .map((doc) => AssignedPlan.fromFirestore(doc, null))
+          .toList(growable: false);
+    });
+  }
+}
+
+/// One soft-deleted document, for the Deleted list.
+class DeletedItem {
+  const DeletedItem({required this.id, required this.label, this.deletedAt});
+
+  factory DeletedItem.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
+    final data = doc.data() ?? const <String, dynamic>{};
+    final label = data['title'] ?? data['name'];
+    return DeletedItem(
+      id: doc.id,
+      label: label is String && label.isNotEmpty ? label : doc.id,
+      deletedAt: readTimestamp(data['deletedAt']),
+    );
+  }
+
+  final String id;
+  final String label;
+  final DateTime? deletedAt;
+}
+
+/// One member on an event's list.
+class EventRsvpRow {
+  const EventRsvpRow({
+    required this.rsvpId,
+    required this.memberId,
+    required this.name,
+  });
+
+  final String rsvpId;
+  final String memberId;
+  final String name;
+}
+
+/// One send from the dashboard, as `sendAnnouncement` recorded it.
+class SentNotice {
+  const SentNotice({
+    required this.id,
+    required this.title,
+    required this.body,
+    required this.audience,
+    required this.sentBy,
+    this.sentAt,
+    this.recipients,
+    this.delivered,
+    this.topicSent,
+  });
+
+  factory SentNotice.fromMap(String id, Map<String, dynamic> data) {
+    final stats = (data['deliveryStats'] as Map?) ?? const {};
+    int? asInt(Object? value) => value is num ? value.toInt() : null;
+    return SentNotice(
+      id: id,
+      title: (data['title'] as String?) ?? '',
+      body: (data['body'] as String?) ?? '',
+      audience: (data['audience'] as String?) ?? 'all',
+      sentBy: (data['sentBy'] as String?) ?? '',
+      sentAt: readTimestamp(data['sentAt']),
+      recipients: asInt(stats['recipients']),
+      delivered: asInt(stats['delivered']),
+      topicSent: stats['topicSent'] as bool?,
+    );
+  }
+
+  final String id;
+  final String title;
+  final String body;
+  final String audience;
+  final String sentBy;
+  final DateTime? sentAt;
+
+  /// Members the send was addressed to; null for an all-members send.
+  final int? recipients;
+
+  /// Devices the push reached; null for an all-members send.
+  final int? delivered;
+
+  /// Whether the all-members topic send went out; null for a segment.
+  final bool? topicSent;
+}
+
+extension SentNotices on AdminRepository {
+  /// The newest sends first, every audience.
+  Future<List<SentNotice>> sentNotices({int limit = 50}) {
+    return guard(() async {
+      final snapshot = await firestore
+          .collection(Collections.announcementLog)
+          .orderBy('sentAt', descending: true)
+          .limit(limit)
+          .get();
+      return [
+        for (final doc in snapshot.docs) SentNotice.fromMap(doc.id, doc.data()),
+      ];
+    });
   }
 }

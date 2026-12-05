@@ -1,5 +1,6 @@
 import 'package:deepfitness/core/models/booking.dart';
 import 'package:deepfitness/core/models/class_session.dart';
+import 'package:deepfitness/core/repositories/repository_failure.dart';
 
 /// What a booking attempt should write.
 ///
@@ -67,4 +68,41 @@ class BookingDecision {
       waitlistDelta: booking.status == BookingStatus.waitlisted ? -1 : 0,
     );
   }
+}
+
+/// Shown when a member tries to book, or cancel on, a cancelled session.
+const sessionCancelledMessage = 'That class was cancelled.';
+
+/// Refuses a cancelled session before any booking decision is made.
+///
+/// The client transaction calls this first, so a cancelled session is
+/// never handed to [BookingDecision.book]. The rules refuse it as well,
+/// for builds that predate the status field.
+void checkSessionBookable(ClassSession session) {
+  if (session.isCancelled) {
+    throw const RepositoryFailure(
+      FailureKind.conflict,
+      sessionCancelledMessage,
+    );
+  }
+}
+
+/// The timetable without cancelled sessions.
+///
+/// Filtered on the device, not with a query: documents written before
+/// `status` existed have no such field and a `where` would drop them.
+List<ClassSession> scheduledOnly(Iterable<ClassSession> sessions) =>
+    sessions.where((session) => !session.isCancelled).toList(growable: false);
+
+/// The decision the `bookSession` callable reports back.
+BookingDecision decisionFromCallable(Object? data) {
+  final map = data is Map ? data : const {};
+  final waitlisted = map['status'] == BookingStatus.waitlisted.name;
+  final position = map['position'];
+  return BookingDecision(
+    status: waitlisted ? BookingStatus.waitlisted : BookingStatus.booked,
+    position: waitlisted && position is num ? position.toInt() : 0,
+    bookedDelta: waitlisted ? 0 : 1,
+    waitlistDelta: waitlisted ? 1 : 0,
+  );
 }

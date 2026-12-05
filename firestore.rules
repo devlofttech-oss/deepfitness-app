@@ -20,6 +20,33 @@ service cloud.firestore {
     function isStaff()     { return isAdmin() || isTrainer(); }
     function isSelf(uid)   { return isSignedIn() && request.auth.uid == uid; }
 
+    function memberPath(uid) {
+      return /databases/$(database)/documents/members/$(uid);
+    }
+
+    function eventPath(eventId) {
+      return /databases/$(database)/documents/events/$(eventId);
+    }
+
+    function sessionPath(sessionId) {
+      return /databases/$(database)/documents/class_sessions/$(sessionId);
+    }
+
+    function assignedPlanPath(planId) {
+      return /databases/$(database)/documents/assigned_plans/$(planId);
+    }
+
+    function isActiveMember(uid) {
+      return !exists(memberPath(uid))
+        || (
+          get(memberPath(uid)).data.get('membershipStatus', 'active') == 'active'
+          && (
+            get(memberPath(uid)).data.get('expiryDate', null) == null
+            || get(memberPath(uid)).data.expiryDate > request.time
+          )
+        );
+    }
+
     // The fields being written, and the subset that actually changed.
     function incoming()    { return request.resource.data; }
 
@@ -38,7 +65,8 @@ service cloud.firestore {
     function touchesProtected() {
       return changed().hasAny([
         'membershipStatus', 'expiryDate', 'joinedAt',
-        'createdAt', 'createdBy', 'deletedAt'
+        'createdAt', 'createdBy', 'deletedAt',
+        'updatedBy', 'deletedBy'
       ].toSet());
     }
 
@@ -58,6 +86,13 @@ service cloud.firestore {
       allow write: if isStaff();
     }
 
+    // Muscle groups the exercise picker offers. Renaming or deleting one
+    // never rewrites exercises, which keep their own string.
+    match /muscle_groups/{id} {
+      allow read:  if isSignedIn();
+      allow write: if isStaff();
+    }
+
     match /workout_plans/{id} {
       allow read:  if isSignedIn();
       allow write: if isStaff();
@@ -73,14 +108,46 @@ service cloud.firestore {
       allow read:   if isStaff() || isSelf(resource.data.memberId);
       allow create, delete: if isStaff();
       allow update: if isStaff()
-                    || (isSelf(resource.data.memberId) && onlyProgressChanged());
+                    || (isSelf(resource.data.memberId)
+                        && onlyProgressChanged()
+                        && isActiveMember(request.auth.uid));
+
+      // One record per exercise, written by the member in the same
+      // transaction as the completion log and the advance. The id is the
+      // exercise index, and only the exercise at currentIndex can be
+      // recorded. `get` sees the plan as it was before the commit.
+      //
+      // This is not the authority for the unlock: onlyProgressChanged above
+      // still lets a member move currentIndex without a record. The
+      // transaction is the app's write path, not the security boundary.
+      match /progress/{index} {
+        // A missing doc has no memberId, and the transaction reads the
+        // record before it exists to refuse a second one; that read is
+        // allowed to the plan's owner. Queries use the stored memberId.
+        allow get:  if isStaff()
+                    || (resource == null
+                        && isSelf(get(assignedPlanPath(planId)).data.memberId))
+                    || (resource != null && isSelf(resource.data.memberId));
+        allow list: if isStaff() || isSelf(resource.data.memberId);
+
+        allow create: if isActiveMember(request.auth.uid)
+                      && isSelf(incoming().memberId)
+                      && isSelf(get(assignedPlanPath(planId)).data.memberId)
+                      && incoming().exerciseIndex is int
+                      && index == string(incoming().exerciseIndex)
+                      && incoming().exerciseIndex
+                           == get(assignedPlanPath(planId)).data.currentIndex;
+
+        allow update, delete: if false;
+      }
     }
 
     // Append-only. Every report is derived from these, so a log that could
     // be edited or removed after the fact would make the reports fiction.
     match /completion_logs/{id} {
       allow read:   if isStaff() || isSelf(resource.data.memberId);
-      allow create: if isSelf(incoming().memberId);
+      allow create: if isSelf(incoming().memberId)
+                    && isActiveMember(request.auth.uid);
       allow update, delete: if false;
     }
 
@@ -89,11 +156,20 @@ service cloud.firestore {
       allow write: if isStaff();
     }
 
-    // One RSVP per member per event, and only their own.
+    // One RSVP per member per event, and only their own. A member can make
+    // or withdraw one only before the event starts; staff can remove one
+    // at any time. No client updates, so reminderSentAt is function-only.
     match /event_rsvps/{id} {
       allow read:   if isStaff() || isSelf(resource.data.memberId);
-      allow create: if isSelf(incoming().memberId);
-      allow delete: if isStaff() || isSelf(resource.data.memberId);
+      allow create: if isSelf(incoming().memberId)
+                    && isActiveMember(request.auth.uid)
+                    && get(eventPath(incoming().eventId)).data.startsAt
+                         > request.time;
+      allow delete: if isStaff()
+                    || (isSelf(resource.data.memberId)
+                        && isActiveMember(request.auth.uid)
+                        && get(eventPath(resource.data.eventId)).data.startsAt
+                             > request.time);
       allow update: if false;
     }
 
@@ -103,38 +179,75 @@ service cloud.firestore {
     }
 
     // Members read sessions to see what is on and how full it is, but the
-    // counters move only inside a booking transaction or by staff.
+    // counters move only inside the booking callables.
     match /class_sessions/{id} {
-      function onlyCountersChanged() {
-        return changed().hasOnly(['bookedCount', 'waitlistCount', 'updatedAt'].toSet());
+      // The counters move only inside the booking callables (Admin SDK).
+      // Staff may still edit everything else on a session.
+      function countersUntouched() {
+        return !changed().hasAny(['bookedCount', 'waitlistCount'].toSet());
       }
 
       allow read:   if isSignedIn();
       allow create, delete: if isStaff();
-      allow update: if isStaff() || (isSignedIn() && onlyCountersChanged());
+      allow update: if isStaff() && countersUntouched();
     }
 
-    // A member books and cancels for themselves. Promotion off the
-    // waitlist is a privileged write, so status changes are staff or the
-    // onBookingCancelled function, never the member.
+    // Booking, cancelling, promotion and removal all run in the callables
+    // with the Admin SDK, so no client writes a booking at all. A member
+    // reads their own; staff read every roster.
     match /bookings/{id} {
-      function onlyCancelled() {
-        return changed().hasOnly(['status', 'updatedAt'].toSet())
-               && incoming().status == 'cancelled';
-      }
-
       allow read:   if isStaff() || isSelf(resource.data.memberId);
-      allow create: if isSelf(incoming().memberId)
-                    && incoming().status in ['booked', 'waitlisted'];
-      allow update: if isStaff()
-                    || (isSelf(resource.data.memberId) && onlyCancelled());
-      allow delete: if isStaff();
+      allow create, update, delete: if false;
+    }
+
+    // App switches read by every signed-in client. `bookingCallable` is
+    // no longer read: booking always goes through the server.
+    match /config/app {
+      allow read:  if isSignedIn();
+      allow write: if isStaff();
+    }
+
+    // One broken-video report per member per class. The id is bound to the
+    // caller, so nobody can file a report in someone else's name.
+    match /video_reports/{id} {
+      // A get of a missing report is allowed so the app can check before
+      // it creates; it reveals nothing but that no such report exists.
+      allow get:    if isStaff()
+                    || (isSignedIn()
+                        && (resource == null
+                            || resource.data.memberId == request.auth.uid));
+      allow list:   if isStaff()
+                    || (isSignedIn() && resource.data.memberId == request.auth.uid);
+      allow create: if isSignedIn()
+                    && isSelf(incoming().memberId)
+                    && incoming().classId is string
+                    && incoming().classId.size() > 0
+                    && incoming().videoId is string
+                    && id == incoming().classId + '_' + request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    // A member's in-app inbox. Written only by functions with the Admin
+    // SDK; the member may only mark a row read.
+    match /notifications/{id} {
+      allow read:   if isStaff() || isSelf(resource.data.memberId);
+      allow create, delete: if false;
+      allow update: if isSelf(resource.data.memberId)
+                    && changed().hasOnly(['readAt', 'updatedAt'].toSet());
     }
 
     // Written by the sendAnnouncement function with the Admin SDK, which
     // bypasses these rules; from a client they are read-only.
     match /announcements/{id} {
       allow read:  if isSignedIn();
+      allow write: if false;
+    }
+
+    // What the dashboard sent, to whom and what it reached. Written only by
+    // sendAnnouncement with the Admin SDK; members never see it, because a
+    // segment send is private to the members it went to.
+    match /announcement_log/{id} {
+      allow read:  if isStaff();
       allow write: if false;
     }
 

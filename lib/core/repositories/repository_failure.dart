@@ -1,3 +1,4 @@
+import 'package:deepfitness/core/constants/app_constants.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 /// Why a repository call did not succeed.
@@ -32,7 +33,7 @@ class RepositoryFailure implements Exception {
       ),
       'unavailable' || 'deadline-exceeded' => RepositoryFailure(
         FailureKind.network,
-        'No connection. Check your network and try again.',
+        AppConstants.offlineActionMessage,
         cause: error,
       ),
       'aborted' || 'failed-precondition' => RepositoryFailure(
@@ -104,6 +105,16 @@ class RepositoryFailure implements Exception {
         'Choose a longer password.',
         cause: error,
       ),
+      'requires-recent-login' => RepositoryFailure(
+        FailureKind.permissionDenied,
+        'For security, re-enter your current password to continue.',
+        cause: error,
+      ),
+      'user-token-expired' => RepositoryFailure(
+        FailureKind.permissionDenied,
+        'Your session expired. Please sign in again.',
+        cause: error,
+      ),
       'too-many-requests' => RepositoryFailure(
         FailureKind.rateLimited,
         'Too many attempts. Wait a few minutes and try again.',
@@ -111,7 +122,7 @@ class RepositoryFailure implements Exception {
       ),
       'network-request-failed' => RepositoryFailure(
         FailureKind.network,
-        'No connection. Check your network and try again.',
+        AppConstants.offlineActionMessage,
         cause: error,
       ),
       _ => RepositoryFailure(

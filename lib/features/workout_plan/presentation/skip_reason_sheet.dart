@@ -3,21 +3,21 @@ import 'package:deepfitness/core/widgets/df_button.dart';
 import 'package:deepfitness/core/widgets/df_card.dart';
 import 'package:flutter/material.dart';
 
-/// The reasons offered first, so most skips take one tap.
-const _presetReasons = <String>[
-  'Equipment was busy',
-  'Injury or pain',
-  'Running short of time',
-  'Too difficult today',
-];
+/// The fixed list the specification sets: one tap picks the reason, and
+/// reports group skips by it.
+const kSkipReasons = <String>['Injury', 'Equipment unavailable', 'Other'];
+
+/// What the member chose: one of [kSkipReasons], and optional words.
+typedef SkipChoice = ({String reason, String? note});
 
 /// Asks why an exercise is being skipped.
 ///
-/// Returns the reason, or null if the member backed out. The document
+/// Returns the choice, or null if the member backed out. The document
 /// requires a reason on every skip: it is what keeps a skipped exercise
-/// readable in a report instead of an unexplained gap.
-Future<String?> showSkipReasonSheet(BuildContext context) {
-  return showModalBottomSheet<String>(
+/// readable in a report instead of an unexplained gap. The note is
+/// optional for every reason.
+Future<SkipChoice?> showSkipReasonSheet(BuildContext context) {
+  return showModalBottomSheet<SkipChoice>(
     context: context,
     isScrollControlled: true,
     // Level 2 surface with its own border, so it reads as floating
@@ -39,20 +39,14 @@ class _SkipReasonSheet extends StatefulWidget {
 }
 
 class _SkipReasonSheetState extends State<_SkipReasonSheet> {
-  final _otherController = TextEditingController();
+  final _noteController = TextEditingController();
   String? _selected;
 
   @override
   void dispose() {
-    _otherController.dispose();
+    _noteController.dispose();
     super.dispose();
   }
-
-  String get _reason => _selected == _otherLabel
-      ? _otherController.text.trim()
-      : (_selected ?? '');
-
-  static const _otherLabel = 'Another reason';
 
   @override
   Widget build(BuildContext context) {
@@ -93,7 +87,7 @@ class _SkipReasonSheetState extends State<_SkipReasonSheet> {
           const SizedBox(height: Insets.md),
           // Plain tiles rather than RadioListTile: the radio group API has
           // churned across Flutter versions and this needs no part of it.
-          for (final reason in [..._presetReasons, _otherLabel])
+          for (final reason in kSkipReasons)
             Padding(
               padding: const EdgeInsets.only(bottom: Insets.sm),
               child: DfCard(
@@ -123,25 +117,29 @@ class _SkipReasonSheetState extends State<_SkipReasonSheet> {
                 ),
               ),
             ),
-          if (_selected == _otherLabel)
-            TextField(
-              controller: _otherController,
-              autofocus: true,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: const InputDecoration(labelText: 'Tell us briefly'),
-              onChanged: (_) => setState(() {}),
+          TextField(
+            controller: _noteController,
+            textCapitalization: TextCapitalization.sentences,
+            maxLength: 200,
+            decoration: const InputDecoration(
+              labelText: 'Add a note (optional)',
             ),
+          ),
           const SizedBox(height: Insets.md),
           DfPrimaryButton(
             label: 'Skip and move on',
             trailingIcon: Icons.skip_next,
-            // Disabled until there is something to record, because a skip
-            // without a reason is exactly what the rule is there to stop.
-            // Disabled until there is a reason, because a skip without
+            // Disabled until a reason is picked, because a skip without
             // one is exactly what the rule exists to stop.
-            onPressed: _reason.isEmpty
+            onPressed: _selected == null
                 ? null
-                : () => Navigator.of(context).pop(_reason),
+                : () {
+                    final note = _noteController.text.trim();
+                    Navigator.of(context).pop<SkipChoice>((
+                      reason: _selected!,
+                      note: note.isEmpty ? null : note,
+                    ));
+                  },
           ),
           const SizedBox(height: 8),
           TextButton(

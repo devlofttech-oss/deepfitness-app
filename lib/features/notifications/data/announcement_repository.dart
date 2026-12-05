@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:deepfitness/core/models/announcement.dart';
+import 'package:deepfitness/core/models/app_notification.dart';
 import 'package:deepfitness/core/repositories/base_repository.dart';
 import 'package:deepfitness/features/auth/data/member_repository.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -31,5 +32,37 @@ class AnnouncementRepository extends BaseRepository {
       limit: limit,
       startAfter: startAfter,
     );
+  }
+
+  /// The most inbox rows the app loads, and so the badge's ceiling.
+  static const inboxLimit = 50;
+
+  /// The member's own inbox, newest first, live.
+  Stream<List<AppNotification>> watchMine(String memberId) {
+    return firestore
+        .collection(Collections.notifications)
+        .where('memberId', isEqualTo: memberId)
+        .orderBy('createdAt', descending: true)
+        .limit(inboxLimit)
+        .snapshots()
+        .map(
+          (snapshot) => snapshot.docs
+              .map((doc) => AppNotification.fromFirestore(doc, null))
+              .toList(growable: false),
+        );
+  }
+
+  /// Marks one row read. Only `readAt` and `updatedAt` change, which is
+  /// all the rules let a member write.
+  Future<void> markRead(String notificationId) {
+    return guard(() async {
+      await firestore
+          .collection(Collections.notifications)
+          .doc(notificationId)
+          .update({
+            'readAt': FieldValue.serverTimestamp(),
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
+    });
   }
 }

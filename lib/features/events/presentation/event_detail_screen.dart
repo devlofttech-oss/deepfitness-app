@@ -1,7 +1,11 @@
 import 'package:deepfitness/app/colors.dart';
 import 'package:deepfitness/core/models/event.dart';
+import 'package:deepfitness/core/repositories/repository_failure.dart';
 import 'package:deepfitness/core/widgets/df_button.dart';
+import 'package:deepfitness/core/widgets/df_chrome.dart';
+import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:deepfitness/features/events/presentation/events_controller.dart';
+import 'package:deepfitness/core/widgets/df_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -45,20 +49,35 @@ class _EventBody extends ConsumerWidget {
   final bool going;
   final bool busy;
 
+  Future<void> _toggleRsvp(BuildContext context, WidgetRef ref) async {
+    final ok = await ref
+        .read(rsvpControllerProvider.notifier)
+        .toggle(eventId: event.id, going: going, startsAt: event.startsAt);
+    if (!context.mounted || ok) return;
+    final error = ref.read(rsvpControllerProvider).error;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          error is RepositoryFailure
+              ? error.message
+              : 'Could not update RSVP. Try again.',
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final starts = event.startsAt;
+    final now = DateTime.now();
+    final open = event.rsvpOpenAt(now);
+    final when = eventWhenLabel(event);
+    final isLapsed = ref.watch(authControllerProvider).value?.isLapsed ?? false;
 
     return ListView(
       padding: EdgeInsets.zero,
       children: [
         if (event.imageUrl != null)
-          Image.network(
-            event.imageUrl!,
-            height: 220,
-            fit: BoxFit.cover,
-            errorBuilder: (_, _, _) => const SizedBox.shrink(),
-          ),
+          DfNetworkImage(url: event.imageUrl, height: 220),
         Padding(
           padding: const EdgeInsets.all(24),
           child: Column(
@@ -69,13 +88,11 @@ class _EventBody extends ConsumerWidget {
                 style: Theme.of(context).textTheme.headlineSmall,
               ),
               const SizedBox(height: 12),
-              if (starts != null)
-                _DetailRow(
-                  icon: Icons.schedule,
-                  text:
-                      '${starts.day}/${starts.month}/${starts.year} at '
-                      '${starts.hour.toString().padLeft(2, '0')}:'
-                      '${starts.minute.toString().padLeft(2, '0')}',
+              if (when.isNotEmpty) _DetailRow(icon: Icons.schedule, text: when),
+              if (event.isInProgressAt(now))
+                const _DetailRow(
+                  icon: Icons.play_circle_outline,
+                  text: 'Happening now',
                 ),
               if (event.venue.isNotEmpty)
                 _DetailRow(icon: Icons.place_outlined, text: event.venue),
@@ -84,22 +101,30 @@ class _EventBody extends ConsumerWidget {
                 Text(event.description),
               ],
               const SizedBox(height: 32),
-              if (busy)
+              if (isLapsed) ...[
+                const DfLapsedBanner(),
+                const SizedBox(height: Insets.md),
+              ],
+              if (!open)
+                DfSecondaryButton(
+                  label: going
+                      ? "You're going · RSVPs are closed"
+                      : 'RSVPs are closed · this event has started',
+                  icon: Icons.lock_outline,
+                  onPressed: null,
+                )
+              else if (busy)
                 const Center(child: CircularProgressIndicator())
               else if (going)
                 DfSecondaryButton(
                   label: "You're going · tap to withdraw",
                   icon: Icons.check_circle,
-                  onPressed: () => ref
-                      .read(rsvpControllerProvider.notifier)
-                      .toggle(eventId: event.id, going: going),
+                  onPressed: () => _toggleRsvp(context, ref),
                 )
               else
                 DfPrimaryButton(
                   label: 'Count me in',
-                  onPressed: () => ref
-                      .read(rsvpControllerProvider.notifier)
-                      .toggle(eventId: event.id, going: going),
+                  onPressed: () => _toggleRsvp(context, ref),
                 ),
             ],
           ),

@@ -10,25 +10,33 @@ CompletionLog log({
   required int daysAgo,
   bool skipped = false,
   int sets = 3,
+  int? reps = 10,
+  String plan = 'plan-1',
+  String planTitle = 'Push day',
+  String? reason,
 }) {
   return CompletionLog(
     base: const BaseFields(id: 'log'),
     memberId: 'member-1',
-    assignedPlanId: 'plan-1',
+    assignedPlanId: plan,
+    planTitle: planTitle,
     exerciseName: 'Squat',
     setsDone: skipped ? 0 : sets,
+    repsDone: skipped ? 0 : reps,
     skipped: skipped,
-    completedAt: _today.subtract(Duration(days: daysAgo)).add(
-      const Duration(hours: 10),
-    ),
+    skipReason: reason,
+    completedAt: _today
+        .subtract(Duration(days: daysAgo))
+        .add(const Duration(hours: 10)),
   );
 }
 
-WorkoutReport report(List<CompletionLog> logs) {
+WorkoutReport report(List<CompletionLog> logs, {bool truncated = false}) {
   return WorkoutReport.from(
     range: ReportRange.week(_today),
     logs: logs,
     today: _today,
+    truncated: truncated,
   );
 }
 
@@ -139,9 +147,33 @@ void main() {
       expect(result.currentStreak, 1);
     });
 
-    test('a skipped exercise still counts as showing up', () {
-      final result = report([log(daysAgo: 0, skipped: true)]);
+    test('a day with only skips is not a streak day', () {
+      // Inverted from the old behaviour: skipping is not training, so a
+      // day of nothing but skips neither starts nor extends a streak.
+      final result = report([log(daysAgo: 0, skipped: true, reason: 'Injury')]);
+      expect(result.currentStreak, 0);
+      expect(result.longestStreak, 0);
+      expect(result.activeDays, 0);
+    });
+
+    test('a day with only skips breaks the run', () {
+      final result = report([
+        log(daysAgo: 0),
+        log(daysAgo: 1, skipped: true, reason: 'Injury'),
+        log(daysAgo: 2),
+        log(daysAgo: 3),
+      ]);
       expect(result.currentStreak, 1);
+      expect(result.longestStreak, 2);
+    });
+
+    test('a day with a skip and a completion still counts', () {
+      final result = report([
+        log(daysAgo: 0),
+        log(daysAgo: 1, skipped: true, reason: 'Injury'),
+        log(daysAgo: 1),
+      ]);
+      expect(result.currentStreak, 2);
     });
   });
 
@@ -178,6 +210,101 @@ void main() {
       );
       final result = report([pending, log(daysAgo: 0)]);
       expect(result.completed, 1);
+    });
+  });
+
+  group('per-plan completion', () {
+    test('two plans in one range produce two rates', () {
+      final result = report([
+        log(daysAgo: 0, plan: 'a', planTitle: 'Push day'),
+        log(daysAgo: 0, plan: 'a', planTitle: 'Push day'),
+        log(daysAgo: 0, plan: 'a', planTitle: 'Push day', skipped: true),
+        log(daysAgo: 1, plan: 'b', planTitle: 'Leg day', skipped: true),
+      ]);
+
+      expect(result.perPlan.length, 2);
+      final push = result.perPlan.firstWhere((p) => p.assignedPlanId == 'a');
+      final legs = result.perPlan.firstWhere((p) => p.assignedPlanId == 'b');
+      expect(push.title, 'Push day');
+      expect(push.rate, closeTo(2 / 3, 0.0001));
+      expect(legs.title, 'Leg day');
+      expect(legs.rate, 0);
+    });
+
+    test('a log with no plan title is labelled with the plan id', () {
+      final result = report([log(daysAgo: 0, plan: 'old-plan', planTitle: '')]);
+      expect(result.perPlan.single.title, 'old-plan');
+    });
+
+    test('plans with nothing logged in range are not listed', () {
+      expect(report([]).perPlan, isEmpty);
+    });
+  });
+
+  group('volume', () {
+    test('is sets × reps over completed logs, matching a hand count', () {
+      final result = report([
+        log(daysAgo: 0, sets: 3, reps: 8), // 24
+        log(daysAgo: 1, sets: 4, reps: 10), // 40
+        log(daysAgo: 1, skipped: true, reason: 'Injury'), // 0
+      ]);
+      expect(result.volume, 64);
+      expect(result.missingRepCounts, isFalse);
+      expect(result.daily.last.volume, 24);
+    });
+
+    test(
+      'a log without a rep count adds nothing, does not throw, and is flagged',
+      () {
+        final result = report([
+          log(daysAgo: 0, sets: 3, reps: null),
+          log(daysAgo: 0, sets: 2, reps: 5),
+        ]);
+        expect(result.volume, 10);
+        expect(result.missingRepCounts, isTrue);
+      },
+    );
+  });
+
+  group('skips by reason', () {
+    test('groups skips by their reason, blank ones as Unspecified', () {
+      final result = report([
+        log(daysAgo: 0, skipped: true, reason: 'Equipment was busy'),
+        log(daysAgo: 1, skipped: true, reason: 'Equipment was busy'),
+        log(daysAgo: 1, skipped: true, reason: '  '),
+        log(daysAgo: 2, skipped: true),
+        log(daysAgo: 2),
+      ]);
+      expect(result.skipsByReason, {
+        'Equipment was busy': 2,
+        kUnspecifiedSkipReason: 2,
+      });
+    });
+  });
+
+  group('consistency', () {
+    test('is days with a completion over the days in the range', () {
+      final result = report([
+        log(daysAgo: 0),
+        log(daysAgo: 0),
+        log(daysAgo: 3),
+        log(daysAgo: 4, skipped: true, reason: 'Injury'),
+      ]);
+      expect(result.consistency, closeTo(2 / 7, 0.0001));
+    });
+
+    test('is zero for an empty range', () {
+      expect(report([]).consistency, 0);
+    });
+
+    test('a cut-short query measures only the days the logs cover', () {
+      // Logs from two days ago to today: three days measured, two active.
+      final result = report([
+        log(daysAgo: 2),
+        log(daysAgo: 0),
+      ], truncated: true);
+      expect(result.truncated, isTrue);
+      expect(result.consistency, closeTo(2 / 3, 0.0001));
     });
   });
 }

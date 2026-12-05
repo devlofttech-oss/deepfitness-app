@@ -1,12 +1,17 @@
+import 'package:deepfitness/admin/presentation/staff_denied_screen.dart';
 import 'package:deepfitness/app/colors.dart';
+import 'package:deepfitness/core/models/member.dart';
+import 'package:deepfitness/features/auth/application/auth_controller.dart';
+import 'package:deepfitness/core/widgets/offline_banner.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 /// The dashboard frame: a navigation rail beside the current section.
 ///
 /// Built for a wide window, because this runs on Flutter Web for staff at
 /// a desk, not on a phone.
-class AdminShell extends StatelessWidget {
+class AdminShell extends ConsumerWidget {
   const AdminShell({super.key, required this.child, required this.location});
 
   final Widget child;
@@ -40,36 +45,116 @@ class AdminShell extends StatelessWidget {
     return index < 0 ? 0 : index;
   }
 
+  Future<void> _signOut(BuildContext context, WidgetRef ref) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Sign out?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Sign out'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    // The same sign-out as the member app: token removed, caches cleared,
+    // then the router takes the signed-out session to /sign-in.
+    await ref.read(authControllerProvider.notifier).signOut();
+  }
+
+  /// The app theme with buttons sized for a dashboard.
+  ///
+  /// The member theme gives filled and outlined buttons an infinite
+  /// minimum width (`Size.fromHeight`), so a primary action fills the
+  /// phone's width. Inside a `Row`, which is how every dashboard header and
+  /// dialog lays out its actions, an infinite width cannot be laid out and
+  /// the whole screen fails to paint. Dialogs opened from the dashboard
+  /// capture this theme too.
+  static ThemeData dashboardTheme(ThemeData base) {
+    const size = WidgetStatePropertyAll(Size(64, 44));
+    return base.copyWith(
+      filledButtonTheme: FilledButtonThemeData(
+        style: (base.filledButtonTheme.style ?? const ButtonStyle()).copyWith(
+          minimumSize: size,
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: (base.outlinedButtonTheme.style ?? const ButtonStyle()).copyWith(
+          minimumSize: size,
+        ),
+      ),
+    );
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Theme(
+      data: dashboardTheme(Theme.of(context)),
+      child: Builder(builder: (context) => _build(context, ref)),
+    );
+  }
+
+  Widget _build(BuildContext context, WidgetRef ref) {
+    final role =
+        ref.watch(authControllerProvider).value?.role ?? UserRole.member;
+    // The router never sends a member here; this is the backstop if it
+    // ever does. The rules still refuse the data either way.
+    if (!role.isStaff) {
+      return const Scaffold(
+        backgroundColor: AppColors.surface,
+        body: StaffOnlyMessage(),
+      );
+    }
+
     return Scaffold(
       backgroundColor: AppColors.surface,
-      body: Row(
-        children: [
-          NavigationRail(
-            backgroundColor: AppColors.surfaceContainerLow,
-            extended: MediaQuery.sizeOf(context).width > 1100,
-            selectedIndex: _selectedIndex,
-            onDestinationSelected: (index) =>
-                context.go(_destinations[index].path),
-            leading: const Padding(
-              padding: EdgeInsets.symmetric(vertical: 24),
-              child: Icon(
-                Icons.shield_outlined,
-                color: AppColors.primaryContainer,
-              ),
-            ),
-            destinations: [
-              for (final destination in _destinations)
-                NavigationRailDestination(
-                  icon: Icon(destination.icon),
-                  label: Text(destination.label),
+      body: OfflineBannerFrame(
+        child: Row(
+          children: [
+            NavigationRail(
+              backgroundColor: AppColors.surfaceContainerLow,
+              extended: MediaQuery.sizeOf(context).width > 1100,
+              selectedIndex: _selectedIndex,
+              onDestinationSelected: (index) =>
+                  context.go(_destinations[index].path),
+              leading: const Padding(
+                padding: EdgeInsets.symmetric(vertical: 24),
+                child: Icon(
+                  Icons.shield_outlined,
+                  color: AppColors.primaryContainer,
                 ),
-            ],
-          ),
-          const VerticalDivider(width: 1),
-          Expanded(child: child),
-        ],
+              ),
+              trailing: Expanded(
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 24),
+                    child: IconButton(
+                      tooltip: 'Sign out',
+                      icon: const Icon(Icons.logout),
+                      onPressed: () => _signOut(context, ref),
+                    ),
+                  ),
+                ),
+              ),
+              destinations: [
+                for (final destination in _destinations)
+                  NavigationRailDestination(
+                    icon: Icon(destination.icon),
+                    label: Text(destination.label),
+                  ),
+              ],
+            ),
+            const VerticalDivider(width: 1),
+            Expanded(child: child),
+          ],
+        ),
       ),
     );
   }

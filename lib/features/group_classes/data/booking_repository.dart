@@ -1,19 +1,74 @@
-import 'package:deepfitness/core/models/base_fields.dart';
+import 'package:cloud_functions/cloud_functions.dart';
+import 'package:deepfitness/core/constants/app_constants.dart';
 import 'package:deepfitness/core/models/booking.dart';
 import 'package:deepfitness/core/models/class_session.dart';
 import 'package:deepfitness/core/repositories/base_repository.dart';
+import 'package:deepfitness/core/repositories/functions_failure.dart';
 import 'package:deepfitness/core/repositories/repository_failure.dart';
+import 'package:deepfitness/core/services/analytics_events.dart';
+import 'package:deepfitness/core/services/connectivity_service.dart';
+import 'package:deepfitness/core/services/functions_provider.dart';
 import 'package:deepfitness/features/auth/data/member_repository.dart';
 import 'package:deepfitness/features/group_classes/domain/booking_decision.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-final bookingRepositoryProvider = Provider<BookingRepository>(
-  (ref) => BookingRepository(ref.watch(firestoreProvider)),
-);
+final bookingRepositoryProvider = Provider<BookingRepository>((ref) {
+  final connectivity = ref.watch(connectivityMonitorProvider);
+  return BookingRepository(
+    ref.watch(firestoreProvider),
+    ref.watch(functionsProvider),
+    isOffline: () => connectivity.isOffline,
+    analytics: ref.watch(analyticsEventsProvider),
+  );
+});
 
 /// Booking a place in a class session, and giving it back.
+///
+/// Both go through the server's `bookSession` / `cancelBooking` callables,
+/// which decide capacity, promote and renumber the waitlist. The client
+/// only reads the timetable and its own bookings.
 class BookingRepository extends BaseRepository {
-  const BookingRepository(super.firestore);
+  BookingRepository(
+    super.firestore,
+    this._functions, {
+    bool Function()? isOffline,
+    this.analytics = const AnalyticsEvents.disabled(),
+  }) : _isOffline = isOffline ?? _never;
+
+  static bool _never() => false;
+
+  final FirebaseFunctions _functions;
+
+  /// Whether the device says it has no network. Booking and cancelling are
+  /// never queued, so with none they fail at once instead of hanging.
+  final bool Function() _isOffline;
+
+  final AnalyticsEvents analytics;
+
+  /// Throws the offline failure when the device has no network.
+  ///
+  /// Only the platform's "offline" short-circuits; a false "online" still
+  /// tries the call, which then fails with the same message.
+  void _requireOnline() {
+    if (_isOffline()) {
+      throw const RepositoryFailure(
+        FailureKind.network,
+        AppConstants.offlineActionMessage,
+      );
+    }
+  }
+
+  Future<Object?> _call(String name, Map<String, Object?> data) async {
+    try {
+      final result = await _functions.httpsCallable(name).call<Object?>(data);
+      return result.data;
+    } on FirebaseFunctionsException catch (error) {
+      throw failureFromFunctions(
+        error,
+        fallback: 'Could not update that booking. Try again.',
+      );
+    }
+  }
 
   /// Upcoming sessions for one class, soonest first.
   Stream<List<ClassSession>> watchSessions(String classId, {DateTime? now}) {
@@ -27,9 +82,9 @@ class BookingRepository extends BaseRepository {
         .limit(50)
         .snapshots()
         .map(
-          (snapshot) => snapshot.docs
-              .map((doc) => ClassSession.fromFirestore(doc, null))
-              .toList(growable: false),
+          (snapshot) => scheduledOnly(
+            snapshot.docs.map((doc) => ClassSession.fromFirestore(doc, null)),
+          ),
         );
   }
 
@@ -47,9 +102,9 @@ class BookingRepository extends BaseRepository {
         .limit(limit)
         .snapshots()
         .map(
-          (snapshot) => snapshot.docs
-              .map((doc) => ClassSession.fromFirestore(doc, null))
-              .toList(growable: false),
+          (snapshot) => scheduledOnly(
+            snapshot.docs.map((doc) => ClassSession.fromFirestore(doc, null)),
+          ),
         );
   }
 
@@ -71,120 +126,44 @@ class BookingRepository extends BaseRepository {
 
   /// Books a place, or joins the waitlist when the session is full.
   ///
-  /// Runs in a transaction, as the document requires: the session is read
-  /// and its counter written in the same atomic step as the booking. Two
-  /// members tapping at the same instant therefore cannot both be handed
-  /// the last place — the second transaction re-runs against the counter
-  /// the first one wrote and lands on the waitlist.
+  /// The server decides, in the `bookSession` callable's transaction: it
+  /// reads the counter against the capacity and either confirms the place
+  /// or adds a waitlist entry at the next position. The app never reads the
+  /// count and decides for itself, and the rules refuse any booking or
+  /// counter write from a client. The member is taken from the sign-in
+  /// token; no member id is sent.
   ///
-  /// Returns the decision that was committed, so the screen can say which
-  /// of the two happened.
+  /// Returns what the server committed, so the screen can say which of the
+  /// two happened. [memberId] is kept so call sites need not change.
   Future<BookingDecision> book({
     required String sessionId,
     required String memberId,
-  }) {
-    return guard(() async {
-      return firestore.runTransaction<BookingDecision>((transaction) async {
-        final sessionRef = firestore
-            .collection(Collections.classSessions)
-            .doc(sessionId);
-        final bookingRef = firestore
-            .collection(Collections.bookings)
-            .doc(Booking.idFor(sessionId: sessionId, memberId: memberId));
-
-        // Every read must come before any write in a Firestore
-        // transaction, so both documents are fetched up front.
-        final sessionSnapshot = await transaction.get(sessionRef);
-        final existingSnapshot = await transaction.get(bookingRef);
-
-        if (!sessionSnapshot.exists) {
-          throw const RepositoryFailure(
-            FailureKind.notFound,
-            'That class is no longer scheduled.',
-          );
-        }
-
-        final existing = existingSnapshot.exists
-            ? Booking.fromFirestore(existingSnapshot, null)
-            : null;
-        if (existing != null && existing.isActive) {
-          throw const RepositoryFailure(
-            FailureKind.conflict,
-            'You already have a place on this class.',
-          );
-        }
-
-        final session = ClassSession.fromFirestore(sessionSnapshot, null);
-        final decision = BookingDecision.book(session);
-
-        transaction.set(
-          bookingRef,
-          Booking.create(
-            sessionId: sessionId,
-            memberId: memberId,
-            status: decision.status,
-            position: decision.position,
-          ),
-        );
-
-        transaction.update(sessionRef, {
-          'bookedCount': session.bookedCount + decision.bookedDelta,
-          'waitlistCount': session.waitlistCount + decision.waitlistDelta,
-          ...BaseFields.onUpdate(),
-        });
-
-        return decision;
-      });
-    });
+  }) async {
+    _requireOnline();
+    final decision = await guard(
+      () async => decisionFromCallable(
+        await _call('bookSession', {'sessionId': sessionId}),
+      ),
+      operation: 'bookSession',
+    );
+    analytics.classBooked(sessionId, decision.status.name);
+    return decision;
   }
 
-  /// Gives a place back and frees the counter it held.
+  /// Gives a place back.
   ///
-  /// Also in a transaction, so the counter can never drift from the
-  /// bookings behind it. Promoting the first waitlisted member is the
-  /// `onBookingCancelled` function's work: it writes someone else's
-  /// booking, which no client is allowed to do.
-  Future<void> cancel({required String sessionId, required String memberId}) {
-    return guard(() async {
-      await firestore.runTransaction((transaction) async {
-        final sessionRef = firestore
-            .collection(Collections.classSessions)
-            .doc(sessionId);
-        final bookingRef = firestore
-            .collection(Collections.bookings)
-            .doc(Booking.idFor(sessionId: sessionId, memberId: memberId));
-
-        final bookingSnapshot = await transaction.get(bookingRef);
-        final sessionSnapshot = await transaction.get(sessionRef);
-
-        if (!bookingSnapshot.exists) return;
-        final booking = Booking.fromFirestore(bookingSnapshot, null);
-        if (!booking.isActive) return;
-
-        final decision = BookingDecision.cancel(booking);
-
-        // Only the status changes on the booking, which is all the
-        // security rule lets a member write on their own.
-        transaction.update(bookingRef, {
-          'status': BookingStatus.cancelled.name,
-          ...BaseFields.onUpdate(),
-        });
-
-        if (sessionSnapshot.exists) {
-          final session = ClassSession.fromFirestore(sessionSnapshot, null);
-          transaction.update(sessionRef, {
-            // Clamped at zero: a counter that drifted below the real
-            // number of bookings would hand out places that do not exist.
-            'bookedCount': (session.bookedCount + decision.bookedDelta).clamp(
-              0,
-              1 << 31,
-            ),
-            'waitlistCount': (session.waitlistCount + decision.waitlistDelta)
-                .clamp(0, 1 << 31),
-            ...BaseFields.onUpdate(),
-          });
-        }
-      });
-    });
+  /// The `cancelBooking` callable frees the place and, in the same
+  /// transaction, promotes the first waitlisted member and renumbers the
+  /// queue, then pushes the promoted member once it has committed.
+  Future<void> cancel({
+    required String sessionId,
+    required String memberId,
+  }) async {
+    _requireOnline();
+    await guard(
+      () => _call('cancelBooking', {'sessionId': sessionId}),
+      operation: 'cancelBooking',
+    );
+    analytics.classCancelled(sessionId);
   }
 }

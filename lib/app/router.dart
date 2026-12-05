@@ -3,9 +3,12 @@ import 'package:deepfitness/admin/presentation/admin_announcements_screen.dart';
 import 'package:deepfitness/admin/presentation/admin_classes_screen.dart';
 import 'package:deepfitness/admin/presentation/admin_events_screen.dart';
 import 'package:deepfitness/admin/presentation/admin_exercises_screen.dart';
+import 'package:deepfitness/admin/presentation/admin_member_detail_screen.dart';
 import 'package:deepfitness/admin/presentation/admin_members_screen.dart';
 import 'package:deepfitness/admin/presentation/admin_plans_screen.dart';
 import 'package:deepfitness/admin/presentation/admin_shell.dart';
+import 'package:deepfitness/admin/presentation/staff_denied_screen.dart';
+import 'package:deepfitness/core/models/member.dart';
 import 'package:deepfitness/core/services/auth_service.dart';
 import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:deepfitness/features/auth/presentation/onboarding_screen.dart';
@@ -30,20 +33,25 @@ import 'package:deepfitness/features/workout_report/presentation/report_screen.d
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-/// Routes a lapsed member may still reach.
+/// Where a member who opens a dashboard URL is sent. Deliberately not
+/// under `/admin`: anything starting with `/admin` would match the gate and
+/// redirect to itself forever.
+const staffDeniedPath = '/staff-denied';
+
+/// Whether [path] is a dashboard path: exactly `/admin`, or under `/admin/`.
+/// A prefix check alone would also match `/admin-anything`.
+bool isAdminPath(String path) => path == '/admin' || path.startsWith('/admin/');
+
+/// Sends a non-staff role away from the dashboard.
 ///
-/// A lapse is a state, not a sign-out: the profile and the renewal screen
-/// stay open, and training does not.
-// Reports are included: a lapsed member keeps read access to their own
-// history, which is the point of a lapse not being a sign-out.
-const _lapsedAllowed = {
-  '/renew',
-  '/profile',
-  '/profile/edit',
-  '/reports',
-  '/notices',
-  '/plan/history',
-};
+/// Returns [staffDeniedPath] for a dashboard path when [role] is not a
+/// trainer or admin, and null otherwise, including on the denied page
+/// itself. Trainers pass, not only admins.
+String? staffGate(String path, UserRole role) {
+  if (path == staffDeniedPath) return null;
+  if (isAdminPath(path) && !role.isStaff) return staffDeniedPath;
+  return null;
+}
 
 final appRouterProvider = Provider<GoRouter>((ref) {
   final session = ref.watch(authControllerProvider);
@@ -75,23 +83,26 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         case AuthStage.needsProfile:
           return path == '/onboarding' ? null : '/onboarding';
         case AuthStage.ready:
-          final isAdminRoute = path.startsWith('/admin');
-          final isStaff = value?.role.isStaff ?? false;
+          final role = value?.role ?? UserRole.member;
 
-          // Staff land on the dashboard; a member who types an /admin
-          // URL is sent back. This is convenience, not security: the
+          // A member who opens a dashboard URL is told it is for staff,
+          // and stays signed in. This is convenience, not security: the
           // Firestore rules are what actually stop them, because hiding
           // a screen does nothing against the SDK and a token.
-          if (isAdminRoute && !isStaff) return '/';
-          if (isStaff && !isAdminRoute) return '/admin/members';
-
-          if (value?.isLapsed ?? false) {
-            return _lapsedAllowed.contains(path) ? null : '/renew';
+          final denied = staffGate(path, role);
+          if (denied != null) return denied;
+          if (path == staffDeniedPath) {
+            return role.isStaff ? '/admin/members' : null;
           }
+
+          // Staff land on the dashboard.
+          if (role.isStaff && !isAdminPath(path)) return '/admin/members';
+
+          final isLapsed = value?.isLapsed ?? false;
           if (isSignInRoute ||
               path == '/onboarding' ||
               path == '/splash' ||
-              path == '/renew') {
+              (path == '/renew' && !isLapsed)) {
             return '/';
           }
           return null;
@@ -169,6 +180,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             builder: (context, state) => const AdminMembersScreen(),
           ),
           GoRoute(
+            path: '/admin/members/:uid',
+            builder: (context, state) =>
+                AdminMemberDetailScreen(uid: state.pathParameters['uid']!),
+          ),
+          GoRoute(
             path: '/admin/exercises',
             builder: (context, state) => const AdminExercisesScreen(),
           ),
@@ -189,6 +205,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             builder: (context, state) => const AdminAnnouncementsScreen(),
           ),
         ],
+      ),
+      GoRoute(
+        path: staffDeniedPath,
+        builder: (context, state) => const StaffDeniedScreen(),
       ),
       GoRoute(
         path: '/classes/:classId',

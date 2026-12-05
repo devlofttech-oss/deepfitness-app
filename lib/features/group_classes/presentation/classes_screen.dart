@@ -3,6 +3,7 @@ import 'package:deepfitness/core/widgets/df_card.dart';
 import 'package:deepfitness/core/models/group_class.dart';
 import 'package:deepfitness/features/group_classes/presentation/book_class_tab.dart';
 import 'package:deepfitness/features/group_classes/presentation/classes_controller.dart';
+import 'package:deepfitness/core/widgets/df_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -192,11 +193,10 @@ class _ClassCard extends StatelessWidget {
               Stack(
                 alignment: Alignment.center,
                 children: [
-                  Image.network(
-                    groupClass.thumbnailUrl!,
+                  DfNetworkImage(
+                    url: groupClass.thumbnailUrl,
                     height: 160,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                    width: double.infinity,
                   ),
                   if (groupClass.hasVideo)
                     const CircleAvatar(
@@ -215,9 +215,17 @@ class _ClassCard extends StatelessWidget {
                     groupClass.title.toUpperCase(),
                     style: Theme.of(context).textTheme.headlineSmall,
                   ),
-                  if (groupClass.durationMins > 0) ...[
+                  if (groupClass.durationMins > 0 ||
+                      groupClass.instructor.isNotEmpty) ...[
                     const SizedBox(height: 4),
-                    DfLabel('${groupClass.durationMins} min'),
+                    DfLabel(
+                      [
+                        if (groupClass.durationMins > 0)
+                          '${groupClass.durationMins} min',
+                        if (groupClass.instructor.isNotEmpty)
+                          groupClass.instructor,
+                      ].join(' · '),
+                    ),
                   ],
                 ],
               ),

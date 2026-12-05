@@ -17,7 +17,9 @@ renders it with no extra dependency, so the library can show every exercise
 before any video player is wired up.
 
 Reads straight out of the zip and extracts one clip at a time, so the full
-3.8 GB is never unpacked to disk.
+3.8 GB is never unpacked to disk. With `--src` instead of `--zip` it reads
+the pack already extracted: one or more folders, each searched for the set
+JSON files and the clips beside them.
 """
 
 from __future__ import annotations
@@ -68,16 +70,21 @@ def encode_one(
     suffix = os.path.splitext(member)[1]
     tmp = None
     try:
-        with zipfile.ZipFile(zip_path) as z, tempfile.NamedTemporaryFile(
-            suffix=suffix, delete=False
-        ) as handle:
-            tmp = handle.name
-            with z.open(member) as src:
-                while chunk := src.read(1 << 20):
-                    handle.write(chunk)
+        if zip_path is None:
+            # An extracted pack: encode the clip where it sits.
+            source = member
+        else:
+            with zipfile.ZipFile(zip_path) as z, tempfile.NamedTemporaryFile(
+                suffix=suffix, delete=False
+            ) as handle:
+                tmp = handle.name
+                with z.open(member) as src:
+                    while chunk := src.read(1 << 20):
+                        handle.write(chunk)
+            source = tmp
 
         result = run([
-            "ffmpeg", "-nostdin", "-v", "error", "-y", "-i", tmp,
+            "ffmpeg", "-nostdin", "-v", "error", "-y", "-i", source,
             "-an",
             "-vf", f"scale={size}:{size}:flags=lanczos",
             "-c:v", "libx264", "-crf", str(crf), "-preset", "slow",
@@ -146,9 +153,75 @@ def collect(zip_path: str) -> tuple[list[dict], list[str]]:
         return records, problems
 
 
+def collect_dirs(roots: list[str]) -> tuple[list[dict], list[str]]:
+    """The same pairing as `collect`, over extracted folders.
+
+    A set's JSON sits next to (or one level above) the folder holding its
+    clips, so each record looks for its clip under the JSON's own folder.
+    """
+    videos: list[str] = []
+    metas: list[str] = []
+    for root in roots:
+        for folder, dirs, files in os.walk(root):
+            dirs[:] = [d for d in dirs if d not in ("node_modules", ".git")]
+            for name in files:
+                path = os.path.join(folder, name)
+                if name.lower().endswith(VIDEO_EXTS):
+                    videos.append(path)
+                elif name.lower().endswith(".json"):
+                    metas.append(path)
+
+    by_stem: dict[str, list[str]] = {}
+    for v in videos:
+        by_stem.setdefault(os.path.splitext(os.path.basename(v))[0], []).append(v)
+
+    records: list[dict] = []
+    problems: list[str] = []
+    seen: set[str] = set()
+    for meta in sorted(metas):
+        folder = os.path.dirname(meta)
+        set_name = os.path.splitext(os.path.basename(meta))[0]
+        try:
+            with open(meta, encoding="utf-8-sig") as f:
+                entries = json.load(f)
+        except (OSError, ValueError) as error:
+            problems.append(f"unreadable JSON {meta}: {error}")
+            continue
+        # Only a list of records with ids is a set file; anything else
+        # under the folders (a manifest, a config) is not ours to read.
+        if not isinstance(entries, list) or not all(
+            isinstance(rec, dict) and "id" in rec for rec in entries
+        ):
+            problems.append(f"skipped {meta}: not an exercise set")
+            continue
+        for rec in entries:
+            rid = str(rec["id"])
+            candidates = [
+                v for v in by_stem.get(rid, [])
+                if os.path.abspath(v).startswith(os.path.abspath(folder))
+            ]
+            if not candidates:
+                problems.append(f"no clip for {rid} ({rec.get('name')}) in {meta}")
+                continue
+            if rid in seen:
+                problems.append(f"duplicate id {rid} in {meta}")
+                continue
+            seen.add(rid)
+            records.append({**rec, "id": rid, "_member": candidates[0], "_set": set_name})
+
+    for stem, paths in by_stem.items():
+        if stem not in seen:
+            problems.append(f"clip with no record: {paths[0]}")
+    return records, problems
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--zip", required=True, help="the Vital Animations archive")
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--zip", help="the Vital Animations archive")
+    source.add_argument(
+        "--src", nargs="+", help="folders holding the extracted pack instead"
+    )
     parser.add_argument("--out", required=True, help="output directory")
     parser.add_argument("--size", type=int, default=720)
     parser.add_argument("--poster-size", type=int, default=480)
@@ -160,7 +233,7 @@ def main() -> int:
     os.makedirs(os.path.join(args.out, "video"), exist_ok=True)
     os.makedirs(os.path.join(args.out, "poster"), exist_ok=True)
 
-    records, problems = collect(args.zip)
+    records, problems = collect(args.zip) if args.zip else collect_dirs(args.src)
     for p in problems:
         print(f"  ! {p}", flush=True)
     if args.limit:
@@ -197,6 +270,8 @@ def main() -> int:
             "secondaryMuscles": r.get("secondaryMuscles", []),
             "instructions": r.get("instructions", []),
             "description": r.get("description", ""),
+            "difficulty": r.get("difficulty", ""),
+            "category": r.get("category", ""),
             "sourceSet": r["_set"],
             "video": f"video/{r['id']}.mp4",
             "poster": f"poster/{r['id']}.webp",
@@ -217,7 +292,8 @@ def main() -> int:
     print(f"\nmanifest : {len(manifest)} entries -> {manifest_path}")
     print(f"video    : {total('video') / 2**20:8.1f} MB")
     print(f"poster   : {total('poster') / 2**20:8.1f} MB")
-    print(f"source   : {os.path.getsize(args.zip) / 2**30:8.2f} GiB")
+    if args.zip:
+        print(f"source   : {os.path.getsize(args.zip) / 2**30:8.2f} GiB")
     if failures:
         print(f"\n{len(failures)} failed")
         return 1

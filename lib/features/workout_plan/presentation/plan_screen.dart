@@ -2,6 +2,7 @@ import 'package:deepfitness/app/colors.dart';
 import 'package:deepfitness/core/widgets/df_button.dart';
 import 'package:deepfitness/core/widgets/df_card.dart';
 import 'package:deepfitness/core/widgets/df_chrome.dart';
+import 'package:deepfitness/core/widgets/df_network_image.dart';
 import 'package:deepfitness/core/models/assigned_plan.dart';
 import 'package:deepfitness/core/models/completion_log.dart';
 import 'package:deepfitness/features/auth/application/auth_controller.dart';
@@ -30,7 +31,8 @@ class PlanScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final plan = ref.watch(currentPlanProvider);
+    final plan = ref.watch(planOnScreenProvider);
+    final isLapsed = ref.watch(authControllerProvider).value?.isLapsed ?? false;
 
     return Scaffold(
       backgroundColor: AppColors.surface,
@@ -46,20 +48,36 @@ class PlanScreen extends ConsumerWidget {
       ),
       body: SafeArea(
         top: false,
-        child: plan.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (_, _) => const DfMessage(
-            icon: Icons.wifi_off,
-            title: 'Could not load your plan',
-            body: 'Check your connection and try again.',
-          ),
-          data: (data) => data == null || data.isEmpty
-              ? const DfMessage(
-                  icon: Icons.fitness_center,
-                  title: 'No plan yet',
-                  body: 'Your trainer will assign one soon.',
-                )
-              : _PlanBody(plan: data),
+        child: Column(
+          children: [
+            if (isLapsed)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  Insets.margin,
+                  Insets.md,
+                  Insets.margin,
+                  0,
+                ),
+                child: DfLapsedBanner(onTap: () => context.push('/renew')),
+              ),
+            Expanded(
+              child: plan.when(
+                loading: () => const Center(child: CircularProgressIndicator()),
+                error: (_, _) => const DfMessage(
+                  icon: Icons.wifi_off,
+                  title: 'Could not load your plan',
+                  body: 'Check your connection and try again.',
+                ),
+                data: (data) => data == null || data.isEmpty
+                    ? const DfMessage(
+                        icon: Icons.fitness_center,
+                        title: 'No plan yet',
+                        body: 'Your trainer will assign one soon.',
+                      )
+                    : _PlanBody(plan: data),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -239,6 +257,19 @@ class _ExerciseTile extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _StateIcon(state: state, number: number),
+          const SizedBox(width: Insets.sm),
+          // Shown in every state, locked included, so the member can see
+          // what is coming as well as read its name.
+          Opacity(
+            opacity: locked ? 0.6 : 1,
+            child: DfNetworkImage(
+              url: exercise.stillUrl,
+              width: 48,
+              height: 48,
+              borderRadius: BorderRadius.circular(Radii.sm),
+              semanticLabel: exercise.name,
+            ),
+          ),
           const SizedBox(width: Insets.md),
           Expanded(
             child: Column(

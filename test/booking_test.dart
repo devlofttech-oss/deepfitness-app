@@ -2,6 +2,7 @@ import 'package:deepfitness/core/models/base_fields.dart';
 import 'package:deepfitness/core/models/booking.dart';
 import 'package:deepfitness/core/models/class_session.dart';
 import 'package:deepfitness/core/models/group_class.dart';
+import 'package:deepfitness/core/repositories/repository_failure.dart';
 import 'package:deepfitness/features/group_classes/domain/booking_decision.dart';
 import 'package:deepfitness/features/notifications/application/notification_handler.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -174,17 +175,39 @@ void main() {
         NotificationHandler.routeFor({'type': 'event_reminder'}),
         '/events',
       );
+      expect(NotificationHandler.routeFor({'type': 'plan_assigned'}), '/plan');
+    });
+
+    test('booking, session and membership pushes map to their screens', () {
+      for (final type in [
+        'booking_confirmed',
+        'booking_promoted',
+        'session_cancelled',
+      ]) {
+        expect(NotificationHandler.routeFor({'type': type}), '/classes');
+      }
       expect(
-        NotificationHandler.routeFor({'type': 'plan_assigned'}),
-        '/plan',
+        NotificationHandler.routeFor({'type': 'event_updated'}),
+        '/events',
       );
+      expect(
+        NotificationHandler.routeFor({'type': 'membership_lapsed'}),
+        '/renew',
+      );
+      expect(
+        NotificationHandler.routeFor({'type': 'membership_expiry'}),
+        '/profile',
+      );
+      expect(NotificationHandler.routeFor({'type': 'inactivity'}), '/plan');
     });
 
     test('an unknown notification lands on the notices list', () {
       // Better than doing nothing: the announcement was mirrored there,
       // so there is always something to read.
-      expect(NotificationHandler.routeFor({'type': 'something-new'}),
-          '/notices');
+      expect(
+        NotificationHandler.routeFor({'type': 'something-new'}),
+        '/notices',
+      );
       expect(NotificationHandler.routeFor(const {}), '/notices');
     });
 
@@ -193,6 +216,71 @@ void main() {
         NotificationHandler.routeFor({'route': 'https://evil.example'}),
         '/notices',
       );
+    });
+  });
+
+  group('cancelled sessions', () {
+    ClassSession withStatus(SessionStatus status) => ClassSession(
+      base: const BaseFields(id: 'session-1'),
+      classId: 'class-1',
+      capacity: 10,
+      status: status,
+    );
+
+    test('a missing status reads as scheduled', () {
+      expect(SessionStatus.fromName(null), SessionStatus.scheduled);
+      expect(SessionStatus.fromName('scheduled'), SessionStatus.scheduled);
+      expect(SessionStatus.fromName('cancelled'), SessionStatus.cancelled);
+    });
+
+    test('a cancelled session is refused before any decision is made', () {
+      expect(
+        () => checkSessionBookable(withStatus(SessionStatus.cancelled)),
+        throwsA(
+          isA<RepositoryFailure>().having(
+            (failure) => failure.message,
+            'message',
+            sessionCancelledMessage,
+          ),
+        ),
+      );
+    });
+
+    test('a scheduled session goes on to the decision', () {
+      expect(
+        () => checkSessionBookable(withStatus(SessionStatus.scheduled)),
+        returnsNormally,
+      );
+    });
+
+    test('the timetable drops cancelled sessions and keeps the rest', () {
+      final list = scheduledOnly([
+        withStatus(SessionStatus.scheduled),
+        withStatus(SessionStatus.cancelled),
+        session(),
+      ]);
+      expect(list, hasLength(2));
+      expect(list.any((item) => item.isCancelled), isFalse);
+    });
+  });
+
+  group('callable result', () {
+    test('a booked result confirms the place', () {
+      final decision = decisionFromCallable({
+        'status': 'booked',
+        'position': 0,
+      });
+      expect(decision.status, BookingStatus.booked);
+      expect(decision.position, 0);
+    });
+
+    test('a waitlisted result keeps the queue place', () {
+      final decision = decisionFromCallable({
+        'status': 'waitlisted',
+        'position': 2,
+      });
+      expect(decision.isWaitlisted, isTrue);
+      expect(decision.position, 2);
     });
   });
 }

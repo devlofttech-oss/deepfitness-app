@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:deepfitness/core/repositories/base_repository.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 final firebaseMessagingProvider = Provider<FirebaseMessaging>(
@@ -13,6 +14,9 @@ final messagingServiceProvider = Provider<MessagingService>(
     FirebaseFirestore.instance,
   ),
 );
+
+/// The topic every signed-in device is on; the "Everyone" audience.
+const allMembersTopic = 'members-all';
 
 /// Cloud Messaging: permission, and keeping `fcmTokens[]` on the member
 /// document in step with the devices actually signed in.
@@ -43,6 +47,26 @@ class MessagingService {
       'fcmTokens': FieldValue.arrayUnion([token]),
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
+    // Topic membership follows sign-in, not membership status.
+    await _topic(subscribe: true);
+  }
+
+  /// Joins or leaves the all-members topic. The web SDK has no topics,
+  /// and a failure here must never block sign-in or sign-out: the
+  /// member still gets every personal push through their token.
+  Future<void> _topic({required bool subscribe}) async {
+    if (kIsWeb) return;
+    try {
+      if (subscribe) {
+        await _messaging.subscribeToTopic(allMembersTopic);
+      } else {
+        await _messaging.unsubscribeFromTopic(allMembersTopic);
+      }
+    } on Object catch (error) {
+      debugPrint(
+        'Topic ${subscribe ? 'subscribe' : 'unsubscribe'} failed: $error',
+      );
+    }
   }
 
   /// Removes this device's token, on sign-out.
@@ -50,6 +74,7 @@ class MessagingService {
   /// Done before the sign-out itself, while the rules still allow the write;
   /// afterwards the member can no longer touch their own document.
   Future<void> unregisterToken(String memberId) async {
+    await _topic(subscribe: false);
     final token = await _messaging.getToken();
     if (token == null) return;
     await _firestore.collection(Collections.members).doc(memberId).update({

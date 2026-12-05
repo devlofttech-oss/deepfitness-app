@@ -12,6 +12,8 @@ class BaseFields {
     this.updatedAt,
     this.createdBy,
     this.deletedAt,
+    this.updatedBy,
+    this.deletedBy,
   });
 
   /// Reads the base fields from a document, defaulting every one of them.
@@ -25,6 +27,8 @@ class BaseFields {
       updatedAt: readTimestamp(data['updatedAt']),
       createdBy: data['createdBy'] as String?,
       deletedAt: readTimestamp(data['deletedAt']),
+      updatedBy: data['updatedBy'] as String?,
+      deletedBy: data['deletedBy'] as String?,
     );
   }
 
@@ -33,6 +37,13 @@ class BaseFields {
   final DateTime? updatedAt;
   final String? createdBy;
   final DateTime? deletedAt;
+
+  /// The staff uid behind the last dashboard edit. Null on documents
+  /// written before the stamp existed, and on member writes.
+  final String? updatedBy;
+
+  /// The staff uid that soft-deleted the document.
+  final String? deletedBy;
 
   bool get isDeleted => deletedAt != null;
 
@@ -44,15 +55,30 @@ class BaseFields {
     'deletedAt': null,
   };
 
-  /// The server-stamped field for a document being updated.
-  static Map<String, Object?> onUpdate() => {
+  /// The server-stamped fields for a document being updated.
+  ///
+  /// [by] is the staff uid for a dashboard edit. It is written only when
+  /// given: a member write must never carry `updatedBy`, not even as null,
+  /// because the rules treat a new key as a change and refuse it.
+  static Map<String, Object?> onUpdate({String? by}) => {
     'updatedAt': FieldValue.serverTimestamp(),
+    if (by != null && by.isNotEmpty) 'updatedBy': by,
   };
 
   /// The soft delete: the document stays, the queries stop returning it.
-  static Map<String, Object?> onDelete() => {
+  /// Only staff delete, so who did it is always recorded.
+  static Map<String, Object?> onDelete({String? by}) => {
     'deletedAt': FieldValue.serverTimestamp(),
+    'deletedBy': by,
     'updatedAt': FieldValue.serverTimestamp(),
+    if (by != null && by.isNotEmpty) 'updatedBy': by,
+  };
+
+  /// Undoes a soft delete; the document shows in the lists again.
+  static Map<String, Object?> onRestore({String? by}) => {
+    'deletedAt': null,
+    'deletedBy': null,
+    ...onUpdate(by: by),
   };
 }
 

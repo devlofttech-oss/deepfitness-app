@@ -1,3 +1,4 @@
+import 'package:deepfitness/core/haptics.dart';
 import 'package:deepfitness/app/colors.dart';
 import 'package:deepfitness/core/models/booking.dart';
 import 'package:deepfitness/core/models/class_session.dart';
@@ -5,10 +6,14 @@ import 'package:deepfitness/core/models/group_class.dart';
 import 'package:deepfitness/core/repositories/repository_failure.dart';
 import 'package:deepfitness/core/widgets/df_button.dart';
 import 'package:deepfitness/core/widgets/df_card.dart';
+import 'package:deepfitness/core/widgets/df_chrome.dart';
+import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:deepfitness/features/group_classes/presentation/classes_controller.dart';
 import 'package:deepfitness/features/workout_report/domain/report_range.dart';
+import 'package:deepfitness/core/utils/ist_time.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 /// The live timetable: pick a day, then book a place or join the queue.
 class BookClassTab extends ConsumerWidget {
@@ -63,6 +68,10 @@ class BookClassTab extends ConsumerWidget {
             Insets.xl,
           ),
           children: [
+            if (ref.watch(authControllerProvider).value?.isLapsed ?? false) ...[
+              DfLapsedBanner(onTap: () => context.push('/renew')),
+              const SizedBox(height: Insets.md),
+            ],
             _DayStrip(
               days: days,
               selected: selectedDay,
@@ -224,6 +233,11 @@ class _SessionCard extends ConsumerWidget {
 
   final ClassSession session;
   final GroupClass? groupClass;
+
+  /// The session's own instructor, or the class default when it has none.
+  String get _instructor => session.instructor.isNotEmpty
+      ? session.instructor
+      : (groupClass?.instructor ?? '');
   final Booking? booking;
 
   Future<void> _book(BuildContext context, WidgetRef ref) async {
@@ -231,6 +245,7 @@ class _SessionCard extends ConsumerWidget {
         .read(bookingControllerProvider.notifier)
         .book(session.id);
     if (!context.mounted) return;
+    if (decision != null) Haptics.success();
 
     final error = ref.read(bookingControllerProvider).error;
     final message = decision == null
@@ -322,7 +337,7 @@ class _SessionCard extends ConsumerWidget {
             (groupClass?.title ?? 'Class').toUpperCase(),
             style: theme.headlineMedium,
           ),
-          if (session.instructor.isNotEmpty) ...[
+          if (_instructor.isNotEmpty) ...[
             const SizedBox(height: Insets.sm),
             Row(
               children: [
@@ -333,7 +348,7 @@ class _SessionCard extends ConsumerWidget {
                 ),
                 const SizedBox(width: Insets.xs),
                 Text(
-                  session.instructor,
+                  _instructor,
                   style: theme.bodyMedium?.copyWith(
                     color: AppColors.onSurfaceVariant,
                   ),
@@ -371,9 +386,8 @@ class _SessionCard extends ConsumerWidget {
     );
   }
 
-  static String _time(DateTime value) =>
-      '${value.hour.toString().padLeft(2, '0')}:'
-      '${value.minute.toString().padLeft(2, '0')}';
+  /// The gym's clock, India time, whatever zone the phone is in.
+  static String _time(DateTime value) => formatIstTime(value);
 }
 
 /// How full the session is, as a bar and a count.

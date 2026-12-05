@@ -1,4 +1,6 @@
 import 'package:deepfitness/app/colors.dart';
+import 'package:deepfitness/core/services/auth_service.dart';
+import 'package:deepfitness/core/utils/validators.dart';
 import 'package:deepfitness/core/widgets/df_button.dart';
 import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:flutter/material.dart';
@@ -20,19 +22,31 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   String? _error;
 
   @override
+  void initState() {
+    super.initState();
+    final displayName =
+        ref.read(authServiceProvider).currentUser?.displayName?.trim() ?? '';
+    if (displayName.isNotEmpty) {
+      _nameController.text = displayName;
+    }
+  }
+
+  @override
   void dispose() {
     _nameController.dispose();
     super.dispose();
   }
 
   Future<void> _submit() async {
-    final name = _nameController.text.trim();
-    if (name.isEmpty) {
+    final error = validateName(_nameController.text);
+    if (error != null) {
       setState(() => _error = 'Tell us what to call you.');
       return;
     }
     setState(() => _error = null);
-    await ref.read(authControllerProvider.notifier).completeProfile(name: name);
+    await ref
+        .read(authControllerProvider.notifier)
+        .completeProfile(name: _nameController.text.trim());
   }
 
   @override

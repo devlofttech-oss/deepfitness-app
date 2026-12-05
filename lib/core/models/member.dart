@@ -49,6 +49,8 @@ class Member {
     this.joinedAt,
     this.expiryDate,
     this.fcmTokens = const [],
+    this.notificationsEnabled = true,
+    this.role = UserRole.member,
   });
 
   /// Builds a member from a Firestore document.
@@ -70,8 +72,14 @@ class Member {
       joinedAt: readTimestamp(data['joinedAt']),
       expiryDate: readTimestamp(data['expiryDate']),
       fcmTokens: readStringList(data['fcmTokens']),
+      notificationsEnabled: (data['notificationsEnabled'] as bool?) ?? true,
+      role: UserRole.fromClaim(data['role']),
     );
   }
+
+  /// The role `setUserRole` last copied onto the document, for display
+  /// only. Access is decided by the token's claim, never by this field.
+  final UserRole role;
 
   final BaseFields base;
   final String name;
@@ -82,6 +90,7 @@ class Member {
   final DateTime? joinedAt;
   final DateTime? expiryDate;
   final List<String> fcmTokens;
+  final bool notificationsEnabled;
 
   String get id => base.id;
 
@@ -115,6 +124,7 @@ class Member {
     MembershipStatus? membershipStatus,
     DateTime? expiryDate,
     List<String>? fcmTokens,
+    bool? notificationsEnabled,
   }) {
     return Member(
       base: base,
@@ -126,6 +136,8 @@ class Member {
       joinedAt: joinedAt,
       expiryDate: expiryDate ?? this.expiryDate,
       fcmTokens: fcmTokens ?? this.fcmTokens,
+      notificationsEnabled: notificationsEnabled ?? this.notificationsEnabled,
+      role: role,
     );
   }
 }

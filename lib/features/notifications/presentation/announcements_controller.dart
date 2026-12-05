@@ -1,5 +1,7 @@
 import 'package:deepfitness/core/models/announcement.dart';
+import 'package:deepfitness/core/models/app_notification.dart';
 import 'package:deepfitness/core/repositories/base_repository.dart';
+import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:deepfitness/features/notifications/data/announcement_repository.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -31,3 +33,15 @@ class AnnouncementsController extends AsyncNotifier<List<Announcement>> {
     state = AsyncData([...current, ...next.items]);
   }
 }
+
+/// The signed-in member's own inbox, live, newest first.
+final myNotificationsProvider = StreamProvider<List<AppNotification>>((ref) {
+  final memberId = ref.watch(authControllerProvider).value?.member?.id;
+  if (memberId == null) return Stream.value(const []);
+  return ref.watch(announcementRepositoryProvider).watchMine(memberId);
+});
+
+/// Unread rows in the loaded inbox page, for the bell's badge.
+final unreadNotificationsProvider = Provider<int>(
+  (ref) => unreadCount(ref.watch(myNotificationsProvider).value ?? const []),
+);

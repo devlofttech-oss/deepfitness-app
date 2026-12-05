@@ -1,6 +1,8 @@
 import 'package:deepfitness/app/colors.dart';
 import 'package:deepfitness/core/models/group_class.dart';
+import 'package:deepfitness/core/services/analytics_events.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 /// The class video, embedded in the page.
@@ -8,17 +10,21 @@ import 'package:webview_flutter/webview_flutter.dart';
 /// The document is explicit that the member is not thrown out to YouTube,
 /// so the provider's embed player is loaded in a web view rather than the
 /// video URL being handed to the system browser.
-class VideoPlayerView extends StatefulWidget {
+class VideoPlayerView extends ConsumerStatefulWidget {
   const VideoPlayerView({super.key, required this.groupClass});
 
   final GroupClass groupClass;
 
   @override
-  State<VideoPlayerView> createState() => _VideoPlayerViewState();
+  ConsumerState<VideoPlayerView> createState() => _VideoPlayerViewState();
 }
 
-class _VideoPlayerViewState extends State<VideoPlayerView> {
+class _VideoPlayerViewState extends ConsumerState<VideoPlayerView> {
   late final WebViewController _controller;
+
+  /// The embed's first load is logged once; later page loads inside the
+  /// player (a replay) are not.
+  bool _logged = false;
 
   @override
   void initState() {
@@ -31,6 +37,13 @@ class _VideoPlayerViewState extends State<VideoPlayerView> {
       // a browser inside the app.
       ..setNavigationDelegate(
         NavigationDelegate(
+          onPageFinished: (_) {
+            if (_logged || !mounted) return;
+            _logged = true;
+            ref
+                .read(analyticsEventsProvider)
+                .classVideoPlayed(widget.groupClass.id);
+          },
           onNavigationRequest: (request) =>
               request.url.startsWith(widget.groupClass.embedUrl)
               ? NavigationDecision.navigate

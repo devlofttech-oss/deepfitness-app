@@ -1,23 +1,69 @@
 import 'package:deepfitness/admin/application/admin_controllers.dart';
+import 'package:deepfitness/admin/application/exercise_search.dart';
+import 'package:deepfitness/admin/data/admin_repository.dart';
 import 'package:deepfitness/admin/presentation/admin_shell.dart';
+import 'package:deepfitness/admin/presentation/deleted_items_dialog.dart';
 import 'package:deepfitness/admin/presentation/image_field.dart';
+import 'package:deepfitness/app/colors.dart';
 import 'package:deepfitness/core/models/base_fields.dart';
 import 'package:deepfitness/core/models/exercise.dart';
+import 'package:deepfitness/core/models/muscle_group.dart';
+import 'package:deepfitness/core/repositories/base_repository.dart';
+import 'package:deepfitness/core/widgets/df_network_image.dart';
+import 'package:deepfitness/admin/presentation/changed_by.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// The exercise library. Plans are built from this.
-class AdminExercisesScreen extends ConsumerWidget {
+class AdminExercisesScreen extends ConsumerStatefulWidget {
   const AdminExercisesScreen({super.key});
+
+  @override
+  ConsumerState<AdminExercisesScreen> createState() =>
+      _AdminExercisesScreenState();
+}
+
+class _AdminExercisesScreenState extends ConsumerState<AdminExercisesScreen> {
+  final _search = TextEditingController();
+  String? _group;
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => _AdminExercisesView(
+    search: _search,
+    group: _group,
+    onSearch: () => setState(() {}),
+    onGroup: (value) => setState(() => _group = value),
+  );
+}
+
+class _AdminExercisesView extends ConsumerWidget {
+  const _AdminExercisesView({
+    required this.search,
+    required this.group,
+    required this.onSearch,
+    required this.onGroup,
+  });
+
+  final TextEditingController search;
+  final String? group;
+  final VoidCallback onSearch;
+  final ValueChanged<String?> onGroup;
 
   Future<void> _edit(
     BuildContext context,
     WidgetRef ref, {
     Exercise? existing,
   }) async {
+    final groups = ref.read(muscleGroupsProvider).value ?? const [];
     final draft = await showDialog<Exercise>(
       context: context,
-      builder: (context) => _ExerciseDialog(existing: existing),
+      builder: (context) => _ExerciseDialog(existing: existing, groups: groups),
     );
     if (draft == null) return;
 
@@ -77,57 +123,153 @@ class AdminExercisesScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final exercises = ref.watch(adminExercisesProvider);
+    // Kept live so the exercise dialog has the list to hand.
+    ref.watch(muscleGroupsProvider);
+    final groups = usedMuscleGroups(exercises.value ?? const []);
+    // A group the library no longer uses (its last exercise was deleted or
+    // moved) counts as no filter, rather than a value the dropdown lacks.
+    final selected = groups.contains(group) ? group : null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         AdminHeader(
           title: 'Exercise library',
-          action: FilledButton.icon(
-            onPressed: () => _edit(context, ref),
-            icon: const Icon(Icons.add),
-            label: const Text('New exercise'),
+          action: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(right: 12),
+                child: OutlinedButton.icon(
+                  onPressed: () => showDialog<void>(
+                    context: context,
+                    builder: (context) => const _MuscleGroupsDialog(),
+                  ),
+                  icon: const Icon(Icons.category_outlined),
+                  label: const Text('Muscle groups'),
+                ),
+              ),
+              DeletedButton(
+                onPressed: () => showDeletedItems(
+                  context,
+                  collection: Collections.exercises,
+                  title: 'exercises',
+                  refresh: [adminExercisesProvider],
+                ),
+              ),
+              FilledButton.icon(
+                onPressed: () => _edit(context, ref),
+                icon: const Icon(Icons.add),
+                label: const Text('New exercise'),
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(32, 0, 32, 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: search,
+                  onChanged: (_) => onSearch(),
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.search),
+                    hintText: 'Search by name, muscle or equipment',
+                    isDense: true,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 16),
+              SizedBox(
+                width: 220,
+                child: DropdownButtonFormField<String?>(
+                  // Re-seeded when the chosen group leaves the library.
+                  key: ValueKey(selected),
+                  initialValue: selected,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Muscle group',
+                    isDense: true,
+                  ),
+                  items: [
+                    const DropdownMenuItem(value: null, child: Text('All')),
+                    for (final name in groups)
+                      DropdownMenuItem(value: name, child: Text(name)),
+                  ],
+                  onChanged: onGroup,
+                ),
+              ),
+            ],
           ),
         ),
         Expanded(
           child: exercises.when(
             loading: () => const Center(child: CircularProgressIndicator()),
             error: (error, _) => Center(child: Text('$error')),
-            data: (list) => list.isEmpty
-                ? const Center(child: Text('The library is empty.'))
-                : ListView.separated(
-                    padding: const EdgeInsets.symmetric(horizontal: 32),
-                    itemCount: list.length + 1,
-                    separatorBuilder: (_, _) => const Divider(height: 1),
-                    itemBuilder: (context, index) {
-                      if (index == list.length) {
-                        return LoadMoreRow(
-                          hasMore: ref
-                              .read(adminExercisesProvider.notifier)
-                              .hasMore,
-                          onTap: () => ref
-                              .read(adminExercisesProvider.notifier)
-                              .loadMore(),
+            data: (all) {
+              final list = searchExercises(
+                all,
+                query: search.text,
+                group: selected,
+              );
+              return all.isEmpty
+                  ? const Center(child: Text('The library is empty.'))
+                  : list.isEmpty
+                  ? const Center(child: Text('Nothing matches that search.'))
+                  : ListView.separated(
+                      padding: const EdgeInsets.symmetric(horizontal: 32),
+                      itemCount: list.length + 1,
+                      separatorBuilder: (_, _) => const Divider(height: 1),
+                      itemBuilder: (context, index) {
+                        if (index == list.length) {
+                          return LoadMoreRow(
+                            hasMore: ref
+                                .read(adminExercisesProvider.notifier)
+                                .hasMore,
+                            onTap: () => ref
+                                .read(adminExercisesProvider.notifier)
+                                .loadMore(),
+                          );
+                        }
+                        final exercise = list[index];
+                        return ListTile(
+                          leading: SizedBox.square(
+                            dimension: 48,
+                            child: DfNetworkImage(
+                              url: exercise.stillUrl,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                          ),
+                          title: Text(exercise.name),
+                          subtitle: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                [
+                                  if (exercise.muscleGroup.isNotEmpty)
+                                    exercise.muscleGroup,
+                                  if (exercise.equipment.isNotEmpty)
+                                    exercise.equipment,
+                                  if (exercise.difficulty.isNotEmpty)
+                                    exercise.difficulty,
+                                  if (exercise.videoUrl != null) 'video',
+                                  '${exercise.defaultSets} × ${exercise.defaultReps}',
+                                ].join(' · '),
+                              ),
+                              ChangedByLine(base: exercise.base),
+                            ],
+                          ),
+                          onTap: () => _edit(context, ref, existing: exercise),
+                          trailing: IconButton(
+                            icon: const Icon(Icons.delete_outline),
+                            onPressed: () => _delete(context, ref, exercise),
+                          ),
                         );
-                      }
-                      final exercise = list[index];
-                      return ListTile(
-                        title: Text(exercise.name),
-                        subtitle: Text(
-                          [
-                            if (exercise.muscleGroup.isNotEmpty)
-                              exercise.muscleGroup,
-                            '${exercise.defaultSets} × ${exercise.defaultReps}',
-                          ].join(' · '),
-                        ),
-                        onTap: () => _edit(context, ref, existing: exercise),
-                        trailing: IconButton(
-                          icon: const Icon(Icons.delete_outline),
-                          onPressed: () => _delete(context, ref, exercise),
-                        ),
-                      );
-                    },
-                  ),
+                      },
+                    );
+            },
           ),
         ),
       ],
@@ -136,9 +278,12 @@ class AdminExercisesScreen extends ConsumerWidget {
 }
 
 class _ExerciseDialog extends StatefulWidget {
-  const _ExerciseDialog({this.existing});
+  const _ExerciseDialog({this.existing, this.groups = const []});
 
   final Exercise? existing;
+
+  /// The managed groups the picker offers.
+  final List<MuscleGroup> groups;
 
   @override
   State<_ExerciseDialog> createState() => _ExerciseDialogState();
@@ -149,9 +294,7 @@ class _ExerciseDialogState extends State<_ExerciseDialog> {
   late final _description = TextEditingController(
     text: widget.existing?.description ?? '',
   );
-  late final _muscleGroup = TextEditingController(
-    text: widget.existing?.muscleGroup ?? '',
-  );
+  late String _muscleGroup = widget.existing?.muscleGroup.trim() ?? '';
   late final _sets = TextEditingController(
     text: '${widget.existing?.defaultSets ?? 3}',
   );
@@ -164,7 +307,6 @@ class _ExerciseDialogState extends State<_ExerciseDialog> {
   void dispose() {
     _name.dispose();
     _description.dispose();
-    _muscleGroup.dispose();
     _sets.dispose();
     _reps.dispose();
     super.dispose();
@@ -195,9 +337,27 @@ class _ExerciseDialogState extends State<_ExerciseDialog> {
                 controller: _name,
                 decoration: const InputDecoration(labelText: 'Name'),
               ),
-              TextField(
-                controller: _muscleGroup,
-                decoration: const InputDecoration(labelText: 'Muscle group'),
+              DropdownButtonFormField<String>(
+                initialValue: _muscleGroup,
+                isExpanded: true,
+                decoration: InputDecoration(
+                  labelText: 'Muscle group',
+                  helperText: widget.groups.isEmpty
+                      ? 'Add groups with the Muscle groups button.'
+                      : null,
+                ),
+                items: [
+                  const DropdownMenuItem(value: '', child: Text('None')),
+                  // The exercise's own value stays offered even when the
+                  // list no longer has it, so saving never changes it.
+                  for (final name in muscleGroupChoices(
+                    widget.groups,
+                    widget.existing?.muscleGroup ?? '',
+                  ))
+                    DropdownMenuItem(value: name, child: Text(name)),
+                ],
+                onChanged: (value) =>
+                    setState(() => _muscleGroup = value ?? ''),
               ),
               TextField(
                 controller: _description,
@@ -244,7 +404,7 @@ class _ExerciseDialogState extends State<_ExerciseDialog> {
                 base: BaseFields(id: widget.existing?.id ?? ''),
                 name: _name.text.trim(),
                 description: _description.text.trim(),
-                muscleGroup: _muscleGroup.text.trim(),
+                muscleGroup: _muscleGroup,
                 photoUrls: _photoUrls,
                 // Carried straight through. The dashboard does not edit
                 // these — they come from the animation pack import — and a
@@ -258,6 +418,187 @@ class _ExerciseDialogState extends State<_ExerciseDialog> {
             );
           },
           child: const Text('Save'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Creates, renames and deletes the muscle groups the exercise picker
+/// offers. Neither a rename nor a delete touches an exercise: each keeps
+/// the string it was saved with.
+class _MuscleGroupsDialog extends ConsumerStatefulWidget {
+  const _MuscleGroupsDialog();
+
+  @override
+  ConsumerState<_MuscleGroupsDialog> createState() =>
+      _MuscleGroupsDialogState();
+}
+
+class _MuscleGroupsDialogState extends ConsumerState<_MuscleGroupsDialog> {
+  final _name = TextEditingController();
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  Future<void> _run(
+    Future<void> Function(AdminRepository repository) action,
+  ) async {
+    final ok = await ref
+        .read(adminActionProvider.notifier)
+        .run((repository) => action(repository));
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('That did not save. Try again.')),
+      );
+    }
+  }
+
+  Future<void> _add(List<MuscleGroup> groups) async {
+    final name = _name.text.trim();
+    if (name.isEmpty) return;
+    if (groups.any((g) => g.name.toLowerCase() == name.toLowerCase())) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('"$name" is already in the list.')),
+      );
+      return;
+    }
+    final next = groups.isEmpty
+        ? 0
+        : groups.map((g) => g.sortOrder).reduce((a, b) => a > b ? a : b) + 1;
+    _name.clear();
+    await _run(
+      (repository) => repository.saveMuscleGroup(name: name, sortOrder: next),
+    );
+  }
+
+  Future<void> _rename(MuscleGroup group) async {
+    final controller = TextEditingController(text: group.name);
+    final name = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Rename group'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(
+            helperText: 'Exercises already saved keep the old name.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(controller.text.trim()),
+            child: const Text('Rename'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (name == null || name.isEmpty || name == group.name) return;
+    await _run(
+      (repository) => repository.saveMuscleGroup(
+        id: group.id,
+        name: name,
+        sortOrder: group.sortOrder,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final groups = ref.watch(muscleGroupsProvider);
+
+    return AlertDialog(
+      title: const Text('Muscle groups'),
+      content: SizedBox(
+        width: 420,
+        height: 440,
+        child: groups.when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (_, _) => const Center(child: Text('Could not load groups.')),
+          data: (list) => Column(
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _name,
+                      decoration: const InputDecoration(labelText: 'New group'),
+                      onSubmitted: (_) => _add(list),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  FilledButton(
+                    onPressed: () => _add(list),
+                    child: const Text('Add'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Expanded(
+                child: list.isEmpty
+                    ? Center(
+                        child: Text(
+                          'No groups yet.',
+                          style: TextStyle(color: AppColors.onSurfaceVariant),
+                        ),
+                      )
+                    : ListView(
+                        children: [
+                          for (final group in list)
+                            ListTile(
+                              title: Text(group.name),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    tooltip: 'Rename',
+                                    icon: const Icon(Icons.edit_outlined),
+                                    onPressed: () => _rename(group),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Delete',
+                                    icon: const Icon(Icons.delete_outline),
+                                    onPressed: () => _run(
+                                      (repository) => repository.softDelete(
+                                        Collections.muscleGroups,
+                                        group.id,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
+              ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: () => showDeletedItems(
+                    context,
+                    collection: Collections.muscleGroups,
+                    title: 'muscle groups',
+                  ),
+                  icon: const Icon(Icons.restore_from_trash_outlined),
+                  label: const Text('Deleted groups'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Done'),
         ),
       ],
     );

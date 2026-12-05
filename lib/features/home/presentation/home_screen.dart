@@ -5,7 +5,9 @@ import 'package:deepfitness/core/widgets/df_card.dart';
 import 'package:deepfitness/core/widgets/df_chrome.dart';
 import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:deepfitness/features/events/presentation/events_controller.dart';
+import 'package:deepfitness/features/notifications/presentation/announcements_controller.dart';
 import 'package:deepfitness/features/workout_plan/application/assigned_plan_controller.dart';
+import 'package:deepfitness/features/workout_plan/data/assigned_plan_repository.dart';
 import 'package:deepfitness/features/workout_report/presentation/report_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -19,7 +21,8 @@ class HomeScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final member = ref.watch(authControllerProvider).value?.member;
-    final plan = ref.watch(currentPlanProvider);
+    final active = ref.watch(activePlansProvider);
+    final latest = ref.watch(latestPlanProvider);
 
     return Scaffold(
       backgroundColor: AppColors.surface,
@@ -27,6 +30,7 @@ class HomeScreen extends ConsumerWidget {
         photoUrl: member?.photoUrl,
         onNotices: () => context.push('/notices'),
         onProfile: () => context.go('/profile'),
+        unread: ref.watch(unreadNotificationsProvider),
       ),
       body: SafeArea(
         top: false,
@@ -39,15 +43,26 @@ class HomeScreen extends ConsumerWidget {
           ),
           children: [
             _Greeting(name: member?.name),
+            if (member?.isLapsed ?? false) ...[
+              const SizedBox(height: Insets.md),
+              DfLapsedBanner(onTap: () => context.push('/renew')),
+            ],
             const SizedBox(height: Insets.lg),
-            plan.when(
+            active.when(
               loading: () => const _LoadingCard(),
               error: (_, _) => const DfCard(
                 child: Text('Could not load your plan right now.'),
               ),
-              data: (data) => data == null || data.isEmpty
-                  ? const _NoPlanCard()
-                  : _WorkoutCard(plan: data),
+              data: (plans) => plans.isEmpty
+                  // Nothing active: show the newest plan, finished or not,
+                  // so a member who just completed one can still review it.
+                  ? switch (latest.value) {
+                      final plan? when !plan.isEmpty => _WorkoutCard(
+                        plan: plan,
+                      ),
+                      _ => const _NoPlanCard(),
+                    }
+                  : _ActivePlans(plans: plans),
             ),
             const SizedBox(height: Insets.xl),
             const _ConsistencySection(),
@@ -98,15 +113,50 @@ class _Greeting extends StatelessWidget {
   }
 }
 
-/// Today's assigned workout: the progress ring, what is next, and the
-/// single primary action on the screen.
-class _WorkoutCard extends StatelessWidget {
+/// Every active plan, newest first, one card each. Capped, and the cap is
+/// said out loud rather than a plan quietly going missing.
+class _ActivePlans extends StatelessWidget {
+  const _ActivePlans({required this.plans});
+
+  final List<AssignedPlan> plans;
+
+  @override
+  Widget build(BuildContext context) {
+    const cap = AssignedPlanRepository.activeCap;
+    final shown = plans.where((plan) => !plan.isEmpty).take(cap).toList();
+
+    if (shown.isEmpty) return const _NoPlanCard();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var i = 0; i < shown.length; i++) ...[
+          if (i > 0) const SizedBox(height: Insets.md),
+          _WorkoutCard(plan: shown[i]),
+        ],
+        if (plans.length > cap) ...[
+          const SizedBox(height: Insets.sm),
+          Text(
+            'Showing $cap active plans.',
+            style: Theme.of(
+              context,
+            ).textTheme.bodySmall?.copyWith(color: AppColors.outline),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// One assigned workout: the progress ring, what is next, and the action
+/// that opens this plan (not "the" plan) on the plan screen.
+class _WorkoutCard extends ConsumerWidget {
   const _WorkoutCard({required this.plan});
 
   final AssignedPlan plan;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final next = plan.currentExercise;
     final theme = Theme.of(context).textTheme;
 
@@ -219,7 +269,10 @@ class _WorkoutCard extends StatelessWidget {
           const SizedBox(height: Insets.md),
           DfPrimaryButton(
             label: plan.isComplete ? 'Review plan' : 'Continue workout',
-            onPressed: () => context.go('/plan'),
+            onPressed: () {
+              ref.read(selectedPlanIdProvider.notifier).select(plan.id);
+              context.go('/plan');
+            },
           ),
         ],
       ),
