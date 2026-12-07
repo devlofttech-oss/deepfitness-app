@@ -12,6 +12,8 @@ import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:deepfitness/features/auth/presentation/sign_in_screen.dart';
 import 'package:deepfitness/features/events/presentation/events_controller.dart';
 import 'package:deepfitness/features/group_classes/presentation/classes_controller.dart';
+import 'package:deepfitness/features/splash/application/splash_gate.dart';
+import 'package:deepfitness/features/splash/presentation/splash_screen.dart';
 import 'package:deepfitness/features/workout_plan/application/assigned_plan_controller.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
@@ -325,4 +327,155 @@ void main() {
       },
     );
   });
+
+  group('Web admin-only login gate & Play Store popup', () {
+    test('isWebPortalRoleAllowed accepts only UserRole.admin', () {
+      expect(isWebPortalRoleAllowed(UserRole.admin), isTrue);
+      expect(isWebPortalRoleAllowed(UserRole.member), isFalse);
+      expect(isWebPortalRoleAllowed(UserRole.trainer), isFalse);
+    });
+
+    testWidgets(
+      'blocks non-admin login on web, signs out, and shows Play Store popup',
+      (tester) async {
+        for (final role in [UserRole.member, UserRole.trainer]) {
+          final fakeAuth = _FakeRoleAuthService(role);
+
+          await tester.pumpWidget(
+            ProviderScope(
+              overrides: [
+                isWebPlatformProvider.overrideWithValue(true),
+                authServiceProvider.overrideWithValue(fakeAuth),
+              ],
+              child: MaterialApp(
+                theme: AppTheme.dark,
+                home: const SignInScreen(),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          await tester.enterText(
+            find.widgetWithText(TextFormField, 'Email'),
+            'user@deepfitness.app',
+          );
+          await tester.enterText(
+            find.widgetWithText(TextFormField, 'Password'),
+            'secret123',
+          );
+          await tester.tap(find.text('SIGN IN'));
+          await tester.pumpAndSettle();
+
+          expect(fakeAuth.signInCalls, 1);
+          expect(fakeAuth.signOutCalls, 1);
+          expect(find.text('Admin Portal Only'), findsOneWidget);
+          expect(
+            find.textContaining('Google Play Store'),
+            findsOneWidget,
+          );
+
+          await tester.tap(find.text('OK'));
+          await tester.pumpAndSettle();
+          expect(find.text('Admin Portal Only'), findsNothing);
+          expect(tester.takeException(), isNull);
+        }
+      },
+    );
+
+    testWidgets('allows admin login on web without showing Play Store popup', (
+      tester,
+    ) async {
+      final fakeAuth = _FakeRoleAuthService(UserRole.admin);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            isWebPlatformProvider.overrideWithValue(true),
+            authServiceProvider.overrideWithValue(fakeAuth),
+          ],
+          child: MaterialApp(theme: AppTheme.dark, home: const SignInScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Email'),
+        'admin@deepfitness.app',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Password'),
+        'secret123',
+      );
+      await tester.tap(find.text('SIGN IN'));
+      await tester.pumpAndSettle();
+
+      expect(fakeAuth.signInCalls, 1);
+      expect(fakeAuth.signOutCalls, 0);
+      expect(find.text('Admin Portal Only'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('SplashScreen releases immediately on Web without 2.4s hold', (
+      tester,
+    ) async {
+      late WidgetRef capturedRef;
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            isWebPlatformProvider.overrideWithValue(true),
+            authControllerProvider.overrideWith(
+              () => _StubAuthController(const AuthSession.signedOut()),
+            ),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.dark,
+            home: Consumer(
+              builder: (context, ref, _) {
+                capturedRef = ref;
+                return const SplashScreen();
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(capturedRef.read(splashGateProvider), isTrue);
+      expect(tester.takeException(), isNull);
+    });
+  });
+}
+
+class _FakeRoleAuthService implements AuthService {
+  _FakeRoleAuthService(this._role);
+
+  final UserRole _role;
+  int signInCalls = 0;
+  int signOutCalls = 0;
+
+  @override
+  Future<UserCredential> signInWithEmail({
+    required String email,
+    required String password,
+  }) async {
+    signInCalls++;
+    return _FakeUserCredential();
+  }
+
+  @override
+  Future<UserRole?> currentRole({bool refresh = false}) async => _role;
+
+  @override
+  Future<void> signOut() async {
+    signOutCalls++;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeUserCredential implements UserCredential {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

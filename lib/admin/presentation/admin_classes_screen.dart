@@ -1,9 +1,9 @@
 import 'package:deepfitness/admin/application/admin_controllers.dart';
 import 'package:deepfitness/admin/data/admin_repository.dart';
 import 'package:deepfitness/admin/presentation/admin_shell.dart';
+import 'package:deepfitness/admin/presentation/admin_ui.dart';
 import 'package:deepfitness/admin/presentation/deleted_items_dialog.dart';
 import 'package:deepfitness/admin/presentation/group_class_dialog.dart';
-import 'package:deepfitness/app/colors.dart';
 import 'package:deepfitness/core/models/class_session.dart';
 import 'package:deepfitness/core/models/group_class.dart';
 import 'package:deepfitness/core/repositories/base_repository.dart';
@@ -128,13 +128,16 @@ class _AdminClassesScreenState extends ConsumerState<AdminClassesScreen> {
   Widget build(BuildContext context) {
     final classes = ref.watch(classesProvider);
 
+    final palette = AdminPalette.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         AdminHeader(
           title: 'Classes',
-          action: Row(
-            mainAxisSize: MainAxisSize.min,
+          subtitle: 'Manage class formats and scheduled batch sessions.',
+          action: Wrap(
+            spacing: 10,
+            runSpacing: 8,
             children: [
               DeletedButton(
                 onPressed: () => showDeletedItems(
@@ -146,79 +149,103 @@ class _AdminClassesScreenState extends ConsumerState<AdminClassesScreen> {
               ),
               FilledButton.icon(
                 onPressed: () => _editClass(),
-                icon: const Icon(Icons.add),
+                icon: const Icon(Icons.add, size: 18),
                 label: const Text('New class'),
               ),
             ],
           ),
         ),
         Expanded(
-          child: classes.when(
-            loading: () => const Center(child: CircularProgressIndicator()),
-            error: (error, _) => Center(child: Text('$error')),
-            data: (list) => list.isEmpty
-                ? const Center(child: Text('No classes yet.'))
-                : Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SizedBox(
-                        width: 280,
-                        child: ListView(
-                          padding: const EdgeInsets.only(left: 32),
-                          children: [
-                            for (final groupClass in list)
-                              ListTile(
-                                selected: _selectedClassId == groupClass.id,
-                                title: Text(groupClass.title),
-                                subtitle: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text('${groupClass.durationMins} min'),
-                                    ChangedByLine(base: groupClass.base),
-                                  ],
-                                ),
-                                onTap: () => setState(
-                                  () => _selectedClassId = groupClass.id,
-                                ),
-                                trailing: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    IconButton(
-                                      tooltip: 'Edit',
-                                      icon: const Icon(Icons.edit_outlined),
-                                      onPressed: () =>
-                                          _editClass(existing: groupClass),
-                                    ),
-                                    IconButton(
-                                      tooltip: 'Delete',
-                                      icon: const Icon(Icons.delete_outline),
-                                      onPressed: () => _deleteClass(groupClass),
-                                    ),
-                                  ],
-                                ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(28, 0, 28, 24),
+            child: classes.when(
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (error, _) => Center(child: Text('$error')),
+              data: (list) => list.isEmpty
+                  ? const AdminSurfaceCard(
+                      child: Center(child: Text('No classes yet.')),
+                    )
+                  : Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SizedBox(
+                          width: 320,
+                          child: AdminSurfaceCard(
+                            padding: EdgeInsets.zero,
+                            child: ListView.separated(
+                              itemCount: list.length,
+                              separatorBuilder: (_, _) => Container(
+                                height: 1,
+                                color: palette.border,
                               ),
-                          ],
+                              itemBuilder: (context, index) {
+                                final groupClass = list[index];
+                                final selected =
+                                    _selectedClassId == groupClass.id;
+                                return ListTile(
+                                  selected: selected,
+                                  selectedTileColor: palette.accentSoftBg,
+                                  title: Text(groupClass.title),
+                                  subtitle: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        '${groupClass.durationMins} min · '
+                                        '${groupClass.videoProvider.label}',
+                                      ),
+                                      ChangedByLine(base: groupClass.base),
+                                    ],
+                                  ),
+                                  onTap: () => setState(
+                                    () => _selectedClassId = groupClass.id,
+                                  ),
+                                  trailing: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      IconButton(
+                                        tooltip: 'Edit',
+                                        icon: const Icon(Icons.edit_outlined),
+                                        onPressed: () =>
+                                            _editClass(existing: groupClass),
+                                      ),
+                                      IconButton(
+                                        tooltip: 'Delete',
+                                        icon: const Icon(Icons.delete_outline),
+                                        onPressed: () =>
+                                            _deleteClass(groupClass),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
                         ),
-                      ),
-                      const VerticalDivider(),
-                      Expanded(
-                        child: _selectedClassId == null
-                            ? const Center(
-                                child: Text(
-                                  'Pick a class to see its sessions.',
-                                ),
-                              )
-                            : _SessionsPanel(
-                                groupClass: list.firstWhere(
-                                  (item) => item.id == _selectedClassId,
-                                  orElse: () => list.first,
-                                ),
-                                onAddSession: _addSession,
-                              ),
-                      ),
-                    ],
-                  ),
+                        const SizedBox(width: 20),
+                        Expanded(
+                          child: AdminSurfaceCard(
+                            padding: EdgeInsets.zero,
+                            child: _selectedClassId == null
+                                ? Center(
+                                    child: Text(
+                                      'Pick a class to see its sessions.',
+                                      style: TextStyle(color: palette.muted),
+                                    ),
+                                  )
+                                : _SessionsPanel(
+                                    groupClass: list.firstWhere(
+                                      (item) => item.id == _selectedClassId,
+                                      orElse: () => list.first,
+                                    ),
+                                    onAddSession: _addSession,
+                                  ),
+                          ),
+                        ),
+                      ],
+                    ),
+            ),
           ),
         ),
       ],
@@ -236,11 +263,12 @@ class _SessionsPanel extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final sessions = ref.watch(classSessionsProvider(groupClass.id));
 
+    final palette = AdminPalette.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 32, 8),
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
           child: Row(
             children: [
               Expanded(
@@ -251,12 +279,13 @@ class _SessionsPanel extends ConsumerWidget {
               ),
               FilledButton.icon(
                 onPressed: () => onAddSession(groupClass),
-                icon: const Icon(Icons.add),
+                icon: const Icon(Icons.add, size: 18),
                 label: const Text('New session'),
               ),
             ],
           ),
         ),
+        Container(height: 1, color: palette.border),
         Expanded(
           child: sessions.when(
             loading: () => const Center(child: CircularProgressIndicator()),
@@ -368,10 +397,13 @@ class _SessionTile extends ConsumerWidget {
     final starts = session.startsAt;
     final bookings = ref.watch(sessionBookingsProvider(session.id));
 
+    final palette = AdminPalette.of(context);
     return ExpansionTile(
-      trailing: TextButton(
+      trailing: AdminActionButton(
+        label: 'Cancel session',
+        icon: Icons.cancel_outlined,
+        tone: AdminButtonTone.danger,
         onPressed: () => _cancelSession(context, ref),
-        child: const Text('Cancel session'),
       ),
       title: Text(starts == null ? 'Time to be confirmed' : formatIst(starts)),
       subtitle: Text(
@@ -379,7 +411,7 @@ class _SessionTile extends ConsumerWidget {
         '${session.waitlistCount > 0 ? ' · ${session.waitlistCount} waiting' : ''}'
         '${session.instructor.isEmpty ? '' : ' · ${session.instructor}'}',
         style: TextStyle(
-          color: session.isFull ? AppColors.primaryContainer : null,
+          color: session.isFull ? palette.accentText : null,
         ),
       ),
       children: [

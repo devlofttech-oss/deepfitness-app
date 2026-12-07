@@ -1,9 +1,9 @@
 import 'package:deepfitness/admin/application/admin_controllers.dart';
 import 'package:deepfitness/admin/data/admin_repository.dart';
 import 'package:deepfitness/admin/presentation/admin_shell.dart';
+import 'package:deepfitness/admin/presentation/admin_ui.dart';
 import 'package:deepfitness/admin/presentation/deleted_items_dialog.dart';
 import 'package:deepfitness/admin/presentation/image_field.dart';
-import 'package:deepfitness/app/colors.dart';
 import 'package:deepfitness/core/repositories/base_repository.dart';
 import 'package:deepfitness/core/models/base_fields.dart';
 import 'package:deepfitness/core/models/event.dart';
@@ -83,14 +83,17 @@ class AdminEventsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final events = ref.watch(upcomingEventsProvider);
+    final palette = AdminPalette.of(context);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         AdminHeader(
           title: 'Events',
-          action: Row(
-            mainAxisSize: MainAxisSize.min,
+          subtitle: 'Schedule gym events and manage member RSVPs.',
+          action: Wrap(
+            spacing: 10,
+            runSpacing: 8,
             children: [
               DeletedButton(
                 onPressed: () => showDeletedItems(
@@ -102,63 +105,80 @@ class AdminEventsScreen extends ConsumerWidget {
               ),
               FilledButton.icon(
                 onPressed: () => _edit(context, ref),
-                icon: const Icon(Icons.add),
+                icon: const Icon(Icons.add, size: 18),
                 label: const Text('New event'),
               ),
             ],
           ),
         ),
         Expanded(
-          child: events.when(
-            loading: () => const Center(child: CircularProgressIndicator()),
-            error: (error, _) => Center(child: Text('$error')),
-            data: (list) => list.isEmpty
-                ? const Center(child: Text('Nothing coming up.'))
-                : ListView.separated(
-                    padding: const EdgeInsets.symmetric(horizontal: 32),
-                    itemCount: list.length,
-                    separatorBuilder: (_, _) => const Divider(height: 1),
-                    itemBuilder: (context, index) {
-                      final event = list[index];
-                      final starts = event.startsAt;
-                      return ListTile(
-                        title: Text(event.title),
-                        subtitle: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              [
-                                if (starts != null) formatIst(starts),
-                                if (event.venue.isNotEmpty) event.venue,
-                              ].join(' · '),
-                            ),
-                            ChangedByLine(base: event.base),
-                          ],
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(28, 0, 28, 24),
+            child: AdminSurfaceCard(
+              padding: EdgeInsets.zero,
+              child: events.when(
+                loading: () =>
+                    const Center(child: CircularProgressIndicator()),
+                error: (error, _) => Center(child: Text('$error')),
+                data: (list) => list.isEmpty
+                    ? const Center(child: Text('Nothing coming up.'))
+                    : ListView.separated(
+                        itemCount: list.length,
+                        separatorBuilder: (_, _) => Container(
+                          height: 1,
+                          color: palette.border,
                         ),
-                        onTap: () => _edit(context, ref, existing: event),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            TextButton.icon(
-                              onPressed: () => showDialog<void>(
-                                context: context,
-                                builder: (context) =>
-                                    _RsvpListDialog(event: event),
-                              ),
-                              icon: const Icon(Icons.people_outline),
-                              label: const Text('Going'),
+                        itemBuilder: (context, index) {
+                          final event = list[index];
+                          final starts = event.startsAt;
+                          return ListTile(
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 20,
+                              vertical: 8,
                             ),
-                            IconButton(
-                              tooltip: 'Delete',
-                              icon: const Icon(Icons.delete_outline),
-                              onPressed: () => _delete(context, ref, event),
+                            title: Text(event.title),
+                            subtitle: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  [
+                                    if (starts != null) formatIst(starts),
+                                    if (event.venue.isNotEmpty) event.venue,
+                                  ].join(' · '),
+                                ),
+                                ChangedByLine(base: event.base),
+                              ],
                             ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
+                            onTap: () =>
+                                _edit(context, ref, existing: event),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                AdminActionButton(
+                                  label: 'Going',
+                                  icon: Icons.people_outline,
+                                  tone: AdminButtonTone.accent,
+                                  onPressed: () => showDialog<void>(
+                                    context: context,
+                                    builder: (context) =>
+                                        _RsvpListDialog(event: event),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                IconButton(
+                                  tooltip: 'Delete',
+                                  icon: const Icon(Icons.delete_outline),
+                                  onPressed: () =>
+                                      _delete(context, ref, event),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            ),
           ),
         ),
       ],
@@ -417,7 +437,9 @@ class _RsvpListDialog extends ConsumerWidget {
               ? Center(
                   child: Text(
                     'Nobody yet.',
-                    style: TextStyle(color: AppColors.onSurfaceVariant),
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
                   ),
                 )
               : ListView(
@@ -426,7 +448,9 @@ class _RsvpListDialog extends ConsumerWidget {
                       rows.length >= 50
                           ? 'Showing the first 50.'
                           : '${rows.length} going',
-                      style: TextStyle(color: AppColors.onSurfaceVariant),
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
                     ),
                     for (final row in rows)
                       ListTile(

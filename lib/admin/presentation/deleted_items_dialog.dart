@@ -1,7 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:deepfitness/admin/application/admin_controllers.dart';
 import 'package:deepfitness/admin/data/admin_repository.dart';
-import 'package:deepfitness/app/colors.dart';
+import 'package:deepfitness/admin/presentation/admin_ui.dart';
 import 'package:deepfitness/core/repositories/repository_failure.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -37,10 +37,11 @@ class DeletedButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(right: 12),
-      child: OutlinedButton.icon(
+      child: AdminActionButton(
+        label: 'Deleted',
+        icon: Icons.restore_from_trash_outlined,
+        compact: false,
         onPressed: onPressed,
-        icon: const Icon(Icons.restore_from_trash_outlined),
-        label: const Text('Deleted'),
       ),
     );
   }
@@ -130,7 +131,9 @@ class _DeletedItemsDialogState extends ConsumerState<_DeletedItemsDialog> {
             ? Center(
                 child: Text(
                   'Nothing deleted.',
-                  style: TextStyle(color: AppColors.onSurfaceVariant),
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
                 ),
               )
             : ListView(
@@ -145,9 +148,11 @@ class _DeletedItemsDialogState extends ConsumerState<_DeletedItemsDialog> {
                               '${item.deletedAt!.month}/'
                               '${item.deletedAt!.year}',
                             ),
-                      trailing: TextButton(
+                      trailing: AdminActionButton(
+                        label: 'Restore',
+                        icon: Icons.restore,
+                        tone: AdminButtonTone.accent,
                         onPressed: () => _restore(item),
-                        child: const Text('Restore'),
                       ),
                     ),
                   if (_hasMore)

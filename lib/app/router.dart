@@ -40,14 +40,15 @@ const staffDeniedPath = '/staff-denied';
 /// A prefix check alone would also match `/admin-anything`.
 bool isAdminPath(String path) => path == '/admin' || path.startsWith('/admin/');
 
-/// Sends a non-staff role away from the dashboard.
+/// Sends a non-admin role away from the dashboard.
 ///
-/// Returns [staffDeniedPath] for a dashboard path when [role] is not a
-/// trainer or admin, and null otherwise, including on the denied page
-/// itself. Trainers pass, not only admins.
+/// Returns [staffDeniedPath] for a dashboard path when [role] is not an
+/// admin, and null otherwise, including on the denied page itself.
 String? staffGate(String path, UserRole role) {
   if (path == staffDeniedPath) return null;
-  if (isAdminPath(path) && !role.isStaff) return staffDeniedPath;
+  if (isAdminPath(path) && !isWebPortalRoleAllowed(role)) {
+    return staffDeniedPath;
+  }
   return null;
 }
 
@@ -90,11 +91,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           final denied = staffGate(path, role);
           if (denied != null) return denied;
           if (path == staffDeniedPath) {
-            return role.isStaff ? '/admin/members' : null;
+            return isWebPortalRoleAllowed(role) ? '/admin/members' : null;
           }
 
-          // Staff land on the dashboard.
-          if (role.isStaff && !isAdminPath(path)) return '/admin/members';
+          // Admins land on the dashboard.
+          if (isWebPortalRoleAllowed(role) && !isAdminPath(path)) {
+            return '/admin/members';
+          }
 
           final isLapsed = value?.isLapsed ?? false;
           if (isSignInRoute ||

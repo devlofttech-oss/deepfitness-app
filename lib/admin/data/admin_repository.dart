@@ -46,6 +46,84 @@ class AdminRepository extends BaseRepository {
 
   // ---------------------------------------------------------------- members
 
+  /// Formats an optional phone number to E.164 for Firebase Auth creation.
+  ///
+  /// Returns null when [raw] is blank. Throws [FormatException] when non-blank
+  /// input cannot be parsed as a valid 10-digit national or E.164 number.
+  static String? formatOptionalE164Phone(String? raw) {
+    final trimmed = raw?.trim() ?? '';
+    if (trimmed.isEmpty) return null;
+
+    final cleaned = trimmed.replaceAll(RegExp(r'[\s\-\(\)]'), '');
+    if (RegExp(r'^\+[1-9]\d{6,14}$').hasMatch(cleaned)) return cleaned;
+    if (RegExp(r'^\d{10}$').hasMatch(cleaned)) return '+91$cleaned';
+    if (RegExp(r'^0\d{10}$').hasMatch(cleaned)) {
+      return '+91${cleaned.substring(1)}';
+    }
+    throw const FormatException('Invalid phone number');
+  }
+
+  /// Creates a Firebase Auth + Firestore member account via `createMember`
+  /// so the member can immediately sign in on Android or iOS with [email]
+  /// and [password].
+  Future<CreatedMemberResult> createMember({
+    required String name,
+    required String email,
+    required String password,
+    String? phone,
+    DateTime? expiryDate,
+  }) async {
+    final String? normalizedPhone;
+    try {
+      normalizedPhone = formatOptionalE164Phone(phone);
+    } on FormatException {
+      throw const RepositoryFailure(
+        FailureKind.invalidInput,
+        'Enter a valid mobile number (e.g. 9876543210 or +919876543210).',
+      );
+    }
+
+    try {
+      final result = await _functions
+          .httpsCallable('createMember')
+          .call<Object?>({
+            'name': name.trim(),
+            'email': email.trim(),
+            'password': password,
+            'phone': ?normalizedPhone,
+          });
+
+      final data = result.data;
+      final map = data is Map ? data : const <Object?, Object?>{};
+      final memberData = map['member'] is Map
+          ? map['member'] as Map
+          : const <Object?, Object?>{};
+      final uid = (memberData['id'] ?? '').toString();
+      final inviteText = (map['inviteText'] ?? '').toString();
+
+      if (expiryDate != null && uid.isNotEmpty) {
+        await setMembership(
+          memberId: uid,
+          status: MembershipStatus.active,
+          expiryDate: expiryDate,
+        );
+      }
+
+      return CreatedMemberResult(
+        id: uid,
+        email: email.trim(),
+        password: password,
+        name: name.trim(),
+        inviteText: inviteText,
+      );
+    } on FirebaseFunctionsException catch (error) {
+      throw failureFromFunctions(
+        error,
+        fallback: 'Could not create that member.',
+      );
+    }
+  }
+
   /// The member roll, newest first.
   Future<Page<Member>> members({
     int limit = 25,
@@ -720,4 +798,21 @@ extension SentNotices on AdminRepository {
       ];
     });
   }
+}
+
+/// Result returned when staff provisions a new member login.
+class CreatedMemberResult {
+  const CreatedMemberResult({
+    required this.id,
+    required this.email,
+    required this.password,
+    required this.name,
+    this.inviteText = '',
+  });
+
+  final String id;
+  final String email;
+  final String password;
+  final String name;
+  final String inviteText;
 }

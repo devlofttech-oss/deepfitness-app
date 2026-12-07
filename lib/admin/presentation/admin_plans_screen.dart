@@ -2,8 +2,8 @@ import 'package:deepfitness/admin/application/admin_controllers.dart';
 import 'package:deepfitness/admin/application/exercise_search.dart';
 import 'package:deepfitness/admin/domain/plan_assignment.dart';
 import 'package:deepfitness/admin/presentation/admin_shell.dart';
+import 'package:deepfitness/admin/presentation/admin_ui.dart';
 import 'package:deepfitness/admin/presentation/deleted_items_dialog.dart';
-import 'package:deepfitness/app/colors.dart';
 import 'package:deepfitness/core/models/base_fields.dart';
 import 'package:deepfitness/core/models/exercise.dart';
 import 'package:deepfitness/core/models/workout_plan.dart';
@@ -127,13 +127,16 @@ class AdminPlansScreen extends ConsumerWidget {
     ref.watch(adminExercisesProvider);
     ref.watch(adminMembersProvider);
 
+    final palette = AdminPalette.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         AdminHeader(
           title: 'Workout plans',
-          action: Row(
-            mainAxisSize: MainAxisSize.min,
+          subtitle: 'Create reusable workout templates and assign them to members.',
+          action: Wrap(
+            spacing: 10,
+            runSpacing: 8,
             children: [
               DeletedButton(
                 onPressed: () => showDeletedItems(
@@ -145,67 +148,86 @@ class AdminPlansScreen extends ConsumerWidget {
               ),
               FilledButton.icon(
                 onPressed: () => _build(context, ref),
-                icon: const Icon(Icons.add),
+                icon: const Icon(Icons.add, size: 18),
                 label: const Text('New plan'),
               ),
             ],
           ),
         ),
         Expanded(
-          child: plans.when(
-            loading: () => const Center(child: CircularProgressIndicator()),
-            error: (error, _) => Center(child: Text('$error')),
-            data: (list) => list.isEmpty
-                ? const Center(child: Text('No plans yet.'))
-                : ListView.separated(
-                    padding: const EdgeInsets.symmetric(horizontal: 32),
-                    itemCount: list.length + 1,
-                    separatorBuilder: (_, _) => const Divider(height: 1),
-                    itemBuilder: (context, index) {
-                      if (index == list.length) {
-                        return LoadMoreRow(
-                          hasMore: ref
-                              .read(adminPlansProvider.notifier)
-                              .hasMore,
-                          onTap: () =>
-                              ref.read(adminPlansProvider.notifier).loadMore(),
-                        );
-                      }
-                      final plan = list[index];
-                      return ListTile(
-                        title: Text(plan.title),
-                        subtitle: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text('${plan.exerciseRefs.length} exercises'),
-                            ChangedByLine(base: plan.base),
-                          ],
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(28, 0, 28, 24),
+            child: AdminSurfaceCard(
+              padding: EdgeInsets.zero,
+              child: plans.when(
+                loading: () =>
+                    const Center(child: CircularProgressIndicator()),
+                error: (error, _) => Center(child: Text('$error')),
+                data: (list) => list.isEmpty
+                    ? const Center(child: Text('No plans yet.'))
+                    : ListView.separated(
+                        itemCount: list.length + 1,
+                        separatorBuilder: (_, _) => Container(
+                          height: 1,
+                          color: palette.border,
                         ),
-                        onTap: () => _build(context, ref, existing: plan),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              tooltip: 'Duplicate',
-                              icon: const Icon(Icons.copy_outlined),
-                              onPressed: () => _duplicate(context, ref, plan),
+                        itemBuilder: (context, index) {
+                          if (index == list.length) {
+                            return LoadMoreRow(
+                              hasMore: ref
+                                  .read(adminPlansProvider.notifier)
+                                  .hasMore,
+                              onTap: () => ref
+                                  .read(adminPlansProvider.notifier)
+                                  .loadMore(),
+                            );
+                          }
+                          final plan = list[index];
+                          return ListTile(
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 20,
+                              vertical: 8,
                             ),
-                            IconButton(
-                              tooltip: 'Delete',
-                              icon: const Icon(Icons.delete_outline),
-                              onPressed: () => _delete(context, ref, plan),
+                            title: Text(plan.title),
+                            subtitle: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text('${plan.exerciseRefs.length} exercises'),
+                                ChangedByLine(base: plan.base),
+                              ],
                             ),
-                            const SizedBox(width: 8),
-                            FilledButton.tonal(
-                              onPressed: () => _assign(context, ref, plan),
-                              child: const Text('Assign'),
+                            onTap: () => _build(context, ref, existing: plan),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  tooltip: 'Duplicate',
+                                  icon: const Icon(Icons.copy_outlined),
+                                  onPressed: () =>
+                                      _duplicate(context, ref, plan),
+                                ),
+                                IconButton(
+                                  tooltip: 'Delete',
+                                  icon: const Icon(Icons.delete_outline),
+                                  onPressed: () =>
+                                      _delete(context, ref, plan),
+                                ),
+                                const SizedBox(width: 8),
+                                AdminActionButton(
+                                  label: 'Assign',
+                                  icon: Icons.person_add_alt_1_outlined,
+                                  tone: AdminButtonTone.accent,
+                                  onPressed: () =>
+                                      _assign(context, ref, plan),
+                                ),
+                              ],
                             ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
+                          );
+                        },
+                      ),
+              ),
+            ),
           ),
         ),
       ],
@@ -335,7 +357,9 @@ class _PlanBuilderDialogState extends State<_PlanBuilderDialog> {
                 'Order matters: a member unlocks these one at a time. Sets, '
                 'reps and the note are copied onto each member when you '
                 'assign; later edits do not change plans already assigned.',
-                style: TextStyle(color: AppColors.onSurfaceVariant),
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
               ),
             ),
             const SizedBox(height: 8),
@@ -590,8 +614,8 @@ class _PickMembersDialogState extends ConsumerState<_PickMembersDialog> {
                       '${_picked.length} of at most $kMaxAssignMembers picked',
                       style: TextStyle(
                         color: full
-                            ? AppColors.primaryContainer
-                            : AppColors.onSurfaceVariant,
+                            ? AdminPalette.of(context).accentText
+                            : AdminPalette.of(context).muted,
                       ),
                     ),
                     Expanded(

@@ -59,6 +59,14 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
     _outroScale = Tween<double>(begin: 1, end: 1.04).animate(
       CurvedAnimation(parent: _outroController, curve: Curves.easeInCubic),
     );
+    if (ref.read(isWebPlatformProvider)) {
+      _minimumWaitDone = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _goNext(ref.read(authControllerProvider));
+      });
+      return;
+    }
+
     Future<void>.delayed(const Duration(milliseconds: 520), () {
       if (!mounted) return;
       // Stops short of full: the bar completes on the way out, so it reads
@@ -155,6 +163,11 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
     if (!mounted || _leaving || !_minimumWaitDone) return;
     if (authState.isLoading && !authState.hasValue) return;
     _leaving = true;
+
+    if (ref.read(isWebPlatformProvider)) {
+      ref.read(splashGateProvider.notifier).release();
+      return;
+    }
 
     // Run the bar to the end before anything moves. Leaving it stalled at
     // 72% is the thing that makes a splash feel cut off.

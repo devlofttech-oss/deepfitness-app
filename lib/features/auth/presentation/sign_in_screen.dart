@@ -1,9 +1,11 @@
 import 'package:deepfitness/app/colors.dart';
+import 'package:deepfitness/core/models/member.dart';
 import 'package:deepfitness/core/repositories/repository_failure.dart';
 import 'package:deepfitness/core/services/auth_service.dart';
 import 'package:deepfitness/core/utils/validators.dart';
 import 'package:deepfitness/core/widgets/df_button.dart';
 import 'package:deepfitness/core/widgets/df_chrome.dart';
+import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -22,13 +24,60 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
 
   bool _obscurePassword = true;
   bool _busy = false;
+  bool _showingDeniedDialog = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && ref.read(webLoginDeniedProvider)) {
+        _showAdminOnlyPopup();
+      }
+    });
+  }
 
   @override
   void dispose() {
     _emailController.dispose();
     _passwordController.dispose();
     super.dispose();
+  }
+
+  Future<void> _showAdminOnlyPopup() async {
+    if (_showingDeniedDialog || !mounted) return;
+    _showingDeniedDialog = true;
+    ref.read(webLoginDeniedProvider.notifier).clear();
+
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(
+              Icons.admin_panel_settings_outlined,
+              color: AppColors.primaryContainer,
+            ),
+            SizedBox(width: 10),
+            Expanded(child: Text('Admin Portal Only')),
+          ],
+        ),
+        content: const Text(
+          'Only Deep Fitness Mysore administrators can sign in on the web '
+          'portal. Please download and use the Deep Fitness Mysore Android '
+          'application from the Google Play Store to access your member '
+          'account.',
+        ),
+        actions: [
+          FilledButton(
+            style: FilledButton.styleFrom(minimumSize: const Size(96, 44)),
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+    if (mounted) _showingDeniedDialog = false;
   }
 
   Future<void> _submit() async {
@@ -40,12 +89,22 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     });
 
     try {
-      await ref
-          .read(authServiceProvider)
-          .signInWithEmail(
-            email: _emailController.text,
-            password: _passwordController.text,
-          );
+      final auth = ref.read(authServiceProvider);
+      await auth.signInWithEmail(
+        email: _emailController.text,
+        password: _passwordController.text,
+      );
+      if (!mounted) return;
+
+      if (ref.read(isWebPlatformProvider)) {
+        final role = await auth.currentRole();
+        if (!mounted) return;
+        if (!isWebPortalRoleAllowed(role ?? UserRole.member)) {
+          ref.read(webLoginDeniedProvider.notifier).show();
+          await auth.signOut();
+          return;
+        }
+      }
     } on RepositoryFailure catch (failure) {
       if (mounted) setState(() => _error = failure.message);
     } finally {
@@ -55,6 +114,11 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isWeb = ref.watch(isWebPlatformProvider);
+    ref.listen<bool>(webLoginDeniedProvider, (_, next) {
+      if (next) _showAdminOnlyPopup();
+    });
+
     return Scaffold(
       backgroundColor: AppColors.surface,
       body: SafeArea(
@@ -82,7 +146,9 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                     ),
                     const SizedBox(height: Insets.md),
                     Text(
-                      'Sign in with the email and password provided by Deep Fitness Mysore.',
+                      isWeb
+                          ? 'Administrator sign-in for the Deep Fitness Mysore web portal.'
+                          : 'Sign in with the email and password provided by Deep Fitness Mysore.',
                       textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                         color: AppColors.onSurfaceVariant,

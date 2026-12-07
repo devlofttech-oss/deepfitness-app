@@ -1,6 +1,6 @@
 import 'package:deepfitness/admin/application/admin_controllers.dart';
 import 'package:deepfitness/admin/presentation/admin_shell.dart';
-import 'package:deepfitness/app/colors.dart';
+import 'package:deepfitness/admin/presentation/admin_ui.dart';
 import 'package:deepfitness/core/models/class_session.dart';
 import 'package:deepfitness/core/models/event.dart';
 import 'package:deepfitness/core/models/group_class.dart';
@@ -143,111 +143,163 @@ class _AdminAnnouncementsScreenState
   Widget build(BuildContext context) {
     final sending = ref.watch(adminActionProvider).isLoading;
     final past = ref.watch(sentNoticesProvider);
+    final palette = AdminPalette.of(context);
 
     return ListView(
-      padding: EdgeInsets.zero,
+      padding: const EdgeInsets.only(bottom: 32),
       children: [
-        const AdminHeader(title: 'Notices'),
+        const AdminHeader(
+          title: 'Notices',
+          subtitle: 'Broadcast announcements to members or targeted groups.',
+        ),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 32),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              TextField(
-                controller: _title,
-                decoration: const InputDecoration(labelText: 'Title'),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _body,
-                maxLines: 4,
-                decoration: const InputDecoration(labelText: 'Message'),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  const Text('Audience:'),
-                  const SizedBox(width: 12),
-                  DropdownButton<AnnouncementAudience>(
-                    value: _audience,
-                    items: [
-                      for (final audience in AnnouncementAudience.values)
-                        DropdownMenuItem(
-                          value: audience,
-                          child: Text(audience.label),
-                        ),
-                    ],
-                    onChanged: (value) => setState(
-                      () => _audience = value ?? AnnouncementAudience.all,
+          padding: const EdgeInsets.symmetric(horizontal: 28),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final composerCard = AdminSurfaceCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Compose notice',
+                      style: Theme.of(context).textTheme.titleLarge,
                     ),
-                  ),
-                  const Spacer(),
-                  FilledButton.icon(
-                    onPressed: sending ? null : _send,
-                    icon: const Icon(Icons.send),
-                    label: Text(sending ? 'Sending…' : 'Send'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              Text(
-                _audience == AnnouncementAudience.all
-                    ? 'Shown in every member\'s notices list.'
-                    : 'Goes only to these members\' own inboxes; it is not '
-                          'shown to anyone else. Members who turned '
-                          'notifications off get the inbox row, not the push.',
-                style: TextStyle(
-                  color: AppColors.onSurfaceVariant,
-                  fontSize: 12,
-                ),
-              ),
-              const SizedBox(height: 12),
-              switch (_audience) {
-                AnnouncementAudience.session => _SessionPicker(
-                  selected: _sessionId,
-                  onChanged: (id) => setState(() => _sessionId = id),
-                ),
-                AnnouncementAudience.event => _EventPicker(
-                  selected: _eventId,
-                  onChanged: (id) => setState(() => _eventId = id),
-                ),
-                AnnouncementAudience.manual => _MemberPicker(
-                  selected: _memberIds,
-                  onToggle: (id, picked) => setState(
-                    () => picked ? _memberIds.add(id) : _memberIds.remove(id),
-                  ),
-                ),
-                _ => const SizedBox.shrink(),
-              },
-              const SizedBox(height: 32),
-              Text(
-                'Sent before',
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-              const SizedBox(height: 8),
-              past.when(
-                loading: () => const LinearProgressIndicator(),
-                error: (_, _) => const Text('Could not load past notices.'),
-                data: (list) => list.isEmpty
-                    ? Text(
-                        'Nothing sent yet.',
-                        style: TextStyle(color: AppColors.onSurfaceVariant),
-                      )
-                    : Column(
-                        children: [
-                          for (final notice in list)
-                            ListTile(
-                              contentPadding: EdgeInsets.zero,
-                              title: Text(notice.title),
-                              isThreeLine: true,
-                              subtitle: Text(
-                                '${notice.body}\n${sentSummary(notice)}',
+                    const SizedBox(height: 16),
+                    TextField(
+                      controller: _title,
+                      decoration: const InputDecoration(labelText: 'Title'),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _body,
+                      maxLines: 4,
+                      decoration: const InputDecoration(labelText: 'Message'),
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        const Text('Audience:'),
+                        const SizedBox(width: 12),
+                        DropdownButton<AnnouncementAudience>(
+                          value: _audience,
+                          items: [
+                            for (final audience
+                                in AnnouncementAudience.values)
+                              DropdownMenuItem(
+                                value: audience,
+                                child: Text(audience.label),
                               ),
-                            ),
-                        ],
+                          ],
+                          onChanged: (value) => setState(
+                            () => _audience =
+                                value ?? AnnouncementAudience.all,
+                          ),
+                        ),
+                        const Spacer(),
+                        FilledButton.icon(
+                          onPressed: sending ? null : _send,
+                          icon: const Icon(Icons.send, size: 17),
+                          label: Text(sending ? 'Sending…' : 'Send notice'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      _audience == AnnouncementAudience.all
+                          ? 'Shown in every member\'s notices list.'
+                          : 'Goes only to these members\' own inboxes; it is not '
+                                'shown to anyone else. Members who turned '
+                                'notifications off get the inbox row, not the push.',
+                      style: TextStyle(color: palette.muted, fontSize: 12),
+                    ),
+                    const SizedBox(height: 12),
+                    switch (_audience) {
+                      AnnouncementAudience.session => _SessionPicker(
+                        selected: _sessionId,
+                        onChanged: (id) => setState(() => _sessionId = id),
                       ),
-              ),
-            ],
+                      AnnouncementAudience.event => _EventPicker(
+                        selected: _eventId,
+                        onChanged: (id) => setState(() => _eventId = id),
+                      ),
+                      AnnouncementAudience.manual => _MemberPicker(
+                        selected: _memberIds,
+                        onToggle: (id, picked) => setState(
+                          () => picked
+                              ? _memberIds.add(id)
+                              : _memberIds.remove(id),
+                        ),
+                      ),
+                      _ => const SizedBox.shrink(),
+                    },
+                  ],
+                ),
+              );
+
+              final historyCard = AdminSurfaceCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Sent before',
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    const SizedBox(height: 12),
+                    past.when(
+                      loading: () => const LinearProgressIndicator(),
+                      error: (_, _) =>
+                          const Text('Could not load past notices.'),
+                      data: (list) => list.isEmpty
+                          ? Text(
+                              'Nothing sent yet.',
+                              style: TextStyle(color: palette.muted),
+                            )
+                          : Column(
+                              children: [
+                                for (var i = 0; i < list.length; i++) ...[
+                                  if (i > 0)
+                                    Container(
+                                      height: 1,
+                                      color: palette.border,
+                                    ),
+                                  ListTile(
+                                    contentPadding: const EdgeInsets.symmetric(
+                                      vertical: 4,
+                                    ),
+                                    title: Text(list[i].title),
+                                    isThreeLine: true,
+                                    subtitle: Text(
+                                      '${list[i].body}\n${sentSummary(list[i])}',
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                    ),
+                  ],
+                ),
+              );
+
+              if (constraints.maxWidth >= 1020) {
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(flex: 5, child: composerCard),
+                    const SizedBox(width: 20),
+                    Expanded(flex: 6, child: historyCard),
+                  ],
+                );
+              }
+
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  composerCard,
+                  const SizedBox(height: 20),
+                  historyCard,
+                ],
+              );
+            },
           ),
         ),
       ],

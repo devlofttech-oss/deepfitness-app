@@ -1,5 +1,4 @@
 import 'package:deepfitness/admin/presentation/image_field.dart';
-import 'package:deepfitness/app/colors.dart';
 import 'package:deepfitness/core/models/base_fields.dart';
 import 'package:deepfitness/core/models/group_class.dart';
 import 'package:material_ui/material_ui.dart';
@@ -33,7 +32,7 @@ class _GroupClassDialogState extends State<GroupClassDialog> {
   );
   late String? _thumbnailUrl = widget.existing?.thumbnailUrl;
   late VideoProvider _provider =
-      widget.existing?.videoProvider ?? VideoProvider.youtube;
+      widget.existing?.videoProvider ?? VideoProvider.drive;
 
   @override
   void dispose() {
@@ -43,22 +42,6 @@ class _GroupClassDialogState extends State<GroupClassDialog> {
     _duration.dispose();
     _instructor.dispose();
     super.dispose();
-  }
-
-  /// Accepts a whole URL as well as a bare id, because that is what gets
-  /// pasted in practice.
-  String _extractVideoId(String input) {
-    final value = input.trim();
-    if (!value.contains('/') && !value.contains('?')) return value;
-
-    final uri = Uri.tryParse(value);
-    if (uri == null) return value;
-
-    final fromQuery = uri.queryParameters['v'];
-    if (fromQuery != null && fromQuery.isNotEmpty) return fromQuery;
-
-    final segments = uri.pathSegments.where((part) => part.isNotEmpty);
-    return segments.isEmpty ? value : segments.last;
   }
 
   @override
@@ -76,11 +59,13 @@ class _GroupClassDialogState extends State<GroupClassDialog> {
                 controller: _title,
                 decoration: const InputDecoration(labelText: 'Title'),
               ),
+              const SizedBox(height: 12),
               TextField(
                 controller: _description,
                 maxLines: 3,
                 decoration: const InputDecoration(labelText: 'Description'),
               ),
+              const SizedBox(height: 12),
               TextField(
                 controller: _instructor,
                 decoration: const InputDecoration(
@@ -104,26 +89,25 @@ class _GroupClassDialogState extends State<GroupClassDialog> {
                 children: [
                   DropdownButton<VideoProvider>(
                     value: _provider,
-                    items: const [
-                      DropdownMenuItem(
-                        value: VideoProvider.youtube,
-                        child: Text('YouTube'),
-                      ),
-                      DropdownMenuItem(
-                        value: VideoProvider.vimeo,
-                        child: Text('Vimeo'),
-                      ),
+                    items: [
+                      for (final provider in VideoProvider.values)
+                        DropdownMenuItem(
+                          value: provider,
+                          child: Text(provider.label),
+                        ),
                     ],
                     onChanged: (value) => setState(
-                      () => _provider = value ?? VideoProvider.youtube,
+                      () => _provider = value ?? VideoProvider.drive,
                     ),
                   ),
                   const SizedBox(width: 16),
                   Expanded(
                     child: TextField(
                       controller: _videoId,
-                      decoration: const InputDecoration(
-                        labelText: 'Video id or link',
+                      decoration: InputDecoration(
+                        labelText: _provider == VideoProvider.drive
+                            ? 'Drive link or file id'
+                            : 'Video id or link',
                       ),
                     ),
                   ),
@@ -131,11 +115,14 @@ class _GroupClassDialogState extends State<GroupClassDialog> {
               ),
               const SizedBox(height: 8),
               Text(
-                'Paste the whole link if that is easier; the id is pulled '
-                'out of it. The video stays on the provider and is '
-                'embedded, never uploaded here.',
+                _provider == VideoProvider.drive
+                    ? 'Paste the Google Drive share link or file id (set sharing '
+                          'to "Anyone with the link" so members can play it).'
+                    : 'Paste the whole link if that is easier; the id is pulled '
+                          'out of it. The video stays on the provider and is '
+                          'embedded, never uploaded here.',
                 style: TextStyle(
-                  color: AppColors.onSurfaceVariant,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
                   fontSize: 12,
                 ),
               ),
@@ -165,7 +152,7 @@ class _GroupClassDialogState extends State<GroupClassDialog> {
                 title: _title.text.trim(),
                 description: _description.text.trim(),
                 videoProvider: _provider,
-                videoId: _extractVideoId(_videoId.text),
+                videoId: GroupClass.extractVideoId(_provider, _videoId.text),
                 thumbnailUrl: _thumbnailUrl,
                 durationMins: int.tryParse(_duration.text) ?? 0,
                 instructor: _instructor.text.trim(),

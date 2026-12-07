@@ -68,6 +68,44 @@ abstract final class AppColors {
   static const success = Color(0xFF12A86B);
 }
 
+/// Daylight dashboard palette for the web admin portal's light mode.
+abstract final class AppLightColors {
+  const AppLightColors._();
+
+  static const surface = Color(0xFFF4F6F9);
+  static const surfaceDim = Color(0xFFECEFF4);
+  static const surfaceBright = Color(0xFFFFFFFF);
+  static const surfaceContainerLowest = Color(0xFFFFFFFF);
+  static const surfaceContainerLow = Color(0xFFFFFFFF);
+  static const surfaceContainer = Color(0xFFF0F2F6);
+  static const surfaceContainerHigh = Color(0xFFE1E5EC);
+  static const surfaceContainerHighest = Color(0xFFD5DBE5);
+
+  static const onSurface = Color(0xFF14161A);
+  static const onSurfaceVariant = Color(0xFF5A616E);
+  static const outline = Color(0xFF7D8594);
+  static const outlineVariant = Color(0xFFD0D6E0);
+
+  /// Brand yellow stays the signature fill for primary CTAs with dark ink,
+  /// while [accentText] keeps inline accent labels readable on white cards.
+  static const primaryContainer = Color(0xFFF1E800);
+  static const onPrimaryContainer = Color(0xFF181600);
+  static const accentText = Color(0xFF8A6B00);
+
+  static const secondary = Color(0xFF475467);
+  static const secondaryContainer = Color(0xFFE9EDF4);
+  static const onSecondaryContainer = Color(0xFF2E3746);
+
+  static const tertiaryContainer = Color(0xFF0E7490);
+  static const error = Color(0xFFB42318);
+  static const onError = Color(0xFFFFFFFF);
+  static const errorContainer = Color(0xFFFEE4E2);
+  static const onErrorContainer = Color(0xFF7A271A);
+  static const warning = Color(0xFFB45309);
+  static const success = Color(0xFF067647);
+  static const successContainer = Color(0xFFD1FADF);
+}
+
 /// Spacing, on the 8pt rhythm the design system sets out.
 abstract final class Insets {
   const Insets._();

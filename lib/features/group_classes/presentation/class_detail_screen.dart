@@ -4,6 +4,7 @@ import 'package:deepfitness/core/models/booking.dart';
 import 'package:deepfitness/core/models/class_session.dart';
 import 'package:deepfitness/core/models/group_class.dart';
 import 'package:deepfitness/core/repositories/repository_failure.dart';
+import 'package:deepfitness/core/services/analytics_events.dart';
 import 'package:deepfitness/core/widgets/df_chrome.dart';
 import 'package:deepfitness/core/widgets/df_network_image.dart';
 import 'package:deepfitness/features/auth/application/auth_controller.dart';
@@ -13,6 +14,7 @@ import 'package:deepfitness/features/group_classes/presentation/video_player_vie
 import 'package:deepfitness/core/utils/ist_time.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 /// One class: the video, and the sessions a member can book a place in.
 class ClassDetailScreen extends ConsumerWidget {
@@ -46,7 +48,7 @@ class ClassDetailScreen extends ConsumerWidget {
                         aspectRatio: 16 / 9,
                         child: DfNetworkImage(url: data.thumbnailUrl),
                       ),
-                    if (data.hasVideo) _ReportVideoButton(groupClass: data),
+                    if (data.hasVideo) _VideoActionsRow(groupClass: data),
                     Padding(
                       padding: const EdgeInsets.all(20),
                       child: Column(
@@ -257,6 +259,50 @@ class _SessionTile extends ConsumerWidget {
       return 'Full · ${session.waitlistCount} waiting';
     }
     return '${session.placesLeft} places left';
+  }
+}
+
+class _VideoActionsRow extends ConsumerWidget {
+  const _VideoActionsRow({required this.groupClass});
+
+  final GroupClass groupClass;
+
+  Future<void> _openDriveLink(BuildContext context, WidgetRef ref) async {
+    final uri = Uri.tryParse(groupClass.openUrl);
+    if (uri == null) return;
+
+    ref.read(analyticsEventsProvider).classVideoPlayed(groupClass.id);
+    final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!launched && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not open the Google Drive link.')),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: SizedBox(
+        width: double.infinity,
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            if (groupClass.videoProvider == VideoProvider.drive)
+              TextButton.icon(
+                onPressed: () => _openDriveLink(context, ref),
+                icon: const Icon(Icons.open_in_new, size: 18),
+                label: const Text('Open Drive link'),
+              )
+            else
+              const SizedBox.shrink(),
+            _ReportVideoButton(groupClass: groupClass),
+          ],
+        ),
+      ),
+    );
   }
 }
 

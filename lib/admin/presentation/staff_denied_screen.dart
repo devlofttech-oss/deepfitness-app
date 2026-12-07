@@ -1,5 +1,5 @@
-import 'package:deepfitness/app/colors.dart';
 import 'package:deepfitness/core/widgets/df_chrome.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
@@ -11,9 +11,9 @@ class StaffDeniedScreen extends StatelessWidget {
   const StaffDeniedScreen({super.key});
 
   @override
-  Widget build(BuildContext context) => const Scaffold(
-    backgroundColor: AppColors.surface,
-    body: StaffOnlyMessage(),
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: Theme.of(context).colorScheme.surface,
+    body: const StaffOnlyMessage(),
   );
 }
 
@@ -33,21 +33,24 @@ class StaffOnlyMessage extends StatelessWidget {
             const DfAppLogo(size: 56, highQuality: true),
             const SizedBox(height: 16),
             Text(
-              'The dashboard is for staff',
+              'Admin portal only',
               style: Theme.of(context).textTheme.headlineSmall,
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 8),
             Text(
-              'Your account is a member account. Ask the gym if you need '
-              'staff access.',
+              'Only Deep Fitness Mysore administrators can access the web '
+              'portal. Please use the Deep Fitness Mysore Android application '
+              'from the Google Play Store to sign in as a member.',
               textAlign: TextAlign.center,
-              style: TextStyle(color: AppColors.onSurfaceVariant),
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
             ),
             const SizedBox(height: 24),
             FilledButton(
-              onPressed: () => context.go('/'),
-              child: const Text('Go to the app'),
+              onPressed: () => context.go(kIsWeb ? '/sign-in' : '/'),
+              child: Text(kIsWeb ? 'Back to Sign In' : 'Go to the app'),
             ),
           ],
         ),

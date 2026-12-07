@@ -15,6 +15,27 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+/// Only administrator accounts are permitted on the web portal.
+bool isWebPortalRoleAllowed(UserRole role) => role == UserRole.admin;
+
+/// Overridable platform flag so tests can exercise web-only access rules.
+final isWebPlatformProvider = Provider<bool>((ref) => kIsWeb);
+
+/// Set when a non-admin attempts to access the web portal so SignInScreen can
+/// show the Play Store notice popup once back on `/sign-in`.
+final webLoginDeniedProvider = NotifierProvider<WebLoginDeniedNotifier, bool>(
+  WebLoginDeniedNotifier.new,
+);
+
+class WebLoginDeniedNotifier extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void show() => state = true;
+
+  void clear() => state = false;
+}
+
 /// Where the signed-in user stands, which is what the router redirects on.
 enum AuthStage {
   /// No Firebase user.
@@ -102,6 +123,17 @@ class AuthController extends AsyncNotifier<AuthSession> {
     }
 
     final resolvedRole = role ?? UserRole.member;
+    if (ref.read(isWebPlatformProvider) &&
+        !isWebPortalRoleAllowed(resolvedRole)) {
+      ref.read(webLoginDeniedProvider.notifier).show();
+      await _clearSessionAndCache(
+        userId: user.uid,
+        signOutAuth: true,
+        invalidateProviders: false,
+      );
+      return const AuthSession.signedOut();
+    }
+
     final member = await ref.read(memberRepositoryProvider).find(user.uid);
     final stage = _stageFor(member);
 

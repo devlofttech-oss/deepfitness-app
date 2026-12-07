@@ -1,5 +1,4 @@
 import 'package:deepfitness/admin/data/admin_repository.dart';
-import 'package:deepfitness/app/colors.dart';
 import 'package:deepfitness/core/models/base_fields.dart';
 import 'package:deepfitness/core/utils/ist_time.dart';
 import 'package:material_ui/material_ui.dart';
@@ -45,7 +44,10 @@ class ChangedByLine extends ConsumerWidget {
     final at = base.updatedAt ?? base.createdAt;
     return Text(
       'Last changed by $name${at == null ? '' : ' · ${formatIst(at)}'}',
-      style: TextStyle(color: AppColors.onSurfaceVariant, fontSize: 12),
+      style: TextStyle(
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
+        fontSize: 12,
+      ),
     );
   }
 }
