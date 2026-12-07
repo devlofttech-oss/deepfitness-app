@@ -13,7 +13,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-/// The member's home: the greeting, today's assigned workout, the week's
+/// The member's home: the hero banner, today's assigned workout, the week's
 /// consistency, and what is coming up at the gym.
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
@@ -42,7 +42,7 @@ class HomeScreen extends ConsumerWidget {
             Insets.xl,
           ),
           children: [
-            _Greeting(name: member?.name),
+            const _HomeBanner(),
             if (member?.isLapsed ?? false) ...[
               const SizedBox(height: Insets.md),
               DfLapsedBanner(onTap: () => context.push('/renew')),
@@ -75,40 +75,27 @@ class HomeScreen extends ConsumerWidget {
   }
 }
 
-class _Greeting extends StatelessWidget {
-  const _Greeting({this.name});
-
-  final String? name;
+class _HomeBanner extends StatelessWidget {
+  const _HomeBanner();
 
   @override
   Widget build(BuildContext context) {
-    final first = (name ?? '').trim().split(' ').first;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          first.isEmpty ? 'NAMASKARA' : 'NAMASKARA, $first'.toUpperCase(),
-          style: Theme.of(context).textTheme.headlineLarge,
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(Radii.base),
+        border: Border.all(color: AppColors.surfaceContainerHigh),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: AspectRatio(
+        aspectRatio: 3168 / 1344,
+        child: Image.asset(
+          'assets/home-banner.png',
+          fit: BoxFit.cover,
+          filterQuality: FilterQuality.medium,
+          semanticLabel: 'Better health, bigger goals',
         ),
-        const SizedBox(height: Insets.xs),
-        Row(
-          children: [
-            const Icon(
-              Icons.pin_drop_outlined,
-              size: 14,
-              color: AppColors.outline,
-            ),
-            const SizedBox(width: Insets.xs),
-            Text(
-              'Deep Fitness • Gokulam 3rd Stage',
-              style: Theme.of(
-                context,
-              ).textTheme.bodySmall?.copyWith(color: AppColors.outline),
-            ),
-          ],
-        ),
-      ],
+      ),
     );
   }
 }

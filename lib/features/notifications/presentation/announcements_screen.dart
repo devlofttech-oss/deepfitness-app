@@ -2,6 +2,7 @@ import 'package:deepfitness/app/colors.dart';
 import 'package:deepfitness/core/models/announcement.dart';
 import 'package:deepfitness/core/models/app_notification.dart';
 import 'package:deepfitness/core/widgets/df_card.dart';
+import 'package:deepfitness/core/widgets/df_chrome.dart';
 import 'package:deepfitness/features/notifications/data/announcement_repository.dart';
 import 'package:deepfitness/features/notifications/presentation/announcements_controller.dart';
 import 'package:material_ui/material_ui.dart';
@@ -72,7 +73,7 @@ class AnnouncementsScreen extends ConsumerWidget {
 
     return Scaffold(
       backgroundColor: AppColors.surface,
-      appBar: AppBar(title: const Text('NOTICES')),
+      appBar: AppBar(title: const DfBrandTitle('NOTICES')),
       body: SafeArea(child: body),
     );
   }

@@ -28,7 +28,7 @@ class ClassDetailScreen extends ConsumerWidget {
 
     return Scaffold(
       backgroundColor: AppColors.surface,
-      appBar: AppBar(title: Text(groupClass.value?.title ?? 'Class')),
+      appBar: AppBar(title: DfBrandTitle(groupClass.value?.title ?? 'Class')),
       body: SafeArea(
         child: groupClass.when(
           loading: () => const Center(child: CircularProgressIndicator()),

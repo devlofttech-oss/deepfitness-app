@@ -1,6 +1,7 @@
 import 'package:deepfitness/app/colors.dart';
 import 'package:deepfitness/core/constants/app_constants.dart';
 import 'package:deepfitness/core/widgets/df_button.dart';
+import 'package:deepfitness/core/widgets/df_chrome.dart';
 import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -29,11 +30,7 @@ class RenewalScreen extends ConsumerWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Icon(
-                  Icons.card_membership_outlined,
-                  size: 56,
-                  color: AppColors.primaryContainer,
-                ),
+                const Center(child: DfAppLogo(size: 56, highQuality: true)),
                 const SizedBox(height: 24),
                 Text(
                   'YOUR MEMBERSHIP HAS LAPSED',

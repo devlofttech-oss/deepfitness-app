@@ -107,7 +107,7 @@ class _ExerciseScreenState extends ConsumerState<ExerciseScreen> {
     return Scaffold(
       backgroundColor: AppColors.surface,
       appBar: AppBar(
-        title: Text('EXERCISE ${plan.currentIndex + 1}'),
+        title: DfBrandTitle('EXERCISE ${plan.currentIndex + 1}'),
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: Insets.margin),

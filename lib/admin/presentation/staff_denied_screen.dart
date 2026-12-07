@@ -1,4 +1,5 @@
 import 'package:deepfitness/app/colors.dart';
+import 'package:deepfitness/core/widgets/df_chrome.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
@@ -29,11 +30,7 @@ class StaffOnlyMessage extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(
-              Icons.lock_outline,
-              size: 48,
-              color: AppColors.primaryContainer,
-            ),
+            const DfAppLogo(size: 56, highQuality: true),
             const SizedBox(height: 16),
             Text(
               'The dashboard is for staff',

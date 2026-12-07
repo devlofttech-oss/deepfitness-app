@@ -5,6 +5,7 @@ import 'package:deepfitness/core/models/member.dart';
 import 'package:deepfitness/core/repositories/repository_failure.dart';
 import 'package:deepfitness/core/utils/validators.dart';
 import 'package:deepfitness/core/widgets/df_button.dart';
+import 'package:deepfitness/core/widgets/df_chrome.dart';
 import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:deepfitness/features/profile/application/profile_controller.dart';
 import 'package:deepfitness/core/widgets/df_network_image.dart';
@@ -139,7 +140,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.surface,
-      appBar: AppBar(title: const Text('EDIT PROFILE')),
+      appBar: AppBar(title: const DfBrandTitle('EDIT PROFILE')),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(

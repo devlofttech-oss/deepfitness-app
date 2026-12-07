@@ -1,4 +1,5 @@
 import 'package:deepfitness/app/colors.dart';
+import 'package:deepfitness/core/widgets/df_chrome.dart';
 import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:deepfitness/features/splash/application/splash_gate.dart';
 import 'package:material_ui/material_ui.dart';
@@ -124,15 +125,6 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
                       const _LogoOrb(),
                       const SizedBox(height: 44),
                       const _BrandWordmark(),
-                      const SizedBox(height: 24),
-                      Text(
-                        'Ready to level up?',
-                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                          color: const Color(0xFF9F9F9F),
-                          fontWeight: FontWeight.w500,
-                          letterSpacing: 0,
-                        ),
-                      ),
                       const SizedBox(height: 36),
                       AnimatedBuilder(
                         animation: _progress,
@@ -251,6 +243,27 @@ class _HeroSplash extends StatelessWidget {
                   ),
                 ),
               ),
+              SafeArea(
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: Insets.xl),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const DfAppLogo(size: 40, highQuality: true),
+                        const SizedBox(width: Insets.md),
+                        Text(
+                          'DEEP FITNESS MYSORE',
+                          style: Theme.of(
+                            context,
+                          ).textTheme.headlineSmall?.copyWith(letterSpacing: 1.0),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             ],
           ),
         ),
@@ -295,13 +308,7 @@ class _LogoOrb extends StatelessWidget {
           ),
           Positioned(left: 58, top: 134, child: _Sparkle(size: 20)),
           Positioned(right: 62, top: 124, child: _Sparkle(size: 18)),
-          Image.asset(
-            'assets/logo.png',
-            width: 164,
-            height: 164,
-            fit: BoxFit.contain,
-            filterQuality: FilterQuality.high,
-          ),
+          const DfAppLogo(size: 164, highQuality: true),
         ],
       ),
     );
@@ -329,22 +336,25 @@ class _BrandWordmark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final style = Theme.of(context).textTheme.headlineMedium?.copyWith(
-      fontWeight: FontWeight.w400,
-      letterSpacing: 10,
+      fontWeight: FontWeight.w500,
+      letterSpacing: 5,
       color: AppColors.onSurface,
     );
-    return FittedBox(
-      fit: BoxFit.scaleDown,
-      child: RichText(
-        text: TextSpan(
-          style: style,
-          children: const [
-            TextSpan(text: 'DEEP '),
-            TextSpan(
-              text: 'FITNESS',
-              style: TextStyle(color: AppColors.primaryContainer),
-            ),
-          ],
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: Insets.lg),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: RichText(
+          text: TextSpan(
+            style: style,
+            children: const [
+              TextSpan(text: 'DEEP FITNESS '),
+              TextSpan(
+                text: 'MYSORE',
+                style: TextStyle(color: AppColors.primaryContainer),
+              ),
+            ],
+          ),
         ),
       ),
     );

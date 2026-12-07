@@ -1,6 +1,7 @@
 import 'package:deepfitness/app/colors.dart';
 import 'package:deepfitness/core/services/analytics_events.dart';
 import 'package:deepfitness/core/widgets/df_card.dart';
+import 'package:deepfitness/core/widgets/df_chrome.dart';
 import 'package:deepfitness/features/workout_report/data/report_repository.dart';
 import 'package:deepfitness/features/workout_report/domain/report_range.dart';
 import 'package:deepfitness/features/workout_report/domain/workout_report.dart';
@@ -50,7 +51,7 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
     return Scaffold(
       backgroundColor: AppColors.surface,
       appBar: AppBar(
-        title: const Text('YOUR PROGRESS'),
+        title: const DfBrandTitle('YOUR PROGRESS'),
         actions: [
           if (report.hasValue && !report.requireValue.isEmpty)
             IconButton(
@@ -58,7 +59,9 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
               tooltip: 'Share summary',
               onPressed: () => shareSummary(
                 boundaryKey: _summaryKey,
-                text: 'My Deep Fitness progress, ${range.label.toLowerCase()}.',
+                text:
+                    'My Deep Fitness Mysore progress, '
+                    '${range.label.toLowerCase()}.',
               ),
             ),
         ],
@@ -123,6 +126,29 @@ class ReportSummary extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          Row(
+            children: [
+              const DfAppLogo(size: 28),
+              const SizedBox(width: Insets.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'DEEP FITNESS MYSORE',
+                      style: Theme.of(context).textTheme.labelLarge,
+                    ),
+                    const DfLabel(
+                      'Progress summary',
+                      colour: AppColors.primaryContainer,
+                    ),
+                  ],
+                ),
+              ),
+              DfLabel(report.range.label),
+            ],
+          ),
+          const SizedBox(height: Insets.md),
           if (report.truncated) ...[
             DfCard(
               child: Text(

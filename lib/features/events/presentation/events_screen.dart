@@ -54,7 +54,7 @@ class _EventsScreenState extends ConsumerState<EventsScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.surface,
-      appBar: AppBar(title: const Text('EVENTS')),
+      appBar: AppBar(title: const DfBrandTitle('EVENTS')),
       body: SafeArea(
         child: Column(
           children: [

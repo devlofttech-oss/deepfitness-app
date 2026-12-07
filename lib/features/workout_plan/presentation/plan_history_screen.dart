@@ -1,5 +1,6 @@
 import 'package:deepfitness/app/colors.dart';
 import 'package:deepfitness/core/models/assigned_plan.dart';
+import 'package:deepfitness/core/widgets/df_chrome.dart';
 import 'package:deepfitness/features/workout_plan/application/assigned_plan_controller.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -17,7 +18,7 @@ class PlanHistoryScreen extends ConsumerWidget {
 
     return Scaffold(
       backgroundColor: AppColors.surface,
-      appBar: AppBar(title: const Text('PAST PLANS')),
+      appBar: AppBar(title: const DfBrandTitle('PAST PLANS')),
       body: SafeArea(
         child: history.when(
           loading: () => const Center(child: CircularProgressIndicator()),

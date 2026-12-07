@@ -24,7 +24,7 @@ class EventDetailScreen extends ConsumerWidget {
 
     return Scaffold(
       backgroundColor: AppColors.surface,
-      appBar: AppBar(title: Text(event.value?.title ?? 'Event')),
+      appBar: AppBar(title: DfBrandTitle(event.value?.title ?? 'Event')),
       body: SafeArea(
         child: event.when(
           loading: () => const Center(child: CircularProgressIndicator()),

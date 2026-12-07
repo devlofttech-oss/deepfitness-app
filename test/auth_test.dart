@@ -28,24 +28,6 @@ class _StubAuthController extends AuthController {
 }
 
 void main() {
-  group('normalizePhone', () {
-    test('leaves an international number alone', () {
-      expect(normalizePhone('+447700900123'), '+447700900123');
-    });
-
-    test('adds the default country code to a national number', () {
-      expect(normalizePhone('9876543210'), '+919876543210');
-    });
-
-    test('drops the trunk zero before adding the country code', () {
-      expect(normalizePhone('09876543210'), '+919876543210');
-    });
-
-    test('strips spaces, brackets and dashes', () {
-      expect(normalizePhone('(098) 7654-3210'), '+919876543210');
-    });
-  });
-
   group('Member.isLapsed', () {
     Member member({
       MembershipStatus status = MembershipStatus.active,
@@ -263,45 +245,49 @@ void main() {
     });
   });
 
-  group('SignInScreen email & signup UI', () {
-    testWidgets('opens on email tab by default and switches to signup/mobile', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        ProviderScope(
-          child: MaterialApp(theme: AppTheme.dark, home: const SignInScreen()),
-        ),
-      );
-      await tester.pumpAndSettle();
+  group('SignInScreen email-only UI', () {
+    testWidgets(
+      'shows only admin-provisioned email login and hides signup, reset, and mobile options',
+      (tester) async {
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              authServiceProvider.overrideWith(
+                (ref) => throw StateError('auth service must not be reached'),
+              ),
+            ],
+            child: MaterialApp(theme: AppTheme.dark, home: const SignInScreen()),
+          ),
+        );
+        await tester.pumpAndSettle();
 
-      expect(find.text('Email'), findsOneWidget);
-      expect(find.text('Password'), findsOneWidget);
-      expect(find.text('SIGN IN'), findsOneWidget);
+        expect(find.text('Email'), findsOneWidget);
+        expect(find.text('Password'), findsOneWidget);
+        expect(find.text('SIGN IN'), findsOneWidget);
 
-      // Client-side validation rejects empty submit without touching auth.
-      await tester.tap(find.text('SIGN IN'));
-      await tester.pumpAndSettle();
-      expect(find.text('Enter your email address.'), findsOneWidget);
-      expect(find.text('Enter your password.'), findsOneWidget);
+        // Self-signup, forgot password, and mobile OTP controls must be absent.
+        expect(find.text('NEW MEMBER? CREATE ACCOUNT'), findsNothing);
+        expect(find.text('CREATE ACCOUNT'), findsNothing);
+        expect(find.text('SIGN IN WITH MOBILE INSTEAD'), findsNothing);
+        expect(find.text('Forgot password?'), findsNothing);
+        expect(find.text('Athlete Portal'), findsNothing);
+        expect(find.text('ATHLETE PORTAL'), findsNothing);
+        expect(find.text('Full name'), findsNothing);
+        expect(find.text('Confirm password'), findsNothing);
+        expect(find.text('Mobile number'), findsNothing);
+        expect(find.text('GET VERIFICATION CODE'), findsNothing);
 
-      // Switch to Sign Up mode.
-      await tester.tap(find.text('NEW MEMBER? CREATE ACCOUNT'));
-      await tester.pumpAndSettle();
-      expect(find.text('Full name'), findsOneWidget);
-      expect(find.text('Confirm password'), findsOneWidget);
-      expect(find.text('CREATE ACCOUNT'), findsOneWidget);
-
-      // Mobile OTP toggle still works untouched.
-      final mobileToggle = find.text('SIGN IN WITH MOBILE INSTEAD');
-      await tester.ensureVisible(mobileToggle);
-      await tester.tap(mobileToggle);
-      await tester.pumpAndSettle();
-      expect(find.text('Mobile number'), findsOneWidget);
-      expect(find.text('GET VERIFICATION CODE'), findsOneWidget);
-    });
+        // Client-side validation rejects empty submit without touching auth.
+        await tester.tap(find.text('SIGN IN'));
+        await tester.pumpAndSettle();
+        expect(find.text('Enter your email address.'), findsOneWidget);
+        expect(find.text('Enter your password.'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
 
     testWidgets(
-      'signup blocks an invalid email and a short password before the network',
+      'login blocks an invalid email and a short password before the network',
       (tester) async {
         // Any read of the auth service means the form let a request through.
         await tester.pumpWidget(
@@ -319,18 +305,13 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('NEW MEMBER? CREATE ACCOUNT'));
-        await tester.pumpAndSettle();
-
         Finder field(String label) =>
             find.widgetWithText(TextFormField, label);
 
-        await tester.enterText(field('Full name'), 'Asha Rao');
         await tester.enterText(field('Email'), 'asha.example.com');
         await tester.enterText(field('Password'), '12345');
-        await tester.enterText(field('Confirm password'), '12345');
 
-        final submit = find.text('CREATE ACCOUNT');
+        final submit = find.text('SIGN IN');
         await tester.ensureVisible(submit);
         await tester.tap(submit);
         await tester.pumpAndSettle();
@@ -340,18 +321,6 @@ void main() {
           find.text('Password must be at least $kMinPasswordLength characters.'),
           findsOneWidget,
         );
-        expect(tester.takeException(), isNull);
-
-        // Mismatched confirmation is also caught on the device.
-        await tester.enterText(field('Email'), 'asha@example.com');
-        await tester.enterText(field('Password'), '123456');
-        await tester.enterText(field('Confirm password'), '654321');
-        await tester.ensureVisible(submit);
-        await tester.tap(submit);
-        await tester.pumpAndSettle();
-
-        expect(find.text('Enter a valid email address.'), findsNothing);
-        expect(find.text('Passwords do not match.'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );

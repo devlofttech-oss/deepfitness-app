@@ -1,5 +1,6 @@
 import 'package:deepfitness/app/colors.dart';
 import 'package:deepfitness/core/widgets/df_card.dart';
+import 'package:deepfitness/core/widgets/df_chrome.dart';
 import 'package:deepfitness/core/models/group_class.dart';
 import 'package:deepfitness/features/group_classes/presentation/book_class_tab.dart';
 import 'package:deepfitness/features/group_classes/presentation/classes_controller.dart';
@@ -33,7 +34,7 @@ class ClassesScreen extends ConsumerWidget {
 
     return Scaffold(
       backgroundColor: AppColors.surface,
-      appBar: AppBar(title: const Text('CLASSES')),
+      appBar: AppBar(title: const DfBrandTitle('CLASSES')),
       body: SafeArea(
         top: false,
         child: Column(

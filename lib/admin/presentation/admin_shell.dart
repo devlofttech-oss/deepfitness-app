@@ -1,6 +1,7 @@
 import 'package:deepfitness/admin/presentation/staff_denied_screen.dart';
 import 'package:deepfitness/app/colors.dart';
 import 'package:deepfitness/core/models/member.dart';
+import 'package:deepfitness/core/widgets/df_chrome.dart';
 import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:deepfitness/core/widgets/offline_banner.dart';
 import 'package:material_ui/material_ui.dart';
@@ -112,6 +113,8 @@ class AdminShell extends ConsumerWidget {
       );
     }
 
+    final extended = MediaQuery.sizeOf(context).width > 1100;
+
     return Scaffold(
       backgroundColor: AppColors.surface,
       body: OfflineBannerFrame(
@@ -119,16 +122,42 @@ class AdminShell extends ConsumerWidget {
           children: [
             NavigationRail(
               backgroundColor: AppColors.surfaceContainerLow,
-              extended: MediaQuery.sizeOf(context).width > 1100,
+              extended: extended,
               selectedIndex: _selectedIndex,
               onDestinationSelected: (index) =>
                   context.go(_destinations[index].path),
-              leading: const Padding(
-                padding: EdgeInsets.symmetric(vertical: 24),
-                child: Icon(
-                  Icons.shield_outlined,
-                  color: AppColors.primaryContainer,
-                ),
+              leading: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 20),
+                child: extended
+                    ? Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const DfAppLogo(size: 36),
+                            const SizedBox(width: Insets.sm),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  'DEEP FITNESS MYSORE',
+                                  style: Theme.of(context).textTheme.labelLarge
+                                      ?.copyWith(letterSpacing: 0.6),
+                                ),
+                                Text(
+                                  'STAFF PORTAL',
+                                  style: Theme.of(context).textTheme.labelSmall
+                                      ?.copyWith(
+                                        color: AppColors.primaryContainer,
+                                      ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      )
+                    : const DfAppLogo(size: 36),
               ),
               trailing: Expanded(
                 child: Align(

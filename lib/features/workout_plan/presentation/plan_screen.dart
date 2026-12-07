@@ -37,7 +37,7 @@ class PlanScreen extends ConsumerWidget {
     return Scaffold(
       backgroundColor: AppColors.surface,
       appBar: AppBar(
-        title: const Text('ALL WORKOUTS'),
+        title: const DfBrandTitle('ALL WORKOUTS'),
         actions: [
           IconButton(
             icon: const Icon(Icons.history),

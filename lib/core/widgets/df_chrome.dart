@@ -6,6 +6,87 @@ import 'package:deepfitness/core/widgets/df_card.dart';
 import 'package:deepfitness/core/widgets/df_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 
+/// The Deep Fitness Mysore emblem from `assets/logo.png`.
+///
+/// Clipped to its rounded-square contour so the source's black outer
+/// corners never show against lighter surface layers.
+class DfAppLogo extends StatelessWidget {
+  const DfAppLogo({
+    super.key,
+    this.size = 32,
+    this.radius,
+    this.semanticLabel,
+    this.highQuality = false,
+  });
+
+  final double size;
+  final double? radius;
+  final String? semanticLabel;
+  final bool highQuality;
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(radius ?? size * 0.18),
+      child: Image.asset(
+        'assets/logo.png',
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        semanticLabel: semanticLabel,
+        excludeFromSemantics: semanticLabel == null,
+        filterQuality: highQuality ? FilterQuality.high : FilterQuality.medium,
+      ),
+    );
+  }
+}
+
+/// An AppBar title pairing [DfAppLogo] with the Deep Fitness Mysore brand
+/// label and the screen's title.
+class DfBrandTitle extends StatelessWidget {
+  const DfBrandTitle(this.title, {super.key, this.logoSize = 30});
+
+  final String title;
+  final double logoSize;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context).textTheme;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        DfAppLogo(size: logoSize),
+        const SizedBox(width: Insets.sm),
+        Flexible(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'DEEP FITNESS MYSORE',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.labelSmall?.copyWith(
+                  fontSize: 10,
+                  height: 1.15,
+                  color: AppColors.primaryContainer,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.headlineSmall?.copyWith(height: 1.15),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 /// The app bar used across the member screens: the wordmark on the left,
 /// notices and the member's avatar on the right.
 class DfBrandBar extends StatelessWidget implements PreferredSizeWidget {
@@ -35,40 +116,17 @@ class DfBrandBar extends StatelessWidget implements PreferredSizeWidget {
       title: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            width: 32,
-            height: 32,
-            decoration: BoxDecoration(
-              color: AppColors.primaryContainer,
-              borderRadius: BorderRadius.circular(Radii.sm),
-            ),
-            alignment: Alignment.center,
-            child: Text(
-              'D',
-              style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                color: AppColors.onPrimaryContainer,
-              ),
-            ),
-          ),
+          const DfAppLogo(size: 32),
           const SizedBox(width: Insets.sm),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                'DEEP FITNESS',
-                style: Theme.of(
-                  context,
-                ).textTheme.headlineSmall?.copyWith(letterSpacing: 0.6),
-              ),
-              Text(
-                'MYSORE',
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: AppColors.primaryContainer,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
+          Flexible(
+            child: Text(
+              'DEEP FITNESS MYSORE',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(
+                context,
+              ).textTheme.headlineSmall?.copyWith(letterSpacing: 0.6),
+            ),
           ),
         ],
       ),

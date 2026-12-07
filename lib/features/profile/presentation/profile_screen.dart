@@ -24,7 +24,7 @@ class ProfileScreen extends ConsumerWidget {
 
     return Scaffold(
       backgroundColor: AppColors.surface,
-      appBar: AppBar(title: const Text('PROFILE')),
+      appBar: AppBar(title: const DfBrandTitle('PROFILE')),
       body: member == null
           ? const Center(child: CircularProgressIndicator())
           : SafeArea(

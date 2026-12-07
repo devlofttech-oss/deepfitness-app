@@ -9,12 +9,10 @@ import 'package:deepfitness/admin/presentation/admin_plans_screen.dart';
 import 'package:deepfitness/admin/presentation/admin_shell.dart';
 import 'package:deepfitness/admin/presentation/staff_denied_screen.dart';
 import 'package:deepfitness/core/models/member.dart';
-import 'package:deepfitness/core/services/auth_service.dart';
 import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:deepfitness/features/auth/presentation/onboarding_screen.dart';
 import 'package:deepfitness/features/auth/presentation/renewal_screen.dart';
 import 'package:deepfitness/features/auth/presentation/sign_in_screen.dart';
-import 'package:deepfitness/features/auth/presentation/verify_code_screen.dart';
 import 'package:deepfitness/features/events/presentation/event_detail_screen.dart';
 import 'package:deepfitness/features/events/presentation/events_screen.dart';
 import 'package:deepfitness/features/group_classes/presentation/class_detail_screen.dart';
@@ -75,7 +73,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
 
       final value = session.value;
       final stage = value?.stage ?? AuthStage.signedOut;
-      final isSignInRoute = path == '/sign-in' || path == '/verify';
+      final isSignInRoute = path == '/sign-in';
 
       switch (stage) {
         case AuthStage.signedOut:
@@ -116,11 +114,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/sign-in',
         pageBuilder: (context, state) => _fadeIn(state, const SignInScreen()),
-      ),
-      GoRoute(
-        path: '/verify',
-        builder: (context, state) =>
-            VerifyCodeScreen(pending: state.extra! as PendingVerification),
       ),
       GoRoute(
         path: '/onboarding',
