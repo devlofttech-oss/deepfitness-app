@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:deepfitness/admin/presentation/admin_announcements_screen.dart';
 import 'package:deepfitness/admin/presentation/admin_classes_screen.dart';
 import 'package:deepfitness/admin/presentation/admin_events_screen.dart';
@@ -9,26 +9,41 @@ import 'package:deepfitness/admin/presentation/admin_plans_screen.dart';
 import 'package:deepfitness/admin/presentation/admin_shell.dart';
 import 'package:deepfitness/admin/presentation/staff_denied_screen.dart';
 import 'package:deepfitness/core/models/member.dart';
-import 'package:deepfitness/core/services/auth_service.dart';
 import 'package:deepfitness/features/auth/application/auth_controller.dart';
-import 'package:deepfitness/features/auth/presentation/onboarding_screen.dart';
+import 'package:deepfitness/features/auth/presentation/body_goal_screen.dart';
+import 'package:deepfitness/features/auth/presentation/change_password_screen.dart';
 import 'package:deepfitness/features/auth/presentation/renewal_screen.dart';
 import 'package:deepfitness/features/auth/presentation/sign_in_screen.dart';
-import 'package:deepfitness/features/auth/presentation/verify_code_screen.dart';
 import 'package:deepfitness/features/events/presentation/event_detail_screen.dart';
 import 'package:deepfitness/features/events/presentation/events_screen.dart';
 import 'package:deepfitness/features/group_classes/presentation/class_detail_screen.dart';
 import 'package:deepfitness/features/group_classes/presentation/classes_screen.dart';
+import 'package:deepfitness/features/group_classes/presentation/my_bookings_screen.dart';
+import 'package:deepfitness/features/group_classes/presentation/video_player_screen.dart';
 import 'package:deepfitness/features/notifications/presentation/announcements_screen.dart';
 import 'package:deepfitness/features/home/presentation/home_screen.dart';
+import 'package:deepfitness/features/info/presentation/feedback_screen.dart';
+import 'package:deepfitness/features/info/presentation/gym_info_screen.dart';
+import 'package:deepfitness/features/info/presentation/help_faq_screen.dart';
 import 'package:deepfitness/features/profile/presentation/edit_profile_screen.dart';
+import 'package:deepfitness/features/profile/presentation/membership_card_screen.dart';
 import 'package:deepfitness/features/profile/presentation/profile_screen.dart';
+import 'package:deepfitness/features/profile/presentation/refer_friend_screen.dart';
+import 'package:deepfitness/features/profile/presentation/settings_screen.dart';
 import 'package:deepfitness/features/shell/presentation/member_shell.dart';
 import 'package:deepfitness/features/splash/application/splash_gate.dart';
 import 'package:deepfitness/features/splash/presentation/splash_screen.dart';
-import 'package:deepfitness/features/workout_plan/presentation/exercise_screen.dart';
-import 'package:deepfitness/features/workout_plan/presentation/plan_history_screen.dart';
-import 'package:deepfitness/features/workout_plan/presentation/plan_screen.dart';
+import 'package:deepfitness/features/workout_plan/presentation/active_workout_screen.dart';
+import 'package:deepfitness/features/workout_plan/presentation/exercise_v2_screen.dart';
+import 'package:deepfitness/features/workout_plan/presentation/plan_complete_screen.dart';
+import 'package:deepfitness/features/workout_plan/presentation/plan_history_v2_screen.dart';
+import 'package:deepfitness/features/workout_plan/presentation/plan_v2_screen.dart';
+import 'package:deepfitness/features/progress/presentation/badges_screen.dart';
+import 'package:deepfitness/features/progress/presentation/leaderboard_screen.dart';
+import 'package:deepfitness/features/progress/presentation/personal_bests_screen.dart';
+import 'package:deepfitness/features/progress/presentation/progress_photos_screen.dart';
+import 'package:deepfitness/features/progress/presentation/weight_log_screen.dart';
+import 'package:deepfitness/features/workout_plan/presentation/skip_reason_screen.dart';
 import 'package:deepfitness/features/workout_report/presentation/report_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -42,14 +57,15 @@ const staffDeniedPath = '/staff-denied';
 /// A prefix check alone would also match `/admin-anything`.
 bool isAdminPath(String path) => path == '/admin' || path.startsWith('/admin/');
 
-/// Sends a non-staff role away from the dashboard.
+/// Sends a non-admin role away from the dashboard.
 ///
-/// Returns [staffDeniedPath] for a dashboard path when [role] is not a
-/// trainer or admin, and null otherwise, including on the denied page
-/// itself. Trainers pass, not only admins.
+/// Returns [staffDeniedPath] for a dashboard path when [role] is not an
+/// admin, and null otherwise, including on the denied page itself.
 String? staffGate(String path, UserRole role) {
   if (path == staffDeniedPath) return null;
-  if (isAdminPath(path) && !role.isStaff) return staffDeniedPath;
+  if (isAdminPath(path) && !isWebPortalRoleAllowed(role)) {
+    return staffDeniedPath;
+  }
   return null;
 }
 
@@ -75,13 +91,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
 
       final value = session.value;
       final stage = value?.stage ?? AuthStage.signedOut;
-      final isSignInRoute = path == '/sign-in' || path == '/verify';
+      final isSignInRoute = path == '/sign-in';
 
       switch (stage) {
         case AuthStage.signedOut:
           return isSignInRoute ? null : '/sign-in';
-        case AuthStage.needsProfile:
-          return path == '/onboarding' ? null : '/onboarding';
+        case AuthStage.needsPasswordChange:
+          return path == '/change-password' ? null : '/change-password';
         case AuthStage.ready:
           final role = value?.role ?? UserRole.member;
 
@@ -92,15 +108,22 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           final denied = staffGate(path, role);
           if (denied != null) return denied;
           if (path == staffDeniedPath) {
-            return role.isStaff ? '/admin/members' : null;
+            return isWebPortalRoleAllowed(role) ? '/admin/members' : null;
           }
 
-          // Staff land on the dashboard.
-          if (role.isStaff && !isAdminPath(path)) return '/admin/members';
+          // Admins land on the dashboard.
+          if (isWebPortalRoleAllowed(role) && !isAdminPath(path)) {
+            return '/admin/members';
+          }
+
+          if (value?.needsProfileCompletion == true) {
+            return path == '/profile-setup' ? null : '/profile-setup';
+          }
 
           final isLapsed = value?.isLapsed ?? false;
           if (isSignInRoute ||
-              path == '/onboarding' ||
+              path == '/change-password' ||
+              path == '/profile-setup' ||
               path == '/splash' ||
               (path == '/renew' && !isLapsed)) {
             return '/';
@@ -118,13 +141,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         pageBuilder: (context, state) => _fadeIn(state, const SignInScreen()),
       ),
       GoRoute(
-        path: '/verify',
-        builder: (context, state) =>
-            VerifyCodeScreen(pending: state.extra! as PendingVerification),
+        path: '/change-password',
+        builder: (context, state) => const ChangePasswordScreen(),
       ),
       GoRoute(
-        path: '/onboarding',
-        builder: (context, state) => const OnboardingScreen(),
+        path: '/profile-setup',
+        builder: (context, state) => const BodyGoalScreen(),
       ),
       GoRoute(
         path: '/renew',
@@ -143,15 +165,42 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: '/plan',
-            builder: (context, state) => const PlanScreen(),
+            builder: (context, state) => const PlanV2Screen(),
           ),
           GoRoute(
             path: '/classes',
             builder: (context, state) => const ClassesScreen(),
           ),
           GoRoute(
+            path: '/classes/bookings',
+            builder: (context, state) => const MyBookingsScreen(),
+          ),
+          GoRoute(
+            path: '/on-demand',
+            builder: (context, state) =>
+                const ClassesScreen(initialTab: ClassesTab.videos),
+          ),
+          GoRoute(
             path: '/events',
             builder: (context, state) => const EventsScreen(),
+          ),
+          GoRoute(
+            path: '/reports',
+            builder: (context, state) => const ReportScreen(),
+          ),
+          GoRoute(path: '/progress', redirect: (_, _) => '/reports'),
+          // Progress pages the designs show with the tab bar still in place.
+          GoRoute(
+            path: '/personal-bests',
+            builder: (context, state) => const PersonalBestsScreen(),
+          ),
+          GoRoute(
+            path: '/badges',
+            builder: (context, state) => const BadgesScreen(),
+          ),
+          GoRoute(
+            path: '/leaderboard',
+            builder: (context, state) => const LeaderboardScreen(),
           ),
           GoRoute(
             path: '/profile',
@@ -164,12 +213,33 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const EditProfileScreen(),
       ),
       GoRoute(
+        path: '/plan/active',
+        builder: (context, state) => const ActiveWorkoutScreen(),
+      ),
+      GoRoute(
         path: '/plan/exercise',
-        builder: (context, state) => const ExerciseScreen(),
+        builder: (context, state) {
+          final extra = state.extra;
+          if (extra is ({int index, bool fromActive})) {
+            return ExerciseV2Screen(
+              exerciseIndex: extra.index,
+              returnToActiveOnStart: extra.fromActive,
+            );
+          }
+          return ExerciseV2Screen(exerciseIndex: extra is int ? extra : null);
+        },
+      ),
+      GoRoute(
+        path: '/plan/skip',
+        builder: (context, state) => const SkipReasonScreen(),
+      ),
+      GoRoute(
+        path: '/plan/complete',
+        builder: (context, state) => const PlanCompleteScreen(),
       ),
       GoRoute(
         path: '/plan/history',
-        builder: (context, state) => const PlanHistoryScreen(),
+        builder: (context, state) => const PlanHistoryV2Screen(),
       ),
       ShellRoute(
         builder: (context, state, child) =>
@@ -211,6 +281,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const StaffDeniedScreen(),
       ),
       GoRoute(
+        path: '/classes/video/:classId',
+        builder: (context, state) =>
+            VideoPlayerScreen(classId: state.pathParameters['classId']!),
+      ),
+      GoRoute(
         path: '/classes/:classId',
         builder: (context, state) =>
             ClassDetailScreen(classId: state.pathParameters['classId']!),
@@ -220,13 +295,45 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const AnnouncementsScreen(),
       ),
       GoRoute(
+        path: '/notifications',
+        builder: (context, state) => const AnnouncementsScreen(),
+      ),
+      GoRoute(
+        path: '/membership-card',
+        builder: (context, state) => const MembershipCardScreen(),
+      ),
+      GoRoute(
+        path: '/weight-log',
+        builder: (context, state) => const WeightLogScreen(),
+      ),
+      GoRoute(
+        path: '/progress-photos',
+        builder: (context, state) => const ProgressPhotosScreen(),
+      ),
+      GoRoute(
+        path: '/settings',
+        builder: (context, state) => const SettingsScreen(),
+      ),
+      GoRoute(
+        path: '/gym-info',
+        builder: (context, state) => const GymInfoScreen(),
+      ),
+      GoRoute(
+        path: '/help-faq',
+        builder: (context, state) => const HelpFaqScreen(),
+      ),
+      GoRoute(
+        path: '/feedback',
+        builder: (context, state) => const FeedbackScreen(),
+      ),
+      GoRoute(
+        path: '/refer-friend',
+        builder: (context, state) => const ReferFriendScreen(),
+      ),
+      GoRoute(
         path: '/events/:eventId',
         builder: (context, state) =>
             EventDetailScreen(eventId: state.pathParameters['eventId']!),
-      ),
-      GoRoute(
-        path: '/reports',
-        builder: (context, state) => const ReportScreen(),
       ),
     ],
   );

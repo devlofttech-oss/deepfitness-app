@@ -7,6 +7,7 @@ import {
   classReminderMinutes,
   reminderDue,
   reminderMinutes,
+  shouldNotifyEventFillingUp,
 } from "./event_rules";
 
 const MINUTE = 60_000;
@@ -73,4 +74,24 @@ test("a class session is reminded two hours ahead unless staff set otherwise", (
   assert.equal(reminderDue(start, offset, start - 120 * MINUTE), true);
   assert.equal(reminderDue(start, offset, start - 1 * MINUTE), true);
   assert.equal(reminderDue(start, offset, start), false);
+});
+
+test("rsvpCount and fillingUpNotifiedAt do not count as member-facing edits", () => {
+  const before = { title: "Open day", rsvpCount: 5 };
+  assert.deepEqual(
+    changedEventFields(before, {
+      ...before,
+      rsvpCount: 24,
+      fillingUpNotifiedAt: new Date(),
+    }),
+    []
+  );
+});
+
+test("filling-up threshold triggers once at 80 percent when capacity is finite", () => {
+  assert.equal(shouldNotifyEventFillingUp(23, 30, null), false);
+  assert.equal(shouldNotifyEventFillingUp(24, 30, null), true);
+  assert.equal(shouldNotifyEventFillingUp(30, 30, null), false);
+  assert.equal(shouldNotifyEventFillingUp(24, 30, new Date()), false);
+  assert.equal(shouldNotifyEventFillingUp(24, null, null), false);
 });

@@ -1,11 +1,11 @@
 {
-    "name": "deepfitness",
-    "short_name": "deepfitness",
+    "name": "Deep Fitness Mysore",
+    "short_name": "Deep Fitness Mysore",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#121315",
+    "theme_color": "#121315",
+    "description": "Deep Fitness Mysore athlete & staff coaching portal.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

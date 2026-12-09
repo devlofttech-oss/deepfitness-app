@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:deepfitness/core/models/member.dart';
 import 'package:deepfitness/core/repositories/repository_failure.dart';
 import 'package:deepfitness/core/services/auth_service.dart';
 import 'package:deepfitness/core/services/storage_service.dart';
@@ -40,6 +41,10 @@ class ProfileController extends AsyncNotifier<void> {
     String? email,
     Uint8List? photoBytes,
     String? currentPassword,
+    String? goal,
+    double? heightCm,
+    double? currentWeight,
+    EmergencyContact? emergencyContact,
   }) async {
     final session = ref.read(authControllerProvider).value;
     final authService = ref.read(authServiceProvider);
@@ -87,6 +92,10 @@ class ProfileController extends AsyncNotifier<void> {
             phone: phone,
             email: firestoreEmail,
             photoUrl: photoUrl,
+            goal: goal,
+            heightCm: heightCm,
+            currentWeight: currentWeight,
+            emergencyContact: emergencyContact,
           );
 
       await authService.updateDisplayName(trimmedName);

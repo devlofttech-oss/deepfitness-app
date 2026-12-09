@@ -127,3 +127,34 @@ class BookingController extends AsyncNotifier<void> {
     return !state.hasError;
   }
 }
+
+/// Live stream of all group classes (used for category/level metadata & On-Demand).
+final watchClassesProvider = StreamProvider<List<GroupClass>>((ref) {
+  return ref.watch(groupClassRepositoryProvider).watchClasses();
+});
+
+/// All bookings for the signed-in member (upcoming, waitlisted, past, cancelled).
+final allMyBookingsProvider = StreamProvider<List<Booking>>((ref) {
+  final memberId = ref.watch(authControllerProvider).value?.member?.id;
+  if (memberId == null) return Stream.value(const []);
+  return ref.watch(bookingRepositoryProvider).watchAllMyBookings(memberId);
+});
+
+/// Saved on-demand class IDs for the signed-in member.
+final savedVideoIdsProvider = StreamProvider<Set<String>>((ref) {
+  final memberId = ref.watch(authControllerProvider).value?.member?.id;
+  if (memberId == null) return Stream.value(const <String>{});
+  return ref
+      .watch(groupClassRepositoryProvider)
+      .watchSavedVideos(memberId)
+      .map((items) => {for (final item in items) item.classId});
+});
+
+/// Per-class playback resume progress keyed by `classId`.
+final videoProgressMapProvider = StreamProvider<Map<String, VideoProgress>>((
+  ref,
+) {
+  final memberId = ref.watch(authControllerProvider).value?.member?.id;
+  if (memberId == null) return Stream.value(const <String, VideoProgress>{});
+  return ref.watch(groupClassRepositoryProvider).watchVideoProgress(memberId);
+});

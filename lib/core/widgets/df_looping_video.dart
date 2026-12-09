@@ -1,5 +1,5 @@
 import 'package:deepfitness/core/widgets/df_network_image.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:video_player/video_player.dart';
 
 /// Makes the player for a URL. Replaced in tests, where there is no

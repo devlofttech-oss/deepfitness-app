@@ -169,19 +169,15 @@ describe('members', () => {
     );
   });
 
-  test('a first sign-in creates its own profile before the claim lands', async () => {
-    // onMemberCreate sets the role claim, but the app may reach the
-    // onboarding write first. If this failed, a new member would be
-    // stuck on the onboarding screen.
-    await assertSucceeds(
+  test('a self sign-up cannot create its own profile', async () => {
+    // Members are created only by an admin. A token from the Auth REST
+    // API, with no claim and no document, writes nothing.
+    await assertFails(
       setDoc(doc(asClaimless(env, 'new-1'), 'members/new-1'), {
         name: 'New person',
       }),
     );
-  });
-
-  test('the real onboarding write (name, email, updatedAt) is allowed', async () => {
-    await assertSucceeds(
+    await assertFails(
       setDoc(
         doc(asClaimless(env, 'new-3'), 'members/new-3'),
         { name: 'New', email: 'a@b.co', updatedAt: new Date() },
@@ -190,13 +186,76 @@ describe('members', () => {
     );
   });
 
-  test('the old onboarding write with joinedAt/createdAt is rejected', async () => {
+  test('a member with a claim cannot create a profile either', async () => {
     await assertFails(
-      setDoc(doc(asClaimless(env, 'new-4'), 'members/new-4'), {
-        name: 'New',
-        joinedAt: new Date(),
-        createdAt: new Date(),
+      setDoc(doc(asMember(env, 'member-5'), 'members/member-5'), {
+        name: 'Second me',
       }),
+    );
+  });
+
+  test('an admin creates a member', async () => {
+    await assertSucceeds(
+      setDoc(doc(asAdmin(env), 'members/member-6'), { name: 'Made by admin' }),
+    );
+  });
+
+  test('a self sign-up reads nothing a member can read', async () => {
+    await seed(env, async (db) => {
+      await setDoc(doc(db, 'exercises/ex-1'), { name: 'Squat' });
+      await setDoc(doc(db, 'events/evt-1'), { title: 'Run' });
+      await setDoc(doc(db, 'class_sessions/s-1'), { classTitle: 'Bell' });
+    });
+    const stranger = asClaimless(env, 'new-7');
+    await assertFails(getDoc(doc(stranger, 'exercises/ex-1')));
+    await assertFails(getDoc(doc(stranger, 'events/evt-1')));
+    await assertFails(getDoc(doc(stranger, 'class_sessions/s-1')));
+  });
+
+  test('a self sign-up cannot log a workout or RSVP', async () => {
+    const { addDoc, collection } = await import('firebase/firestore');
+    const stranger = asClaimless(env, 'new-8');
+    await assertFails(
+      addDoc(collection(stranger, 'completion_logs'), {
+        memberId: 'new-8',
+        exerciseName: 'Squat',
+        setsDone: 3,
+        skipped: false,
+      }),
+    );
+    await assertFails(
+      setDoc(doc(stranger, 'event_rsvps/evt-1_new-8'), {
+        eventId: 'evt-1',
+        memberId: 'new-8',
+      }),
+    );
+  });
+
+  test('an older account with a document but no claim still signs in', async () => {
+    await seed(env, async (db) => {
+      await setDoc(doc(db, 'members/legacy-1'), { name: 'Old', deletedAt: null });
+      await setDoc(doc(db, 'exercises/ex-1'), { name: 'Squat' });
+    });
+    await assertSucceeds(getDoc(doc(asClaimless(env, 'legacy-1'), 'exercises/ex-1')));
+    await assertSucceeds(getDoc(doc(asClaimless(env, 'legacy-1'), 'members/legacy-1')));
+  });
+
+  test('nobody reads or writes an invite marker', async () => {
+    await seed(env, (db) => setDoc(doc(db, 'member_invites/member-1'), { createdBy: 'admin-1' }));
+    await assertFails(getDoc(doc(asMember(env), 'member_invites/member-1')));
+    await assertFails(getDoc(doc(asAdmin(env), 'member_invites/member-1')));
+    await assertFails(setDoc(doc(asAdmin(env), 'member_invites/x'), { createdBy: 'a' }));
+  });
+
+  test('a member clears their own password flag but cannot set it', async () => {
+    await seed(env, (db) =>
+      updateDoc(doc(db, 'members/member-1'), { mustChangePassword: true }),
+    );
+    await assertSucceeds(
+      updateDoc(doc(asMember(env), 'members/member-1'), { mustChangePassword: false }),
+    );
+    await assertFails(
+      updateDoc(doc(asMember(env), 'members/member-1'), { mustChangePassword: true }),
     );
   });
 
@@ -276,5 +335,59 @@ describe('members', () => {
         position: 0,
       }),
     );
+  });
+
+  test('a member updates all allowed v2 profile and settings fields', async () => {
+    const db = asMember(env);
+    await assertSucceeds(
+      updateDoc(doc(db, 'members/member-1'), {
+        goal: 'build_muscle',
+        heightCm: 175,
+        currentWeight: 72.5,
+        emergencyContact: {
+          name: 'Priya',
+          relationship: 'Sister',
+          phone: '+919800000000',
+        },
+        preferredUnit: 'lb',
+        themeMode: 'light',
+        notificationPrefs: {
+          reminders: true,
+          announcements: false,
+          leaderboard: true,
+        },
+        notificationsEnabled: true,
+        showOnLeaderboard: true,
+        profileCompletedAt: new Date(),
+        updatedAt: new Date(),
+      }),
+    );
+  });
+
+  test('a member cannot edit staff-owned v2 fields or invalid enum values', async () => {
+    const db = asMember(env);
+    for (const bad of [
+      { memberNumber: 9999 },
+      { planLabel: 'Lifetime VIP' },
+      { referralCode: 'FREE100' },
+      { trainerId: 'trainer-1' },
+      { trainerName: 'Coach' },
+      { role: 'admin' },
+      { unknownField: 'hack' },
+      { preferredUnit: 'stone' },
+      { themeMode: 'neon' },
+      { showOnLeaderboard: 'yes' },
+      { emergencyContact: { name: 'A', hack: true } },
+      { notificationPrefs: { reminders: true, extra: false } },
+    ]) {
+      await assertFails(updateDoc(doc(db, 'members/member-1'), bad));
+    }
+  });
+
+  test('nobody reads or writes config/counters from a client', async () => {
+    await seed(env, (db) => setDoc(doc(db, 'config/counters'), { memberNumber: 1005 }));
+    await assertFails(getDoc(doc(asMember(env), 'config/counters')));
+    await assertFails(getDoc(doc(asAdmin(env), 'config/counters')));
+    await assertFails(setDoc(doc(asAdmin(env), 'config/counters'), { memberNumber: 1 }));
   });
 });

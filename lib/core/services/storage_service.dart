@@ -58,4 +58,42 @@ class StorageService {
       throw RepositoryFailure.fromFirestore(error);
     }
   }
+
+  /// Uploads a private progress photo under `members/$uid/progress/$photoId.jpg`
+  /// and returns the storage path (never a long-lived public token URL).
+  Future<String> uploadProgressPhoto({
+    required String uid,
+    required String photoId,
+    required Uint8List bytes,
+  }) async {
+    try {
+      final resized = await resizeForUpload(bytes);
+      final storagePath = 'members/$uid/progress/$photoId.jpg';
+      final ref = _storage.ref(storagePath);
+      await ref.putData(resized, SettableMetadata(contentType: 'image/jpeg'));
+      return storagePath;
+    } on FirebaseException catch (error) {
+      throw RepositoryFailure.fromFirestore(error);
+    }
+  }
+
+  /// Resolves a signed download URL for an owner-only Storage object path.
+  Future<String> getDownloadUrl(String storagePath) async {
+    try {
+      return await _storage.ref(storagePath).getDownloadURL();
+    } on FirebaseException catch (error) {
+      throw RepositoryFailure.fromFirestore(error);
+    }
+  }
+
+  /// Deletes an object at [storagePath], ignoring missing-object errors so
+  /// metadata cleanup can still complete if the file was already removed.
+  Future<void> deleteFile(String storagePath) async {
+    try {
+      await _storage.ref(storagePath).delete();
+    } on FirebaseException catch (error) {
+      if (error.code == 'object-not-found') return;
+      throw RepositoryFailure.fromFirestore(error);
+    }
+  }
 }

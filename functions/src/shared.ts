@@ -10,6 +10,11 @@ import {
   staleTokensByMember,
   type TokenTarget,
 } from "./push_batches";
+import {
+  type NotificationCategory,
+  resolveNotificationCategory,
+  shouldDeliverPush,
+} from "./notification_prefs";
 
 initializeApp();
 
@@ -19,6 +24,12 @@ export const messaging = getMessaging();
 
 export const Collections = {
   members: "members",
+  /**
+   * One marker per account an admin (or a staff tool) created, written
+   * before the Auth user exists. onMemberCreate deletes any Auth user that
+   * has neither this nor a member document: a self sign-up.
+   */
+  memberInvites: "member_invites",
   exercises: "exercises",
   workoutPlans: "workout_plans",
   assignedPlans: "assigned_plans",
@@ -36,6 +47,15 @@ export const Collections = {
   /** One member's in-app inbox; written only here, with the Admin SDK. */
   notifications: "notifications",
   videoReports: "video_reports",
+  measurements: "measurements",
+  memberStats: "member_stats",
+  leaderboards: "leaderboards",
+  exerciseNotes: "exercise_notes",
+  progressPhotos: "progress_photos",
+  feedback: "feedback",
+  staffDirectory: "staff_directory",
+  savedVideos: "saved_videos",
+  videoProgress: "video_progress",
   config: "config",
 } as const;
 
@@ -146,6 +166,9 @@ export interface PushOptions {
    * Defaults to false: reminders, nudges and announcements honour the toggle.
    */
   essential?: boolean;
+
+  /** Preference category checked on `members/{uid}.notificationPrefs`. */
+  category?: NotificationCategory;
 }
 
 /** The topic every signed-in device subscribes to; audience "all". */
@@ -158,13 +181,15 @@ function inboxRow(
   memberId: string,
   notification: Notification,
   data: Record<string, string>,
-  essential: boolean
+  essential: boolean,
+  category?: NotificationCategory
 ) {
   return {
     memberId,
     title: notification.title,
     body: notification.body,
     type: data.type ?? "general",
+    category: resolveNotificationCategory(category, essential),
     route: data.route ?? "/notices",
     essential,
     readAt: null,
@@ -190,14 +215,16 @@ export async function pushToMember(
 ): Promise<number> {
   const doc = await db.collection(Collections.members).doc(memberId).get();
   const member = doc.data();
-  if (!member) return 0;
+  // A closed account gets nothing, not even an inbox row: a trigger that
+  // runs after deleteOwnAccount must not leave the member's data behind.
+  if (!member || member.deletedAt != null) return 0;
 
   const essential = options.essential === true;
   const row = await db
     .collection(Collections.notifications)
-    .add(inboxRow(memberId, notification, data, essential));
+    .add(inboxRow(memberId, notification, data, essential, options.category));
 
-  if (member.notificationsEnabled === false && !essential) return 0;
+  if (!shouldDeliverPush(member, options.category, essential)) return 0;
 
   const tokens: string[] = Array.isArray(member.fcmTokens)
     ? member.fcmTokens
@@ -237,12 +264,15 @@ export async function pushToMembers(
     const batch = db.batch();
     for (const doc of docs) {
       const member = doc.data();
-      if (!member) continue;
+      if (!member || member.deletedAt != null) continue;
       const row = db.collection(Collections.notifications).doc();
-      batch.set(row, inboxRow(doc.id, notification, data, essential));
+      batch.set(
+        row,
+        inboxRow(doc.id, notification, data, essential, options.category)
+      );
       notificationIds.set(doc.id, row.id);
 
-      if (member.notificationsEnabled === false && !essential) continue;
+      if (!shouldDeliverPush(member, options.category, essential)) continue;
       const tokens: unknown[] = Array.isArray(member.fcmTokens) ? member.fcmTokens : [];
       for (const token of tokens) {
         if (typeof token === "string") targets.push({ token, memberId: doc.id });

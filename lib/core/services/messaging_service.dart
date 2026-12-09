@@ -40,16 +40,24 @@ class MessagingService {
   ///
   /// `arrayUnion` means a second sign-in on the same device does not
   /// duplicate the token, and a member signed in on two devices keeps both.
-  Future<void> registerToken(String memberId) async {
+  Future<void> registerToken(
+    String memberId, {
+    bool announcementsEnabled = true,
+  }) async {
     final token = await _messaging.getToken();
     if (token == null) return;
     await _firestore.collection(Collections.members).doc(memberId).set({
       'fcmTokens': FieldValue.arrayUnion([token]),
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
-    // Topic membership follows sign-in, not membership status.
-    await _topic(subscribe: true);
+    // Topic membership follows the announcements preference on mobile.
+    await _topic(subscribe: announcementsEnabled);
   }
+
+  /// Subscribes to or unsubscribes from the broadcast announcements topic so
+  /// turning Announcements off in Settings stops `members-all` pushes too.
+  Future<void> syncAnnouncementsTopic(bool subscribed) =>
+      _topic(subscribe: subscribed);
 
   /// Joins or leaves the all-members topic. The web SDK has no topics,
   /// and a failure here must never block sign-in or sign-out: the

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, test } from 'vitest';
 import { assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { getBytes, ref, uploadBytes } from 'firebase/storage';
+import { deleteObject, getBytes, ref, uploadBytes } from 'firebase/storage';
 import { createTestEnv } from './helpers.js';
 
 let env;
@@ -62,6 +62,49 @@ describe('class imagery (classes/)', () => {
   test('an unknown top-level path is still denied to staff', async () => {
     await assertFails(
       uploadBytes(ref(storageAs('admin'), 'anything/else.png'), png, image),
+    );
+  });
+});
+
+describe('private progress photos (members/{uid}/progress/)', () => {
+  test('owner can upload, read, and delete their own progress photo', async () => {
+    const ownerRef = ref(storageAs('member', 'member-1'), 'members/member-1/progress/p1.png');
+    await assertSucceeds(uploadBytes(ownerRef, png, image));
+    await assertSucceeds(getBytes(ownerRef));
+    await assertSucceeds(deleteObject(ownerRef));
+  });
+
+  test('non-images are rejected', async () => {
+    await assertFails(
+      uploadBytes(
+        ref(storageAs('member', 'member-1'), 'members/member-1/progress/notes.txt'),
+        png,
+        { contentType: 'text/plain' },
+      ),
+    );
+  });
+
+  test('other members, trainers, admins, and anon cannot read, upload, or delete', async () => {
+    await env.withSecurityRulesDisabled((context) =>
+      uploadBytes(ref(context.storage(), 'members/member-1/progress/p1.png'), png, image),
+    );
+    await assertFails(
+      getBytes(ref(storageAs('member', 'member-2'), 'members/member-1/progress/p1.png')),
+    );
+    await assertFails(
+      getBytes(ref(storageAs('trainer'), 'members/member-1/progress/p1.png')),
+    );
+    await assertFails(
+      getBytes(ref(storageAs('admin'), 'members/member-1/progress/p1.png')),
+    );
+    await assertFails(
+      getBytes(ref(env.unauthenticatedContext().storage(), 'members/member-1/progress/p1.png')),
+    );
+    await assertFails(
+      uploadBytes(ref(storageAs('admin'), 'members/member-1/progress/p2.png'), png, image),
+    );
+    await assertFails(
+      deleteObject(ref(storageAs('admin'), 'members/member-1/progress/p1.png')),
     );
   });
 });

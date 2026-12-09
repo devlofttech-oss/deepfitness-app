@@ -9,9 +9,11 @@ import {
   getDocs,
   query,
   runTransaction,
+  serverTimestamp,
   setDoc,
   updateDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 import {
   asAdmin,
@@ -156,16 +158,88 @@ describe('assigned plans', () => {
 });
 
 describe('completion logs', () => {
+  // What the app writes for one finished exercise.
+  const log = (extra = {}) => ({
+    memberId: 'member-1',
+    assignedPlanId: 'plan-1',
+    exerciseName: 'Squat',
+    exerciseId: 'squat',
+    exerciseIndex: 0,
+    planTitle: 'Strength block',
+    setsDone: 3,
+    repsDone: 8,
+    skipped: false,
+    sets: [{ reps: 8, weightKg: 60 }],
+    volumeKg: 480,
+    week: 1,
+    day: 1,
+    completedAt: serverTimestamp(),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    createdBy: 'member-1',
+    deletedAt: null,
+    ...extra,
+  });
+
   test('a member writes their own log', async () => {
     await assertSucceeds(
-      addDoc(collection(asMember(env), 'completion_logs'), {
-        memberId: 'member-1',
-        assignedPlanId: 'plan-1',
-        exerciseName: 'Squat',
-        setsDone: 3,
-        skipped: false,
-        completedAt: new Date(),
-      }),
+      setDoc(doc(asMember(env), 'completion_logs/plan-1_0'), log()),
+    );
+  });
+
+  test('a skip with its reason is a valid log', async () => {
+    await assertSucceeds(
+      setDoc(
+        doc(asMember(env), 'completion_logs/plan-1_1'),
+        log({
+          exerciseIndex: 1,
+          setsDone: 0,
+          repsDone: 0,
+          skipped: true,
+          skipReason: 'Equipment in use',
+          skipNote: 'Rack taken',
+          sets: [],
+          volumeKg: 0,
+        }),
+      ),
+    );
+  });
+
+  test('a log cannot arrive already counted or crowned', async () => {
+    // statsAppliedAt would make the stats trigger skip the log and keep
+    // whatever isPersonalBest the client claimed.
+    await assertFails(
+      setDoc(
+        doc(asMember(env), 'completion_logs/plan-1_2'),
+        log({ statsAppliedAt: serverTimestamp() }),
+      ),
+    );
+    await assertFails(
+      setDoc(
+        doc(asMember(env), 'completion_logs/plan-1_3'),
+        log({ isPersonalBest: true }),
+      ),
+    );
+  });
+
+  test('a log cannot be backdated or written in another name', async () => {
+    await assertFails(
+      setDoc(
+        doc(asMember(env), 'completion_logs/plan-1_4'),
+        log({ completedAt: new Date('2026-01-01T06:00:00Z') }),
+      ),
+    );
+    await assertFails(
+      setDoc(
+        doc(asMember(env), 'completion_logs/plan-1_5'),
+        log({ createdBy: 'member-2' }),
+      ),
+    );
+    await assertFails(
+      setDoc(
+        doc(asMember(env), 'completion_logs/plan-1_6'),
+        log({ setsDone: 500 }),
+      ),
     );
   });
 
@@ -383,7 +457,7 @@ describe('plan progress', () => {
           setsDone: 3,
           repsDone: 10,
           skipped: false,
-          completedAt: new Date(),
+          completedAt: serverTimestamp(),
           deletedAt: null,
         });
         tx.set(progressRef, progress());
@@ -401,6 +475,36 @@ describe('plan progress', () => {
     await assertFails(
       setDoc(doc(db, 'completion_logs/plan-1_0'), { memberId: 'member-1' }),
     );
+  });
+
+  test('the offline WriteBatch writes log, record and advance together, once', async () => {
+    const db = asMember(env);
+    const runBatch = () => {
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'completion_logs/plan-1_0'), {
+        memberId: 'member-1',
+        assignedPlanId: 'plan-1',
+        exerciseName: 'Squat',
+        exerciseId: 'ex-1',
+        exerciseIndex: 0,
+        planTitle: 'Leg day',
+        setsDone: 3,
+        repsDone: 10,
+        skipped: false,
+        completedAt: serverTimestamp(),
+        deletedAt: null,
+      });
+      batch.set(doc(db, 'assigned_plans/plan-1/progress/0'), progress());
+      batch.update(doc(db, 'assigned_plans/plan-1'), {
+        currentIndex: 1,
+        status: 'completed',
+        updatedAt: new Date(),
+      });
+      return batch.commit();
+    };
+
+    await assertSucceeds(runBatch());
+    await assertFails(runBatch());
   });
 
   test('the accepted hole: a member can still advance the index alone', async () => {

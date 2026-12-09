@@ -4,6 +4,7 @@ import 'package:deepfitness/core/models/class_session.dart';
 import 'package:deepfitness/core/models/group_class.dart';
 import 'package:deepfitness/core/repositories/repository_failure.dart';
 import 'package:deepfitness/features/group_classes/domain/booking_decision.dart';
+import 'package:deepfitness/features/group_classes/presentation/video_player_view.dart';
 import 'package:deepfitness/features/notifications/application/notification_handler.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -138,6 +139,75 @@ void main() {
       videoId: 'abc123',
     );
 
+    test('GroupClass defaults to Google Drive and builds preview/view URLs', () {
+      const defaults = GroupClass(
+        base: BaseFields(id: 'c1'),
+        title: 'Mobility',
+        videoId: 'abc123',
+      );
+      expect(defaults.videoProvider, VideoProvider.drive);
+      expect(defaults.embedUrl, 'https://drive.google.com/file/d/abc123/preview');
+      expect(defaults.openUrl, 'https://drive.google.com/file/d/abc123/view');
+    });
+
+    test('extracts Google Drive ids from share and open URLs and preserves folders', () {
+      expect(
+        GroupClass.extractVideoId(
+          VideoProvider.drive,
+          'https://drive.google.com/file/d/1AbCdEf_99/view?usp=sharing',
+        ),
+        '1AbCdEf_99',
+      );
+      expect(
+        GroupClass.extractVideoId(
+          VideoProvider.drive,
+          'https://drive.google.com/open?id=1AbCdEf_99',
+        ),
+        '1AbCdEf_99',
+      );
+      const folderUrl = 'https://drive.google.com/drive/folders/1FolderXYZ';
+      expect(
+        GroupClass.extractVideoId(VideoProvider.drive, folderUrl),
+        folderUrl,
+      );
+      expect(
+        const GroupClass(
+          base: BaseFields(id: 'c2'),
+          title: 'Archive',
+          videoId: folderUrl,
+        ).openUrl,
+        folderUrl,
+      );
+    });
+
+    test('allowNavigation allows Drive hosts and subframes but blocks jump-outs', () {
+      final driveClass = withVideo(VideoProvider.drive);
+      expect(
+        VideoPlayerView.allowNavigation(
+          driveClass,
+          url: 'https://drive.google.com/file/d/abc123/preview',
+          isMainFrame: true,
+        ),
+        isTrue,
+      );
+      expect(
+        VideoPlayerView.allowNavigation(
+          driveClass,
+          url: 'https://youtube.googleapis.com/embed/player',
+          isMainFrame: false,
+        ),
+        isTrue,
+      );
+      expect(
+        VideoPlayerView.allowNavigation(
+          driveClass,
+          url: 'https://evil.example.com/',
+          isMainFrame: true,
+        ),
+        isFalse,
+      );
+    });
+
     test('builds a YouTube embed that plays inline', () {
       final url = withVideo(VideoProvider.youtube).embedUrl;
       expect(url, contains('youtube.com/embed/abc123'));
@@ -196,7 +266,11 @@ void main() {
       );
       expect(
         NotificationHandler.routeFor({'type': 'membership_expiry'}),
-        '/profile',
+        '/membership-card',
+      );
+      expect(
+        NotificationHandler.routeFor({'type': 'event_filling_up'}),
+        '/events',
       );
       expect(NotificationHandler.routeFor({'type': 'inactivity'}), '/plan');
     });

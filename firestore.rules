@@ -8,13 +8,25 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    function isSignedIn()  { return request.auth != null; }
+    function hasAuth()     { return request.auth != null; }
 
-    // `get` with a default, never `token.role`. A token carries the claim
-    // only once onMemberCreate has set it, and reading a key that is not
-    // there is an error, not a null — which would deny every rule on the
-    // way past, including the first sign-in that creates the profile.
-    function role()        { return isSignedIn() ? request.auth.token.get('role', '') : ''; }
+    // `get` with a default, never `token.role`. Reading a key that is not
+    // there is an error, not a null, which would deny every rule on the way
+    // past.
+    function role()        { return hasAuth() ? request.auth.token.get('role', '') : ''; }
+
+    // Signed in *and* provisioned. Members are created only by an admin
+    // (createMember sets the claim and writes the document), so a token
+    // with neither is a self sign-up: the Auth REST API issues one with
+    // just the public API key, and onMemberCreate deletes it moments
+    // later. Until then it reaches nothing. The document check keeps any
+    // older account that predates the claim working; it is only evaluated
+    // when the claim is missing.
+    function isSignedIn() {
+      return hasAuth()
+        && (role() != ''
+            || exists(/databases/$(database)/documents/members/$(request.auth.uid)));
+    }
     function isAdmin()     { return role() == 'admin'; }
     function isTrainer()   { return role() == 'trainer'; }
     function isStaff()     { return isAdmin() || isTrainer(); }
@@ -60,23 +72,77 @@ service cloud.firestore {
         : incoming().diff(resource.data).affectedKeys();
     }
 
-    // Membership and the audit trail are staff-owned: a member editing
-    // their own profile may not extend their own expiry date.
-    function touchesProtected() {
-      return changed().hasAny([
-        'membershipStatus', 'expiryDate', 'joinedAt',
-        'createdAt', 'createdBy', 'deletedAt',
-        'updatedBy', 'deletedBy'
+    // Allow-list of fields a member may edit on their own document. Every
+    // staff-owned or server-allocated field (membership, role, memberNumber,
+    // planLabel, referralCode, trainerId, audit trail) is excluded by default.
+    function memberEditableFields() {
+      return changed().hasOnly([
+        'name', 'phone', 'email', 'photoUrl',
+        'goal', 'heightCm', 'currentWeight', 'emergencyContact',
+        'preferredUnit', 'themeMode', 'notificationPrefs',
+        'notificationsEnabled', 'showOnLeaderboard',
+        'mustChangePassword', 'profileCompletedAt',
+        'fcmTokens', 'updatedAt'
       ].toSet());
     }
 
+    // A member may clear the first-sign-in password flag, never set it: an
+    // admin set it because the password is in the invite text.
+    function passwordFlagOk() {
+      return !changed().hasAny(['mustChangePassword'].toSet())
+        || incoming().mustChangePassword == false;
+    }
+
+    function emergencyContactOk() {
+      return !changed().hasAny(['emergencyContact'].toSet())
+        || incoming().emergencyContact == null
+        || (incoming().emergencyContact is map
+            && incoming().emergencyContact.keys().hasOnly([
+              'name', 'relationship', 'phone'
+            ]));
+    }
+
+    function notificationPrefsOk() {
+      return !changed().hasAny(['notificationPrefs'].toSet())
+        || (incoming().notificationPrefs is map
+            && incoming().notificationPrefs.keys().hasOnly([
+              'reminders', 'announcements', 'leaderboard'
+            ]));
+    }
+
+    function memberFieldValuesOk() {
+      return passwordFlagOk()
+        && emergencyContactOk()
+        && notificationPrefsOk()
+        && (!changed().hasAny(['preferredUnit'].toSet())
+            || incoming().preferredUnit in ['kg', 'lb'])
+        && (!changed().hasAny(['themeMode'].toSet())
+            || incoming().themeMode in ['light', 'dark', 'system'])
+        && (!changed().hasAny(['showOnLeaderboard'].toSet())
+            || incoming().showOnLeaderboard is bool)
+        && (!changed().hasAny(['notificationsEnabled'].toSet())
+            || incoming().notificationsEnabled is bool);
+    }
+
+    // Only an admin creates a member. There is no self sign-up.
     match /members/{uid} {
       allow read:   if isSelf(uid) || isStaff();
-      allow create: if isAdmin()
-                    || (isSelf(uid) && !touchesProtected());
+      allow create: if isAdmin();
       allow update: if isAdmin()
-                    || (isSelf(uid) && !touchesProtected());
+                    || (isSelf(uid)
+                        && memberEditableFields()
+                        && memberFieldValuesOk());
       allow delete: if isAdmin();
+    }
+
+    // Written only by createMember and the staff tool, with the Admin SDK.
+    match /member_invites/{uid} {
+      allow read, write: if false;
+    }
+
+    // Server-maintained sequence counters (e.g. memberNumber).
+    match /config/counters {
+      allow read, write: if false;
     }
 
     // The exercise library is admin-managed and readable by everyone
@@ -144,10 +210,29 @@ service cloud.firestore {
 
     // Append-only. Every report is derived from these, so a log that could
     // be edited or removed after the fact would make the reports fiction.
+    // Append-only. A member writes only the fields the app sends: the
+    // stats trigger owns statsAppliedAt and isPersonalBest, and a log that
+    // arrived carrying either would be skipped or crowned by the client.
+    // completedAt must be the server's clock, so a log cannot be backdated
+    // into last week's streak or last month's leaderboard.
     match /completion_logs/{id} {
       allow read:   if isStaff() || isSelf(resource.data.memberId);
       allow create: if isSelf(incoming().memberId)
-                    && isActiveMember(request.auth.uid);
+                    && isActiveMember(request.auth.uid)
+                    && incoming().keys().hasOnly([
+                         'memberId', 'assignedPlanId', 'exerciseName',
+                         'exerciseId', 'exerciseIndex', 'planTitle',
+                         'setsDone', 'repsDone', 'skipped', 'skipReason',
+                         'skipNote', 'planSize', 'sets', 'volumeKg', 'week',
+                         'day', 'workoutSessionId', 'startedAt', 'completedAt',
+                         'createdAt', 'updatedAt', 'createdBy', 'deletedAt'])
+                    && incoming().completedAt == request.time
+                    && incoming().get('createdBy', request.auth.uid)
+                         == request.auth.uid
+                    && incoming().skipped is bool
+                    && incoming().setsDone is int
+                    && incoming().setsDone >= 0
+                    && incoming().setsDone <= 50;
       allow update, delete: if false;
     }
 
@@ -164,7 +249,10 @@ service cloud.firestore {
       allow create: if isSelf(incoming().memberId)
                     && isActiveMember(request.auth.uid)
                     && get(eventPath(incoming().eventId)).data.startsAt
-                         > request.time;
+                         > request.time
+                    && (get(eventPath(incoming().eventId)).data.get('capacity', 0) <= 0
+                        || get(eventPath(incoming().eventId)).data.get('rsvpCount', 0)
+                             < get(eventPath(incoming().eventId)).data.capacity);
       allow delete: if isStaff()
                     || (isSelf(resource.data.memberId)
                         && isActiveMember(request.auth.uid)
@@ -205,6 +293,37 @@ service cloud.firestore {
     match /config/app {
       allow read:  if isSignedIn();
       allow write: if isStaff();
+    }
+
+    match /config/gym {
+      allow read:  if isSignedIn();
+      allow write: if isStaff();
+    }
+
+    match /config/faq {
+      allow read:  if isSignedIn();
+      allow write: if isStaff();
+    }
+
+    // Public trainer and admin contact cards mirrored from `members/{uid}`.
+    match /staff_directory/{uid} {
+      allow read:  if isSignedIn();
+      allow write: if false;
+    }
+
+    // Member-submitted feedback; visible to staff only.
+    match /feedback/{id} {
+      allow read:   if isStaff();
+      allow create: if isSelf(incoming().memberId)
+                    && incoming().category in ['suggestion', 'bug', 'classes', 'billing']
+                    && incoming().rating is int
+                    && incoming().rating >= 1
+                    && incoming().rating <= 5
+                    && incoming().message is string
+                    && incoming().message.size() >= 1
+                    && incoming().message.size() <= 2000
+                    && (!('contactOk' in incoming()) || incoming().contactOk is bool);
+      allow update, delete: if false;
     }
 
     // One broken-video report per member per class. The id is bound to the
@@ -249,6 +368,125 @@ service cloud.firestore {
     match /announcement_log/{id} {
       allow read:  if isStaff();
       allow write: if false;
+    }
+
+    // Derived by onCompletionLogCreated and scheduled jobs; never written by
+    // any client.
+    match /member_stats/{uid} {
+      allow read:  if isSelf(uid) || isStaff();
+      allow write: if false;
+    }
+
+    // Opted-in leaderboard entries (`leaderboards/{YYYY-MM}/entries/{uid}` and
+    // `leaderboards/all_time/entries/{uid}`), maintained by Cloud Functions.
+    match /leaderboards/{month}/entries/{uid} {
+      allow read:  if isSignedIn();
+      allow write: if false;
+    }
+
+    // Body weight log. `createMember` writes the joining entry; members can
+    // add and remove entries regardless of membership expiry.
+    match /measurements/{id} {
+      allow read:   if isStaff() || isSelf(resource.data.memberId);
+      allow create: if isSelf(incoming().memberId)
+                    && incoming().weight is number
+                    && incoming().weight > 0
+                    && incoming().weight < 500
+                    && incoming().measuredAt is timestamp
+                    && (!('notes' in incoming())
+                        || incoming().notes == null
+                        || (incoming().notes is string && incoming().notes.size() <= 500));
+      allow update: if false;
+      allow delete: if isStaff() || isSelf(resource.data.memberId);
+    }
+
+    // Progress photos are strictly private to the owning member; staff cannot
+    // view or remove them.
+    match /progress_photos/{id} {
+      allow read:   if isSelf(resource.data.memberId);
+      allow create: if isSelf(incoming().memberId)
+                    && incoming().storagePath is string
+                    && incoming().storagePath.matches('^members/' + request.auth.uid + '/progress/.+')
+                    && incoming().takenAt is timestamp
+                    && (!('weightKg' in incoming())
+                        || incoming().weightKg == null
+                        || (incoming().weightKg is number
+                            && incoming().weightKg > 0
+                            && incoming().weightKg < 500));
+      allow update: if false;
+      allow delete: if isSelf(resource.data.memberId);
+    }
+
+    // Personal per-exercise notes keyed deterministically as `${uid}_${exerciseId}`.
+    match /exercise_notes/{id} {
+      allow get:    if isSignedIn()
+                    && (resource == null
+                        ? (id.size() > request.auth.uid.size() + 1
+                           && id[0:request.auth.uid.size() + 1] == request.auth.uid + '_')
+                        : isSelf(resource.data.memberId));
+      allow list:   if isSignedIn() && isSelf(resource.data.memberId);
+      allow create: if isSelf(incoming().memberId)
+                    && incoming().exerciseId is string
+                    && incoming().exerciseId.size() > 0
+                    && id == request.auth.uid + '_' + incoming().exerciseId
+                    && incoming().text is string
+                    && incoming().text.size() <= 500;
+      allow update: if isSelf(resource.data.memberId)
+                    && incoming().memberId == resource.data.memberId
+                    && incoming().exerciseId == resource.data.exerciseId
+                    && id == request.auth.uid + '_' + incoming().exerciseId
+                    && incoming().text is string
+                    && incoming().text.size() <= 500;
+      // Clearing a note deletes it; clearing one never saved is a no-op the
+      // member must still be allowed, so a missing note is judged by its id.
+      allow delete: if isSignedIn()
+                    && (resource == null
+                        ? id.size() > request.auth.uid.size() + 1
+                          && id[0:request.auth.uid.size() + 1]
+                               == request.auth.uid + '_'
+                        : isSelf(resource.data.memberId));
+    }
+
+    // Bookmarked on-demand class videos, keyed as `${uid}_${classId}`.
+    match /saved_videos/{id} {
+      allow get:    if isSignedIn()
+                    && (resource == null
+                        ? (id.size() > request.auth.uid.size() + 1
+                           && id[0:request.auth.uid.size() + 1] == request.auth.uid + '_')
+                        : isSelf(resource.data.memberId));
+      allow list:   if isSignedIn() && isSelf(resource.data.memberId);
+      allow create: if isSelf(incoming().memberId)
+                    && incoming().classId is string
+                    && incoming().classId.size() > 0
+                    && id == request.auth.uid + '_' + incoming().classId;
+      allow update: if false;
+      allow delete: if isSelf(resource.data.memberId);
+    }
+
+    // Resume-watching playback position for on-demand classes, keyed as
+    // `${uid}_${classId}`.
+    match /video_progress/{id} {
+      allow get:    if isSignedIn()
+                    && (resource == null
+                        ? (id.size() > request.auth.uid.size() + 1
+                           && id[0:request.auth.uid.size() + 1] == request.auth.uid + '_')
+                        : isSelf(resource.data.memberId));
+      allow list:   if isSignedIn() && isSelf(resource.data.memberId);
+      allow create: if isSelf(incoming().memberId)
+                    && incoming().classId is string
+                    && incoming().classId.size() > 0
+                    && id == request.auth.uid + '_' + incoming().classId
+                    && incoming().fraction is number
+                    && incoming().fraction >= 0
+                    && incoming().fraction <= 1;
+      allow update: if isSelf(resource.data.memberId)
+                    && incoming().memberId == resource.data.memberId
+                    && incoming().classId == resource.data.classId
+                    && id == request.auth.uid + '_' + incoming().classId
+                    && incoming().fraction is number
+                    && incoming().fraction >= 0
+                    && incoming().fraction <= 1;
+      allow delete: if isSelf(resource.data.memberId);
     }
 
     // Anything not named above is denied. A new collection has to arrive

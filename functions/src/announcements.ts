@@ -116,7 +116,8 @@ export const sendAnnouncement = onCall(async (request) => {
   const delivered = await pushToMembers(
     recipients,
     { title, body },
-    { route, type: "announcement", sourceId: `announcement:${audience}` }
+    { route, type: "announcement", sourceId: `announcement:${audience}` },
+    { category: "announcements" }
   );
 
   await record({ recipients: recipients.length, delivered });

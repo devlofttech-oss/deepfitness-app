@@ -39,6 +39,15 @@ service firebase.storage {
       allow write: if isStaff() && isImageUnder(10);
     }
 
+    // Progress photos are strictly private to the owning member; staff cannot
+    // read or overwrite them. Delete uses a separate rule because
+    // request.resource is null on delete.
+    match /members/{uid}/progress/{fileName} {
+      allow read:           if isSelf(uid);
+      allow create, update: if isSelf(uid) && isImageUnder(5);
+      allow delete:         if isSelf(uid);
+    }
+
     match /classes/{allPaths=**} {
       allow read:  if isSignedIn();
       allow write: if isStaff() && isImageUnder(10);

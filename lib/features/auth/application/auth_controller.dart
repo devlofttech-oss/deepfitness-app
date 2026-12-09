@@ -15,13 +15,50 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+/// Only administrator accounts are permitted on the web portal.
+bool isWebPortalRoleAllowed(UserRole role) => role == UserRole.admin;
+
+/// Overridable platform flag so tests can exercise web-only access rules.
+final isWebPlatformProvider = Provider<bool>((ref) => kIsWeb);
+
+/// Set when a non-admin attempts to access the web portal so SignInScreen can
+/// show the Play Store notice popup once back on `/sign-in`.
+final webLoginDeniedProvider = NotifierProvider<WebLoginDeniedNotifier, bool>(
+  WebLoginDeniedNotifier.new,
+);
+
+class WebLoginDeniedNotifier extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void show() => state = true;
+
+  void clear() => state = false;
+}
+
+/// Set when a sign-in finds no member document, so SignInScreen can say
+/// the account is not set up. Members are created by an admin only; there
+/// is no self sign-up to send them to instead.
+final accountNotSetUpProvider = NotifierProvider<AccountNotSetUpNotifier, bool>(
+  AccountNotSetUpNotifier.new,
+);
+
+class AccountNotSetUpNotifier extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void show() => state = true;
+
+  void clear() => state = false;
+}
+
 /// Where the signed-in user stands, which is what the router redirects on.
 enum AuthStage {
   /// No Firebase user.
   signedOut,
 
-  /// Signed in, but no member document (or name) yet: goes to onboarding.
-  needsProfile,
+  /// Signed in with an admin-chosen password that must be replaced first.
+  needsPasswordChange,
 
   /// Signed in with a profile.
   ready,
@@ -47,6 +84,13 @@ class AuthSession {
   final UserRole role;
 
   bool get isSignedIn => stage != AuthStage.signedOut;
+
+  /// True for a member whose profile predates body & goal setup.
+  bool get needsProfileCompletion =>
+      stage == AuthStage.ready &&
+      role == UserRole.member &&
+      member != null &&
+      !member!.hasCompletedBodyProfile;
 
   /// A lapsed membership keeps the member signed in; training/RSVP/booking
   /// actions are blocked with a renewal message while history stays readable.
@@ -102,11 +146,34 @@ class AuthController extends AsyncNotifier<AuthSession> {
     }
 
     final resolvedRole = role ?? UserRole.member;
+    if (ref.read(isWebPlatformProvider) &&
+        !isWebPortalRoleAllowed(resolvedRole)) {
+      ref.read(webLoginDeniedProvider.notifier).show();
+      await _clearSessionAndCache(
+        userId: user.uid,
+        signOutAuth: true,
+        invalidateProviders: false,
+      );
+      return const AuthSession.signedOut();
+    }
+
     final member = await ref.read(memberRepositoryProvider).find(user.uid);
+    if (member == null) {
+      ref.read(accountNotSetUpProvider.notifier).show();
+      await _clearSessionAndCache(
+        userId: user.uid,
+        signOutAuth: true,
+        invalidateProviders: false,
+      );
+      return const AuthSession.signedOut();
+    }
     final stage = _stageFor(member);
 
     if (stage == AuthStage.ready) {
-      await _registerForPush(user.uid);
+      await _registerForPush(
+        user.uid,
+        announcementsEnabled: member.notificationPrefs.announcements,
+      );
     }
 
     _watchMemberAndToken(uid: user.uid, initialRole: resolvedRole);
@@ -119,10 +186,8 @@ class AuthController extends AsyncNotifier<AuthSession> {
     );
   }
 
-  static AuthStage _stageFor(Member? member) {
-    if (member == null || member.name.trim().isEmpty) {
-      return AuthStage.needsProfile;
-    }
+  static AuthStage _stageFor(Member member) {
+    if (member.mustChangePassword) return AuthStage.needsPasswordChange;
     return AuthStage.ready;
   }
 
@@ -137,9 +202,18 @@ class AuthController extends AsyncNotifier<AuthSession> {
       if (current == null || !current.isSignedIn || current.user?.uid != uid) {
         return;
       }
+      if (updated == null) {
+        // Removed or closed by an admin while signed in.
+        ref.read(accountNotSetUpProvider.notifier).show();
+        signOut();
+        return;
+      }
       final nextStage = _stageFor(updated);
       if (nextStage == AuthStage.ready && current.stage != AuthStage.ready) {
-        _registerForPush(uid);
+        _registerForPush(
+          uid,
+          announcementsEnabled: updated.notificationPrefs.announcements,
+        );
       }
       state = AsyncData(
         AuthSession(
@@ -211,34 +285,23 @@ class AuthController extends AsyncNotifier<AuthSession> {
     _tokenSub = null;
   }
 
-  /// Creates the member document after a first sign-in, then re-resolves.
-  Future<void> completeProfile({required String name}) async {
-    final user = ref.read(authServiceProvider).currentUser;
-    if (user == null) return;
-
-    state = const AsyncLoading();
-    state = await AsyncValue.guard(() async {
-      await ref
-          .read(memberRepositoryProvider)
-          .createProfile(
-            uid: user.uid,
-            name: name,
-            phone: user.phoneNumber,
-            email: user.email,
-          );
-      await ref.read(authServiceProvider).updateDisplayName(name);
-      // The auth trigger may have written the document a moment earlier;
-      // either way the read below is the one that decides the stage.
-      final member = await ref.read(memberRepositoryProvider).find(user.uid);
-      final stage = _stageFor(member);
-      if (stage == AuthStage.ready) {
-        await _registerForPush(user.uid);
-      }
-      final role =
-          await ref.read(authServiceProvider).currentRole() ?? UserRole.member;
-      _watchMemberAndToken(uid: user.uid, initialRole: role);
-      return AuthSession(stage: stage, user: user, member: member, role: role);
-    });
+  /// Replaces the admin-chosen password, then clears the flag, which moves
+  /// the session to ready through the member watch.
+  ///
+  /// Throws [RepositoryFailure] with a sentence for the screen.
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    final uid = ref.read(authServiceProvider).currentUser?.uid;
+    if (uid == null) return;
+    await ref
+        .read(authServiceProvider)
+        .changePassword(
+          currentPassword: currentPassword,
+          newPassword: newPassword,
+        );
+    await ref.read(memberRepositoryProvider).clearMustChangePassword(uid);
   }
 
   /// Signs out, dropping this device's push token and clearing local cache.
@@ -305,11 +368,17 @@ class AuthController extends AsyncNotifier<AuthSession> {
     ref.invalidate(selectedSessionDayProvider);
   }
 
-  Future<void> _registerForPush(String uid) async {
+  Future<void> _registerForPush(
+    String uid, {
+    bool announcementsEnabled = true,
+  }) async {
     try {
       final messaging = ref.read(messagingServiceProvider);
       if (await messaging.requestPermission()) {
-        await messaging.registerToken(uid);
+        await messaging.registerToken(
+          uid,
+          announcementsEnabled: announcementsEnabled,
+        );
       }
     } catch (_) {
       // Push is not required to use the app; a failure here is not worth

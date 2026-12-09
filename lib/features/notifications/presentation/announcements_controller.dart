@@ -41,7 +41,19 @@ final myNotificationsProvider = StreamProvider<List<AppNotification>>((ref) {
   return ref.watch(announcementRepositoryProvider).watchMine(memberId);
 });
 
-/// Unread rows in the loaded inbox page, for the bell's badge.
-final unreadNotificationsProvider = Provider<int>(
-  (ref) => unreadCount(ref.watch(myNotificationsProvider).value ?? const []),
-);
+/// Unread inbox rows (`readAt == null`), newest first via the composite index.
+final unreadNotificationsStreamProvider =
+    StreamProvider<List<AppNotification>>((ref) {
+      final memberId = ref.watch(authControllerProvider).value?.member?.id;
+      if (memberId == null) return Stream.value(const []);
+      return ref.watch(announcementRepositoryProvider).watchUnread(memberId);
+    });
+
+/// Unread count for the bell's badge, from the same unread query the
+/// notifications screen shows, so the two never disagree. Falls back to the
+/// loaded inbox while that query is still arriving.
+final unreadNotificationsProvider = Provider<int>((ref) {
+  final unread = ref.watch(unreadNotificationsStreamProvider).value;
+  if (unread != null) return unread.length;
+  return unreadCount(ref.watch(myNotificationsProvider).value ?? const []);
+});

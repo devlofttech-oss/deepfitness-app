@@ -9,12 +9,17 @@ import 'package:deepfitness/core/repositories/repository_failure.dart';
 import 'package:deepfitness/core/services/auth_service.dart';
 import 'package:deepfitness/core/utils/validators.dart';
 import 'package:deepfitness/features/auth/application/auth_controller.dart';
+import 'package:deepfitness/features/auth/data/member_repository.dart';
+import 'package:deepfitness/features/auth/presentation/body_goal_screen.dart';
+import 'package:deepfitness/features/auth/presentation/change_password_screen.dart';
 import 'package:deepfitness/features/auth/presentation/sign_in_screen.dart';
 import 'package:deepfitness/features/events/presentation/events_controller.dart';
 import 'package:deepfitness/features/group_classes/presentation/classes_controller.dart';
+import 'package:deepfitness/features/splash/application/splash_gate.dart';
+import 'package:deepfitness/features/splash/presentation/splash_screen.dart';
 import 'package:deepfitness/features/workout_plan/application/assigned_plan_controller.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -28,24 +33,6 @@ class _StubAuthController extends AuthController {
 }
 
 void main() {
-  group('normalizePhone', () {
-    test('leaves an international number alone', () {
-      expect(normalizePhone('+447700900123'), '+447700900123');
-    });
-
-    test('adds the default country code to a national number', () {
-      expect(normalizePhone('9876543210'), '+919876543210');
-    });
-
-    test('drops the trunk zero before adding the country code', () {
-      expect(normalizePhone('09876543210'), '+919876543210');
-    });
-
-    test('strips spaces, brackets and dashes', () {
-      expect(normalizePhone('(098) 7654-3210'), '+919876543210');
-    });
-  });
-
   group('Member.isLapsed', () {
     Member member({
       MembershipStatus status = MembershipStatus.active,
@@ -263,45 +250,49 @@ void main() {
     });
   });
 
-  group('SignInScreen email & signup UI', () {
-    testWidgets('opens on email tab by default and switches to signup/mobile', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        ProviderScope(
-          child: MaterialApp(theme: AppTheme.dark, home: const SignInScreen()),
-        ),
-      );
-      await tester.pumpAndSettle();
+  group('SignInScreen email-only UI', () {
+    testWidgets(
+      'shows only admin-provisioned email login and hides signup, reset, and mobile options',
+      (tester) async {
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              authServiceProvider.overrideWith(
+                (ref) => throw StateError('auth service must not be reached'),
+              ),
+            ],
+            child: MaterialApp(theme: AppTheme.dark, home: const SignInScreen()),
+          ),
+        );
+        await tester.pumpAndSettle();
 
-      expect(find.text('Email'), findsOneWidget);
-      expect(find.text('Password'), findsOneWidget);
-      expect(find.text('SIGN IN'), findsOneWidget);
+        expect(find.text('EMAIL'), findsOneWidget);
+        expect(find.text('PASSWORD'), findsOneWidget);
+        expect(find.text('SIGN IN'), findsOneWidget);
 
-      // Client-side validation rejects empty submit without touching auth.
-      await tester.tap(find.text('SIGN IN'));
-      await tester.pumpAndSettle();
-      expect(find.text('Enter your email address.'), findsOneWidget);
-      expect(find.text('Enter your password.'), findsOneWidget);
+        // Self-signup, forgot password, and mobile OTP controls must be absent.
+        expect(find.text('NEW MEMBER? CREATE ACCOUNT'), findsNothing);
+        expect(find.text('CREATE ACCOUNT'), findsNothing);
+        expect(find.text('SIGN IN WITH MOBILE INSTEAD'), findsNothing);
+        expect(find.text('Forgot password?'), findsNothing);
+        expect(find.text('Athlete Portal'), findsNothing);
+        expect(find.text('ATHLETE PORTAL'), findsNothing);
+        expect(find.text('Full name'), findsNothing);
+        expect(find.text('Confirm password'), findsNothing);
+        expect(find.text('Mobile number'), findsNothing);
+        expect(find.text('GET VERIFICATION CODE'), findsNothing);
 
-      // Switch to Sign Up mode.
-      await tester.tap(find.text('NEW MEMBER? CREATE ACCOUNT'));
-      await tester.pumpAndSettle();
-      expect(find.text('Full name'), findsOneWidget);
-      expect(find.text('Confirm password'), findsOneWidget);
-      expect(find.text('CREATE ACCOUNT'), findsOneWidget);
-
-      // Mobile OTP toggle still works untouched.
-      final mobileToggle = find.text('SIGN IN WITH MOBILE INSTEAD');
-      await tester.ensureVisible(mobileToggle);
-      await tester.tap(mobileToggle);
-      await tester.pumpAndSettle();
-      expect(find.text('Mobile number'), findsOneWidget);
-      expect(find.text('GET VERIFICATION CODE'), findsOneWidget);
-    });
+        // Client-side validation rejects empty submit without touching auth.
+        await tester.tap(find.text('SIGN IN'));
+        await tester.pumpAndSettle();
+        expect(find.text('Enter your email address.'), findsOneWidget);
+        expect(find.text('Enter your password.'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
 
     testWidgets(
-      'signup blocks an invalid email and a short password before the network',
+      'login blocks an invalid email and a short password before the network',
       (tester) async {
         // Any read of the auth service means the form let a request through.
         await tester.pumpWidget(
@@ -319,18 +310,12 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('NEW MEMBER? CREATE ACCOUNT'));
-        await tester.pumpAndSettle();
+        Finder field(String keyValue) => find.byKey(ValueKey(keyValue));
 
-        Finder field(String label) =>
-            find.widgetWithText(TextFormField, label);
+        await tester.enterText(field('sign-in-email'), 'asha.example.com');
+        await tester.enterText(field('sign-in-password'), '12345');
 
-        await tester.enterText(field('Full name'), 'Asha Rao');
-        await tester.enterText(field('Email'), 'asha.example.com');
-        await tester.enterText(field('Password'), '12345');
-        await tester.enterText(field('Confirm password'), '12345');
-
-        final submit = find.text('CREATE ACCOUNT');
+        final submit = find.text('SIGN IN');
         await tester.ensureVisible(submit);
         await tester.tap(submit);
         await tester.pumpAndSettle();
@@ -341,19 +326,328 @@ void main() {
           findsOneWidget,
         );
         expect(tester.takeException(), isNull);
-
-        // Mismatched confirmation is also caught on the device.
-        await tester.enterText(field('Email'), 'asha@example.com');
-        await tester.enterText(field('Password'), '123456');
-        await tester.enterText(field('Confirm password'), '654321');
-        await tester.ensureVisible(submit);
-        await tester.tap(submit);
-        await tester.pumpAndSettle();
-
-        expect(find.text('Enter a valid email address.'), findsNothing);
-        expect(find.text('Passwords do not match.'), findsOneWidget);
-        expect(tester.takeException(), isNull);
       },
     );
   });
+
+  group('Web admin-only login gate & Play Store popup', () {
+    test('isWebPortalRoleAllowed accepts only UserRole.admin', () {
+      expect(isWebPortalRoleAllowed(UserRole.admin), isTrue);
+      expect(isWebPortalRoleAllowed(UserRole.member), isFalse);
+      expect(isWebPortalRoleAllowed(UserRole.trainer), isFalse);
+    });
+
+    testWidgets(
+      'blocks non-admin login on web, signs out, and shows Play Store popup',
+      (tester) async {
+        for (final role in [UserRole.member, UserRole.trainer]) {
+          final fakeAuth = _FakeRoleAuthService(role);
+
+          await tester.pumpWidget(
+            ProviderScope(
+              overrides: [
+                isWebPlatformProvider.overrideWithValue(true),
+                authServiceProvider.overrideWithValue(fakeAuth),
+              ],
+              child: MaterialApp(
+                theme: AppTheme.dark,
+                home: const SignInScreen(),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          await tester.enterText(
+            find.byKey(const ValueKey('sign-in-email')),
+            'user@deepfitness.app',
+          );
+          await tester.enterText(
+            find.byKey(const ValueKey('sign-in-password')),
+            'secret123',
+          );
+          await tester.tap(find.text('SIGN IN'));
+          await tester.pumpAndSettle();
+
+          expect(fakeAuth.signInCalls, 1);
+          expect(fakeAuth.signOutCalls, 1);
+          expect(find.text('Admin Portal Only'), findsOneWidget);
+          expect(
+            find.textContaining('Google Play Store'),
+            findsOneWidget,
+          );
+
+          await tester.tap(find.text('OK'));
+          await tester.pumpAndSettle();
+          expect(find.text('Admin Portal Only'), findsNothing);
+          expect(tester.takeException(), isNull);
+        }
+      },
+    );
+
+    testWidgets('allows admin login on web without showing Play Store popup', (
+      tester,
+    ) async {
+      final fakeAuth = _FakeRoleAuthService(UserRole.admin);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            isWebPlatformProvider.overrideWithValue(true),
+            authServiceProvider.overrideWithValue(fakeAuth),
+          ],
+          child: MaterialApp(theme: AppTheme.dark, home: const SignInScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const ValueKey('sign-in-email')),
+        'admin@deepfitness.app',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('sign-in-password')),
+        'secret123',
+      );
+      await tester.tap(find.text('SIGN IN'));
+      await tester.pumpAndSettle();
+
+      expect(fakeAuth.signInCalls, 1);
+      expect(fakeAuth.signOutCalls, 0);
+      expect(find.text('Admin Portal Only'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('SplashScreen releases immediately on Web without 2.4s hold', (
+      tester,
+    ) async {
+      late WidgetRef capturedRef;
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            isWebPlatformProvider.overrideWithValue(true),
+            authControllerProvider.overrideWith(
+              () => _StubAuthController(const AuthSession.signedOut()),
+            ),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.dark,
+            home: Consumer(
+              builder: (context, ref, _) {
+                capturedRef = ref;
+                return const SplashScreen();
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(capturedRef.read(splashGateProvider), isTrue);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('account creation lock & first-login password change', () {
+    test('mustChangePassword defaults to false and parses true', () {
+      const defaults = Member(
+        base: BaseFields(id: 'm1'),
+        name: 'Asha',
+        membershipStatus: MembershipStatus.active,
+      );
+      expect(defaults.mustChangePassword, isFalse);
+
+      final session = AuthSession(
+        stage: AuthStage.needsPasswordChange,
+        member: defaults,
+      );
+      expect(session.isSignedIn, isTrue);
+      expect(session.stage, AuthStage.needsPasswordChange);
+    });
+
+    testWidgets('SignInScreen shows front-desk error when accountNotSetUp is set', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authServiceProvider.overrideWith(
+              (ref) => throw StateError('auth service must not be reached'),
+            ),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.dark,
+            home: Consumer(
+              builder: (context, ref, _) {
+                return Column(
+                  children: [
+                    TextButton(
+                      onPressed: () =>
+                          ref.read(accountNotSetUpProvider.notifier).show(),
+                      child: const Text('trigger'),
+                    ),
+                    const Expanded(child: SignInScreen()),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('trigger'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.textContaining('This account is not set up for the app'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('ChangePasswordScreen validates same-password and mismatch', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            theme: AppTheme.dark,
+            home: const ChangePasswordScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('SET YOUR OWN PASSWORD'), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const ValueKey('pw-current')),
+        'gympass1',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('pw-new')),
+        'gympass1',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('pw-confirm')),
+        'different1',
+      );
+      await tester.tap(find.text('SAVE PASSWORD'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Choose a password different from the gym one.'),
+        findsOneWidget,
+      );
+      expect(find.text('Passwords do not match.'), findsOneWidget);
+    });
+
+    testWidgets('BodyGoalScreen computes live BMI and submits profile setup', (
+      tester,
+    ) async {
+      final repo = _RecordingMemberRepo();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            memberRepositoryProvider.overrideWithValue(repo),
+            authControllerProvider.overrideWith(
+              () => _StubAuthController(
+                const AuthSession(
+                  stage: AuthStage.ready,
+                  member: Member(
+                    base: BaseFields(id: 'member-1'),
+                    name: 'Arjun',
+                    membershipStatus: MembershipStatus.active,
+                  ),
+                ),
+              ),
+            ),
+          ],
+          child: MaterialApp(theme: AppTheme.dark, home: const BodyGoalScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const ValueKey('body-goal-height')),
+        '172',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('body-goal-weight')),
+        '69.2',
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('23.4'), findsOneWidget);
+      expect(find.text('HEALTHY'), findsOneWidget);
+
+      final strongChip = find.text('Get stronger');
+      await tester.ensureVisible(strongChip);
+      await tester.tap(strongChip);
+      await tester.tap(find.text('FINISH SETUP'));
+      await tester.pumpAndSettle();
+
+      expect(repo.completedUid, 'member-1');
+      expect(repo.completedGoal, MemberGoal.getStronger);
+      expect(repo.completedHeightCm, 172);
+      expect(repo.completedWeightKg, closeTo(69.2, 0.01));
+    });
+  });
+}
+
+class _RecordingMemberRepo implements MemberRepository {
+  String? completedUid;
+  String? completedGoal;
+  double? completedHeightCm;
+  double? completedWeightKg;
+
+  @override
+  Future<void> completeBodyProfile({
+    required String uid,
+    required String goal,
+    required double heightCm,
+    required double currentWeight,
+    WeightUnit preferredUnit = WeightUnit.kg,
+  }) async {
+    completedUid = uid;
+    completedGoal = goal;
+    completedHeightCm = heightCm;
+    completedWeightKg = currentWeight;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeRoleAuthService implements AuthService {
+  _FakeRoleAuthService(this._role);
+
+  final UserRole _role;
+  int signInCalls = 0;
+  int signOutCalls = 0;
+
+  @override
+  Future<UserCredential> signInWithEmail({
+    required String email,
+    required String password,
+  }) async {
+    signInCalls++;
+    return _FakeUserCredential();
+  }
+
+  @override
+  Future<UserRole?> currentRole({bool refresh = false}) async => _role;
+
+  @override
+  Future<void> signOut() async {
+    signOutCalls++;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeUserCredential implements UserCredential {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

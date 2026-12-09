@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
@@ -18,6 +20,88 @@ class _UntouchableFirestore implements FirebaseFirestore {
   @override
   dynamic noSuchMethod(Invocation invocation) =>
       fail('Firestore was used: ${invocation.memberName}');
+}
+
+class _RecordingWriteBatch implements WriteBatch {
+  _RecordingWriteBatch(this._commitFuture);
+
+  final Future<void> _commitFuture;
+  final sets = <String>[];
+  final updates = <String>[];
+  bool committed = false;
+
+  @override
+  void set<T>(DocumentReference<T> document, T data, [SetOptions? options]) {
+    sets.add(document.path);
+  }
+
+  @override
+  void update<T>(DocumentReference<T> document, T data) {
+    updates.add(document.path);
+  }
+
+  @override
+  Future<void> commit() {
+    committed = true;
+    return _commitFuture;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+// A test fake; Firestore marks its references sealed against real subclasses.
+// ignore: subtype_of_sealed_class
+class _FakeDocRef implements DocumentReference<Map<String, dynamic>> {
+  _FakeDocRef(this.path);
+
+  @override
+  final String path;
+
+  @override
+  CollectionReference<Map<String, dynamic>> collection(String collectionPath) =>
+      _FakeCollectionRef('$path/$collectionPath');
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+// ignore: subtype_of_sealed_class
+class _FakeCollectionRef implements CollectionReference<Map<String, dynamic>> {
+  _FakeCollectionRef(this.path);
+
+  @override
+  final String path;
+
+  @override
+  DocumentReference<Map<String, dynamic>> doc([String? docPath]) =>
+      _FakeDocRef('$path/${docPath ?? 'auto'}');
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _BatchRecordingFirestore implements FirebaseFirestore {
+  _BatchRecordingFirestore(this.batchInstance);
+
+  final _RecordingWriteBatch batchInstance;
+
+  @override
+  WriteBatch batch() => batchInstance;
+
+  @override
+  CollectionReference<Map<String, dynamic>> collection(String collectionPath) =>
+      _FakeCollectionRef(collectionPath);
+
+  @override
+  Future<T> runTransaction<T>(
+    TransactionHandler<T> transactionHandler, {
+    Duration timeout = const Duration(seconds: 30),
+    int maxAttempts = 5,
+  }) => fail('recordOutcome must use WriteBatch so it queues offline');
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _UntouchableFunctions implements FirebaseFunctions {
@@ -78,22 +162,29 @@ void main() {
       );
     });
 
-    test('recording an outcome offline fails at once', () async {
+    test('recording an outcome offline queues via WriteBatch without blocking', () async {
       final plan = _plan();
+      final pendingCommit = Completer<void>();
+      final batch = _RecordingWriteBatch(pendingCommit.future);
       final repository = AssignedPlanRepository(
-        _UntouchableFirestore(),
+        _BatchRecordingFirestore(batch),
         isOffline: () => true,
       );
-      await expectLater(
-        repository.recordOutcome(
-          plan: plan,
-          memberId: 'member-1',
-          exercise: plan.exercises.first,
-          setsDone: 3,
-          skipped: false,
-        ),
-        throwsA(_offlineFailure()),
+
+      await repository.recordOutcome(
+        plan: plan,
+        memberId: 'member-1',
+        exercise: plan.exercises.first,
+        setsDone: 3,
+        skipped: false,
       );
+
+      expect(batch.committed, isTrue);
+      expect(batch.sets, [
+        'completion_logs/plan-1_0',
+        'assigned_plans/plan-1/progress/0',
+      ]);
+      expect(batch.updates, ['assigned_plans/plan-1']);
     });
 
     test('the offline message is its own, not the lapse message', () {
@@ -255,26 +346,31 @@ void main() {
       expect(sink.events.map((e) => e.$1), ['exercise_skipped']);
     });
 
-    test('an offline attempt logs nothing at all', () async {
+    test('an offline queued write logs analytics only once committed', () async {
       final sink = _RecordingSink();
       final plan = _plan();
+      final pendingCommit = Completer<void>();
+      final batch = _RecordingWriteBatch(pendingCommit.future);
       final repository = AssignedPlanRepository(
-        _UntouchableFirestore(),
+        _BatchRecordingFirestore(batch),
         isOffline: () => true,
         analytics: AnalyticsEvents(enabled: true, sink: sink),
       );
-      try {
-        await repository.recordOutcome(
-          plan: plan,
-          memberId: 'member-1',
-          exercise: plan.exercises.first,
-          setsDone: 3,
-          skipped: false,
-        );
-      } on RepositoryFailure {
-        // Expected: offline.
-      }
+      await repository.recordOutcome(
+        plan: plan,
+        memberId: 'member-1',
+        exercise: plan.exercises.first,
+        setsDone: 3,
+        skipped: false,
+      );
       expect(sink.events, isEmpty);
+
+      pendingCommit.complete();
+      await Future<void>.delayed(Duration.zero);
+      expect(sink.events.map((e) => e.$1), [
+        'plan_started',
+        'exercise_completed',
+      ]);
     });
 
     test('the login method is read from provider ids only', () {

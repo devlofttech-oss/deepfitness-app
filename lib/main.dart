@@ -1,17 +1,21 @@
+import 'package:deepfitness/admin/application/admin_theme_controller.dart';
 import 'package:deepfitness/app/colors.dart';
 import 'package:deepfitness/app/router.dart';
 import 'package:deepfitness/app/theme.dart';
+import 'package:deepfitness/app/v2_theme.dart';
 import 'package:deepfitness/core/config/firebase_setup.dart';
 import 'package:deepfitness/core/constants/app_constants.dart';
+import 'package:deepfitness/core/models/member.dart';
 import 'package:deepfitness/core/services/analytics_events.dart';
 import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:deepfitness/features/notifications/application/notification_handler.dart';
 import 'package:deepfitness/firebase_options.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Handles a push that arrives while the app is not running.
 ///
@@ -111,16 +115,19 @@ class _DeepFitnessAppState extends ConsumerState<DeepFitnessApp> {
   @override
   Widget build(BuildContext context) {
     final router = ref.watch(appRouterProvider);
+    final session = ref.watch(authControllerProvider).value;
+    final isAdmin = session?.role == UserRole.admin;
+    final adminMode = ref.watch(adminThemeModeProvider);
+    final useAdminTheme = kIsWeb && isAdmin;
+    final memberThemeMode = themeModeForMember(session?.member?.themeMode);
 
-    // Dark-only app: both slots get the same theme so the OS light/dark
-    // setting cannot flip it.
     return MaterialApp.router(
       title: AppConstants.appName,
       debugShowCheckedModeBanner: false,
       scaffoldMessengerKey: _messengerKey,
-      theme: AppTheme.dark,
-      darkTheme: AppTheme.dark,
-      themeMode: ThemeMode.dark,
+      theme: useAdminTheme ? AppTheme.light : DfTheme.light,
+      darkTheme: useAdminTheme ? AppTheme.dark : DfTheme.dark,
+      themeMode: useAdminTheme ? adminMode : memberThemeMode,
       routerConfig: router,
     );
   }

@@ -13,6 +13,7 @@ class AppNotification {
     required this.title,
     this.body = '',
     this.type = 'general',
+    this.category = 'general',
     this.route = '/notices',
     this.essential = false,
     this.readAt,
@@ -26,15 +27,19 @@ class AppNotification {
 
   factory AppNotification.fromMap(Map<String, dynamic> data, String id) {
     final route = data['route'];
+    final essential = data['essential'] == true;
+    final category =
+        (data['category'] as String?) ?? (essential ? 'essential' : 'general');
     return AppNotification(
       base: BaseFields.fromMap(id, data),
       memberId: (data['memberId'] as String?) ?? '',
       title: (data['title'] as String?) ?? '',
       body: (data['body'] as String?) ?? '',
       type: (data['type'] as String?) ?? 'general',
+      category: category,
       // Only an in-app path is followed; anything else opens the list.
       route: route is String && route.startsWith('/') ? route : '/notices',
-      essential: data['essential'] == true,
+      essential: essential,
       readAt: readTimestamp(data['readAt']),
       createdAt: readTimestamp(data['createdAt']),
     );
@@ -45,6 +50,7 @@ class AppNotification {
   final String title;
   final String body;
   final String type;
+  final String category;
   final String route;
   final bool essential;
   final DateTime? readAt;

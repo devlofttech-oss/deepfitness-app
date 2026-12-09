@@ -13,6 +13,102 @@ final groupClassRepositoryProvider = Provider<GroupClassRepository>(
 class GroupClassRepository extends BaseRepository {
   const GroupClassRepository(super.firestore);
 
+  /// Watches all non-deleted on-demand classes ordered by title.
+  Stream<List<GroupClass>> watchClasses() {
+    return notDeleted(firestore.collection(Collections.groupClasses))
+        .orderBy('title')
+        .snapshots()
+        .map(
+          (snapshot) => snapshot.docs
+              .map((doc) => GroupClass.fromFirestore(doc, null))
+              .where((item) => !item.base.isDeleted)
+              .toList(growable: false),
+        );
+  }
+
+  /// Watches this member's bookmarked class ids, newest saved first.
+  Stream<List<SavedVideo>> watchSavedVideos(String memberId) {
+    return firestore
+        .collection(Collections.savedVideos)
+        .where('memberId', isEqualTo: memberId)
+        .snapshots()
+        .map((snapshot) {
+          final items = snapshot.docs
+              .map((doc) => SavedVideo.fromFirestore(doc, null))
+              .toList(growable: false);
+          items.sort((a, b) {
+            final at = a.savedAt, bt = b.savedAt;
+            if (at == null && bt == null) return 0;
+            if (at == null || bt == null) return at == null ? 1 : -1;
+            return bt.compareTo(at);
+          });
+          return items;
+        });
+  }
+
+  /// Saves or removes a bookmark for [classId].
+  Future<void> toggleSavedVideo({
+    required String memberId,
+    required String classId,
+    required bool save,
+  }) {
+    return guard(() {
+      final ref = firestore
+          .collection(Collections.savedVideos)
+          .doc(SavedVideo.docId(memberId, classId));
+      if (!save) return ref.delete();
+      return ref.set({
+        'memberId': memberId,
+        'classId': classId,
+        'savedAt': FieldValue.serverTimestamp(),
+        ...BaseFields.onCreate(createdBy: memberId),
+      });
+    }, operation: 'toggle_saved_video');
+  }
+
+  /// Watches playback progress for every video this member started, keyed by
+  /// `classId`.
+  Stream<Map<String, VideoProgress>> watchVideoProgress(String memberId) {
+    return firestore
+        .collection(Collections.videoProgress)
+        .where('memberId', isEqualTo: memberId)
+        .snapshots()
+        .map((snapshot) {
+          final progress = <String, VideoProgress>{};
+          for (final doc in snapshot.docs) {
+            final item = VideoProgress.fromFirestore(doc, null);
+            if (item.classId.isNotEmpty) {
+              progress[item.classId] = item;
+            }
+          }
+          return progress;
+        });
+  }
+
+  /// Persists resume-watching progress for [classId].
+  Future<void> saveVideoProgress({
+    required String memberId,
+    required String classId,
+    required double fraction,
+    int positionSeconds = 0,
+    int durationSeconds = 0,
+  }) {
+    return guard(() {
+      final clamped = fraction.clamp(0.0, 1.0).toDouble();
+      return firestore
+          .collection(Collections.videoProgress)
+          .doc(VideoProgress.docId(memberId, classId))
+          .set({
+            'memberId': memberId,
+            'classId': classId,
+            'fraction': clamped,
+            'positionSeconds': positionSeconds,
+            'durationSeconds': durationSeconds,
+            'updatedAt': FieldValue.serverTimestamp(),
+          }, SetOptions(merge: true));
+    }, operation: 'save_video_progress');
+  }
+
   /// One class, for a deep link into the detail screen where the list
   /// has not been loaded.
   Future<GroupClass?> find(String id) {
@@ -32,9 +128,8 @@ class GroupClassRepository extends BaseRepository {
     DocumentSnapshot<Map<String, dynamic>>? startAfter,
   }) {
     return paginate<GroupClass>(
-      notDeleted(
-        firestore.collection(Collections.groupClasses),
-      ).orderBy('title'),
+      notDeleted(firestore.collection(Collections.groupClasses))
+          .orderBy('title'),
       map: (doc) => GroupClass.fromFirestore(doc, null),
       limit: limit,
       startAfter: startAfter,

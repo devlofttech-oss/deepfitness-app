@@ -1,16 +1,17 @@
 import 'package:deepfitness/admin/application/admin_controllers.dart';
 import 'package:deepfitness/admin/data/admin_repository.dart';
 import 'package:deepfitness/admin/presentation/admin_shell.dart';
+import 'package:deepfitness/admin/presentation/admin_ui.dart';
 import 'package:deepfitness/admin/presentation/deleted_items_dialog.dart';
 import 'package:deepfitness/admin/presentation/image_field.dart';
-import 'package:deepfitness/app/colors.dart';
 import 'package:deepfitness/core/repositories/base_repository.dart';
 import 'package:deepfitness/core/models/base_fields.dart';
 import 'package:deepfitness/core/models/event.dart';
 import 'package:deepfitness/features/events/presentation/events_controller.dart';
 import 'package:deepfitness/core/utils/ist_time.dart';
 import 'package:deepfitness/admin/presentation/changed_by.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// Who is going to one event, with names; read-only apart from Remove.
@@ -30,7 +31,7 @@ class AdminEventsScreen extends ConsumerWidget {
   }) async {
     final draft = await showDialog<Event>(
       context: context,
-      builder: (context) => _EventDialog(existing: existing),
+      builder: (context) => EventDialog(existing: existing),
     );
     if (draft == null) return;
 
@@ -83,14 +84,17 @@ class AdminEventsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final events = ref.watch(upcomingEventsProvider);
+    final palette = AdminPalette.of(context);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         AdminHeader(
           title: 'Events',
-          action: Row(
-            mainAxisSize: MainAxisSize.min,
+          subtitle: 'Schedule gym events and manage member RSVPs.',
+          action: Wrap(
+            spacing: 10,
+            runSpacing: 8,
             children: [
               DeletedButton(
                 onPressed: () => showDeletedItems(
@@ -102,63 +106,75 @@ class AdminEventsScreen extends ConsumerWidget {
               ),
               FilledButton.icon(
                 onPressed: () => _edit(context, ref),
-                icon: const Icon(Icons.add),
+                icon: const Icon(Icons.add, size: 18),
                 label: const Text('New event'),
               ),
             ],
           ),
         ),
         Expanded(
-          child: events.when(
-            loading: () => const Center(child: CircularProgressIndicator()),
-            error: (error, _) => Center(child: Text('$error')),
-            data: (list) => list.isEmpty
-                ? const Center(child: Text('Nothing coming up.'))
-                : ListView.separated(
-                    padding: const EdgeInsets.symmetric(horizontal: 32),
-                    itemCount: list.length,
-                    separatorBuilder: (_, _) => const Divider(height: 1),
-                    itemBuilder: (context, index) {
-                      final event = list[index];
-                      final starts = event.startsAt;
-                      return ListTile(
-                        title: Text(event.title),
-                        subtitle: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              [
-                                if (starts != null) formatIst(starts),
-                                if (event.venue.isNotEmpty) event.venue,
-                              ].join(' · '),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(28, 0, 28, 24),
+            child: AdminSurfaceCard(
+              padding: EdgeInsets.zero,
+              child: events.when(
+                loading: () => const Center(child: CircularProgressIndicator()),
+                error: (error, _) => Center(child: Text('$error')),
+                data: (list) => list.isEmpty
+                    ? const Center(child: Text('Nothing coming up.'))
+                    : ListView.separated(
+                        itemCount: list.length,
+                        separatorBuilder: (_, _) =>
+                            Container(height: 1, color: palette.border),
+                        itemBuilder: (context, index) {
+                          final event = list[index];
+                          final starts = event.startsAt;
+                          return ListTile(
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 20,
+                              vertical: 8,
                             ),
-                            ChangedByLine(base: event.base),
-                          ],
-                        ),
-                        onTap: () => _edit(context, ref, existing: event),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            TextButton.icon(
-                              onPressed: () => showDialog<void>(
-                                context: context,
-                                builder: (context) =>
-                                    _RsvpListDialog(event: event),
-                              ),
-                              icon: const Icon(Icons.people_outline),
-                              label: const Text('Going'),
+                            title: Text(event.title),
+                            subtitle: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  [
+                                    if (starts != null) formatIst(starts),
+                                    if (event.venue.isNotEmpty) event.venue,
+                                  ].join(' · '),
+                                ),
+                                ChangedByLine(base: event.base),
+                              ],
                             ),
-                            IconButton(
-                              tooltip: 'Delete',
-                              icon: const Icon(Icons.delete_outline),
-                              onPressed: () => _delete(context, ref, event),
+                            onTap: () => _edit(context, ref, existing: event),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                AdminActionButton(
+                                  label: 'Going',
+                                  icon: Icons.people_outline,
+                                  tone: AdminButtonTone.accent,
+                                  onPressed: () => showDialog<void>(
+                                    context: context,
+                                    builder: (context) =>
+                                        _RsvpListDialog(event: event),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                IconButton(
+                                  tooltip: 'Delete',
+                                  icon: const Icon(Icons.delete_outline),
+                                  onPressed: () => _delete(context, ref, event),
+                                ),
+                              ],
                             ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
+                          );
+                        },
+                      ),
+              ),
+            ),
           ),
         ),
       ],
@@ -166,21 +182,42 @@ class AdminEventsScreen extends ConsumerWidget {
   }
 }
 
-class _EventDialog extends StatefulWidget {
-  const _EventDialog({this.existing});
+/// Whether [value] is an http(s) link, the only kind the app will open.
+@visibleForTesting
+bool isHttpUrl(String value) {
+  final uri = Uri.tryParse(value);
+  return uri != null &&
+      (uri.scheme == 'https' || uri.scheme == 'http') &&
+      uri.host.isNotEmpty;
+}
+
+class EventDialog extends StatefulWidget {
+  const EventDialog({super.key, this.existing});
 
   final Event? existing;
 
   @override
-  State<_EventDialog> createState() => _EventDialogState();
+  State<EventDialog> createState() => _EventDialogState();
 }
 
-class _EventDialogState extends State<_EventDialog> {
+class _EventDialogState extends State<EventDialog> {
   late final _title = TextEditingController(text: widget.existing?.title ?? '');
   late final _description = TextEditingController(
     text: widget.existing?.description ?? '',
   );
   late final _venue = TextEditingController(text: widget.existing?.venue ?? '');
+  late final _venueDetail = TextEditingController(
+    text: widget.existing?.venueDetail ?? '',
+  );
+  late final _mapsUrl = TextEditingController(
+    text: widget.existing?.mapsUrl ?? '',
+  );
+  late final _capacity = TextEditingController(
+    text: widget.existing?.capacity?.toString() ?? '',
+  );
+  late final _audienceNote = TextEditingController(
+    text: widget.existing?.audienceNote ?? '',
+  );
   late DateTime? _startsAt = widget.existing?.startsAt;
   late DateTime? _endsAt = widget.existing?.endsAt;
   late int _reminderMinutes =
@@ -206,6 +243,10 @@ class _EventDialogState extends State<_EventDialog> {
     _title.dispose();
     _description.dispose();
     _venue.dispose();
+    _venueDetail.dispose();
+    _mapsUrl.dispose();
+    _capacity.dispose();
+    _audienceNote.dispose();
     super.dispose();
   }
 
@@ -254,89 +295,146 @@ class _EventDialogState extends State<_EventDialog> {
       title: Text(widget.existing == null ? 'New event' : 'Edit event'),
       content: SizedBox(
         width: 420,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ImageField(
-              folder: 'events',
-              id: widget.existing?.id ?? '',
-              initialUrl: _imageUrl,
-              onUploaded: (url) => setState(() => _imageUrl = url),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _title,
-              decoration: const InputDecoration(labelText: 'Title'),
-            ),
-            TextField(
-              controller: _venue,
-              decoration: const InputDecoration(labelText: 'Venue'),
-            ),
-            TextField(
-              controller: _description,
-              maxLines: 3,
-              decoration: const InputDecoration(labelText: 'Description'),
-            ),
-            const SizedBox(height: 12),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(
-                starts == null ? 'No start set' : 'Starts ${_format(starts)}',
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ImageField(
+                folder: 'events',
+                id: widget.existing?.id ?? '',
+                initialUrl: _imageUrl,
+                onUploaded: (url) => setState(() => _imageUrl = url),
               ),
-              trailing: TextButton(
-                onPressed: () async {
-                  final picked = await _pickDateTime(_startsAt);
-                  if (picked != null) setState(() => _startsAt = picked);
-                },
-                child: const Text('Pick start'),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _title,
+                decoration: const InputDecoration(labelText: 'Title'),
               ),
-            ),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(
-                ends == null
-                    ? 'Ends: 2 hours after the start'
-                    : 'Ends ${_format(ends)}',
+              TextField(
+                controller: _venue,
+                decoration: const InputDecoration(
+                  labelText: 'Venue',
+                  hintText: 'Deep Fitness Mysore',
+                ),
               ),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
+              TextField(
+                controller: _venueDetail,
+                decoration: const InputDecoration(
+                  labelText: 'Venue detail (optional)',
+                  hintText: 'Main floor · Saraswathipuram',
+                ),
+              ),
+              TextField(
+                controller: _mapsUrl,
+                keyboardType: TextInputType.url,
+                decoration: const InputDecoration(
+                  labelText: 'Map link (optional)',
+                  hintText: 'https://maps.app.goo.gl/…',
+                  helperText: 'Shows a Map button on the event.',
+                ),
+              ),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (ends != null)
-                    IconButton(
-                      tooltip: 'Clear end time',
-                      icon: const Icon(Icons.clear),
-                      onPressed: () => setState(() => _endsAt = null),
+                  SizedBox(
+                    width: 120,
+                    child: TextField(
+                      controller: _capacity,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      decoration: InputDecoration(
+                        labelText: 'Capacity',
+                        hintText: 'No limit',
+                        helperText: (widget.existing?.rsvpCount ?? 0) > 0
+                            ? '${widget.existing!.rsvpCount} going'
+                            : null,
+                      ),
                     ),
-                  TextButton(
-                    onPressed: () async {
-                      final picked = await _pickDateTime(_endsAt ?? _startsAt);
-                      if (picked != null) setState(() => _endsAt = picked);
-                    },
-                    child: const Text('Pick end'),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextField(
+                      controller: _audienceNote,
+                      decoration: const InputDecoration(
+                        labelText: 'Who it is for (optional)',
+                        hintText: 'Open to all levels',
+                      ),
+                    ),
                   ),
                 ],
               ),
-            ),
-            DropdownButtonFormField<int>(
-              initialValue: _reminderMinutes,
-              decoration: const InputDecoration(
-                labelText: 'Remind members who are going',
+              TextField(
+                controller: _description,
+                maxLines: 3,
+                decoration: const InputDecoration(labelText: 'Description'),
               ),
-              items: [
-                for (final entry in choices.entries)
-                  DropdownMenuItem(value: entry.key, child: Text(entry.value)),
+              const SizedBox(height: 12),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  starts == null ? 'No start set' : 'Starts ${_format(starts)}',
+                ),
+                trailing: TextButton(
+                  onPressed: () async {
+                    final picked = await _pickDateTime(_startsAt);
+                    if (picked != null) setState(() => _startsAt = picked);
+                  },
+                  child: const Text('Pick start'),
+                ),
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  ends == null
+                      ? 'Ends: 2 hours after the start'
+                      : 'Ends ${_format(ends)}',
+                ),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (ends != null)
+                      IconButton(
+                        tooltip: 'Clear end time',
+                        icon: const Icon(Icons.clear),
+                        onPressed: () => setState(() => _endsAt = null),
+                      ),
+                    TextButton(
+                      onPressed: () async {
+                        final picked = await _pickDateTime(
+                          _endsAt ?? _startsAt,
+                        );
+                        if (picked != null) setState(() => _endsAt = picked);
+                      },
+                      child: const Text('Pick end'),
+                    ),
+                  ],
+                ),
+              ),
+              DropdownButtonFormField<int>(
+                initialValue: _reminderMinutes,
+                decoration: const InputDecoration(
+                  labelText: 'Remind members who are going',
+                ),
+                items: [
+                  for (final entry in choices.entries)
+                    DropdownMenuItem(
+                      value: entry.key,
+                      child: Text(entry.value),
+                    ),
+                ],
+                onChanged: (value) => setState(
+                  () => _reminderMinutes = value ?? _reminderMinutes,
+                ),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _error!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
               ],
-              onChanged: (value) =>
-                  setState(() => _reminderMinutes = value ?? _reminderMinutes),
-            ),
-            if (_error != null) ...[
-              const SizedBox(height: 8),
-              Text(
-                _error!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
             ],
-          ],
+          ),
         ),
       ),
       actions: [
@@ -356,6 +454,15 @@ class _EventDialogState extends State<_EventDialog> {
               setState(() => _error = 'The end must be after the start.');
               return;
             }
+            final mapsUrl = _mapsUrl.text.trim();
+            if (mapsUrl.isNotEmpty && !isHttpUrl(mapsUrl)) {
+              setState(() => _error = 'The map link must start with https://.');
+              return;
+            }
+            // Blank or 0 means no limit: members can always RSVP.
+            final capacity = int.tryParse(_capacity.text.trim());
+            String? optional(TextEditingController c) =>
+                c.text.trim().isEmpty ? null : c.text.trim();
             Navigator.of(context).pop(
               Event(
                 base: BaseFields(id: widget.existing?.id ?? ''),
@@ -366,6 +473,10 @@ class _EventDialogState extends State<_EventDialog> {
                 endsAt: _endsAt,
                 reminderMinutesBefore: _reminderMinutes,
                 imageUrl: _imageUrl,
+                venueDetail: optional(_venueDetail),
+                mapsUrl: mapsUrl.isEmpty ? null : mapsUrl,
+                audienceNote: optional(_audienceNote),
+                capacity: capacity != null && capacity > 0 ? capacity : null,
               ),
             );
           },
@@ -417,7 +528,9 @@ class _RsvpListDialog extends ConsumerWidget {
               ? Center(
                   child: Text(
                     'Nobody yet.',
-                    style: TextStyle(color: AppColors.onSurfaceVariant),
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
                   ),
                 )
               : ListView(
@@ -426,7 +539,9 @@ class _RsvpListDialog extends ConsumerWidget {
                       rows.length >= 50
                           ? 'Showing the first 50.'
                           : '${rows.length} going',
-                      style: TextStyle(color: AppColors.onSurfaceVariant),
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
                     ),
                     for (final row in rows)
                       ListTile(

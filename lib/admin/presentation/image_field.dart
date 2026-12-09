@@ -1,9 +1,8 @@
 import 'dart:typed_data';
 
-import 'package:deepfitness/app/colors.dart';
 import 'package:deepfitness/core/services/storage_service.dart';
 import 'package:deepfitness/core/widgets/df_network_image.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -92,9 +91,11 @@ class _ImageFieldState extends ConsumerState<ImageField> {
             height: 120,
             width: double.infinity,
             decoration: BoxDecoration(
-              color: AppColors.surface,
+              color: Theme.of(context).colorScheme.surface,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.surfaceContainerHigh),
+              border: Border.all(
+                color: Theme.of(context).colorScheme.surfaceContainerHigh,
+              ),
               image: preview != null
                   ? DecorationImage(
                       image: MemoryImage(preview),
@@ -119,7 +120,10 @@ class _ImageFieldState extends ConsumerState<ImageField> {
             padding: const EdgeInsets.only(top: 6),
             child: Text(
               _error!,
-              style: const TextStyle(color: AppColors.error, fontSize: 12),
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.error,
+                fontSize: 12,
+              ),
             ),
           ),
       ],

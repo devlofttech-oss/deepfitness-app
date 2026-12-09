@@ -6,6 +6,7 @@
 
 export {
   onMemberCreate,
+  onMemberProfileChanged,
   setUserRole,
   createMember,
   deleteOwnAccount,
@@ -18,7 +19,21 @@ export {
   onBookingCancelled,
   removeMemberFromSession,
 } from "./bookings";
-export { onEventUpdated } from "./events";
+export {
+  onEventRsvpCreated,
+  onEventRsvpDeleted,
+  onEventUpdated,
+} from "./events";
+export { onAssignedPlanCreated } from "./plans";
+export {
+  onMeasurementCreated,
+  onMeasurementDeleted,
+} from "./measurements";
+export {
+  awardClassBadges,
+  onCompletionLogCreated,
+  rollLeaderboardMonth,
+} from "./stats";
 export {
   classReminders,
   dailyReminders,

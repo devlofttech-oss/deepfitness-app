@@ -1,15 +1,19 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:deepfitness/app/colors.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// The image provider for a remote avatar or a `DecorationImage`.
 ///
 /// The same cache policy as [DfNetworkImage]: the disk cache on a phone,
 /// so a photo already seen still paints offline; the browser's own cache
 /// on web, where the package keeps no disk cache of its own.
-ImageProvider<Object> dfAvatarImageProvider(String url) =>
-    kIsWeb ? NetworkImage(url) : CachedNetworkImageProvider(url);
+ImageProvider<Object> dfAvatarImageProvider(
+  String url, {
+  int cacheSize = 96,
+}) => kIsWeb
+    ? ResizeImage.resizeIfNeeded(cacheSize, cacheSize, NetworkImage(url))
+    : CachedNetworkImageProvider(url);
 
 /// A network image with a coloured placeholder and an error icon.
 ///
@@ -53,11 +57,19 @@ class DfNetworkImage extends StatelessWidget {
     if (source == null || source.isEmpty) {
       image = placeholder(fallbackIcon);
     } else if (kIsWeb) {
-      // The browser caches; the package adds nothing there.
+      int? cacheDim(double? value) =>
+          (value != null && value.isFinite && value > 0)
+          ? (value * 2).round()
+          : null;
+
+      // The browser caches; constrain decoded texture size to 2x display
+      // bounds so 2048px uploads do not bloat WebGL/CanvasKit memory.
       image = Image.network(
         source,
         width: width,
         height: height,
+        cacheWidth: cacheDim(width),
+        cacheHeight: cacheDim(height),
         fit: fit,
         semanticLabel: semanticLabel,
         loadingBuilder: (context, child, progress) =>

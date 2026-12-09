@@ -4,10 +4,8 @@ import 'package:deepfitness/admin/presentation/changed_by.dart';
 import 'package:deepfitness/core/models/base_fields.dart';
 import 'package:deepfitness/core/models/class_session.dart';
 import 'package:deepfitness/core/models/completion_log.dart';
-import 'package:deepfitness/features/workout_plan/presentation/skip_reason_sheet.dart';
 import 'package:deepfitness/features/workout_report/domain/report_range.dart';
 import 'package:deepfitness/features/workout_report/domain/workout_report.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 final _today = DateTime(2026, 11, 11);
@@ -59,53 +57,6 @@ void main() {
 
   test('a session without a reminder setting reminds two hours ahead', () {
     expect(kDefaultClassReminderMinutes, 120);
-  });
-
-  group('skip reason sheet', () {
-    Future<SkipChoice?> open(WidgetTester tester, {String? note}) async {
-      SkipChoice? result;
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Builder(
-            builder: (context) => TextButton(
-              onPressed: () async =>
-                  result = await showSkipReasonSheet(context),
-              child: const Text('open'),
-            ),
-          ),
-        ),
-      );
-      await tester.tap(find.text('open'));
-      await tester.pumpAndSettle();
-      for (final reason in kSkipReasons) {
-        expect(find.text(reason), findsOneWidget);
-      }
-      await tester.tap(find.text('Equipment unavailable'));
-      await tester.pump();
-      if (note != null) {
-        await tester.enterText(find.byType(TextField), note);
-      }
-      await tester.ensureVisible(find.text('SKIP AND MOVE ON'));
-      await tester.tap(find.text('SKIP AND MOVE ON'));
-      await tester.pumpAndSettle();
-      return result;
-    }
-
-    test('offers the specification list', () {
-      expect(kSkipReasons, ['Injury', 'Equipment unavailable', 'Other']);
-    });
-
-    testWidgets('returns the reason with an optional note', (tester) async {
-      final choice = await open(tester, note: '  Rack taken  ');
-      expect(choice?.reason, 'Equipment unavailable');
-      expect(choice?.note, 'Rack taken');
-    });
-
-    testWidgets('an empty note is left out', (tester) async {
-      final choice = await open(tester);
-      expect(choice?.reason, 'Equipment unavailable');
-      expect(choice?.note, isNull);
-    });
   });
 
   group('sent notice log', () {

@@ -85,3 +85,20 @@ export function changedEventFields(
     (field) => !sameValue(before[field], after[field])
   );
 }
+
+/**
+ * Whether an event has hit the 80% "filling up" threshold for the first time.
+ * Events without a finite positive capacity or already stamped with
+ * `fillingUpNotifiedAt` return false.
+ */
+export function shouldNotifyEventFillingUp(
+  rsvpCount: number,
+  capacity: unknown,
+  alreadyNotifiedAt: unknown
+): boolean {
+  if (alreadyNotifiedAt != null) return false;
+  if (typeof capacity !== "number" || !Number.isFinite(capacity) || capacity <= 0) {
+    return false;
+  }
+  return rsvpCount < capacity && rsvpCount * 10 >= capacity * 8;
+}

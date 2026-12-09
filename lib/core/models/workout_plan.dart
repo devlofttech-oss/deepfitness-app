@@ -1,6 +1,40 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:deepfitness/core/models/base_fields.dart';
 
+/// Target for one set within an exercise (e.g. "Set 3 · 12 reps @ 12 kg",
+/// or "Set 4 to failure").
+class SetTarget {
+  const SetTarget({
+    required this.reps,
+    this.weightKg,
+    this.toFailure = false,
+    this.restSeconds,
+  });
+
+  factory SetTarget.fromMap(Map<String, dynamic> data) {
+    final rawWeight = data['weightKg'];
+    final rawRest = data['restSeconds'];
+    return SetTarget(
+      reps: readInt(data['reps'], 10),
+      weightKg: rawWeight == null ? null : readDouble(rawWeight, 0),
+      toFailure: (data['toFailure'] as bool?) ?? false,
+      restSeconds: rawRest == null ? null : readInt(rawRest, 60),
+    );
+  }
+
+  final int reps;
+  final double? weightKg;
+  final bool toFailure;
+  final int? restSeconds;
+
+  Map<String, Object?> toMap() => {
+    'reps': reps,
+    if (weightKg != null) 'weightKg': weightKg,
+    if (toFailure) 'toFailure': true,
+    if (restSeconds != null) 'restSeconds': restSeconds,
+  };
+}
+
 /// One exercise in a plan template, with the trainer's overrides.
 ///
 /// [sets] and [reps] are null when the plan does not override the library
@@ -12,16 +46,38 @@ class PlanItem {
     this.sets,
     this.reps,
     this.note = '',
+    this.week = 1,
+    this.day = 1,
+    this.dayTitle = '',
+    this.targetWeightKg,
+    this.restSeconds = 60,
+    this.setTargets = const [],
   });
 
   factory PlanItem.fromMap(Map<String, dynamic> data) {
     final sets = data['sets'];
     final reps = data['reps'];
+    final rawWeight = data['targetWeightKg'];
+    final rawTargets = data['setTargets'];
+    final week = readInt(data['week'], 1);
+    final day = readInt(data['day'], 1);
+    final rest = readInt(data['restSeconds'], 60);
     return PlanItem(
       exerciseId: (data['exerciseId'] as String?) ?? '',
       sets: sets == null ? null : readInt(sets, 0),
       reps: reps == null ? null : readInt(reps, 0),
       note: (data['note'] as String?) ?? '',
+      week: week < 1 ? 1 : week,
+      day: day < 1 ? 1 : day,
+      dayTitle: (data['dayTitle'] as String?) ?? '',
+      targetWeightKg: rawWeight == null ? null : readDouble(rawWeight, 0),
+      restSeconds: rest < 0 ? 0 : rest,
+      setTargets: rawTargets is Iterable
+          ? rawTargets
+                .whereType<Map<String, dynamic>>()
+                .map(SetTarget.fromMap)
+                .toList(growable: false)
+          : const [],
     );
   }
 
@@ -30,12 +86,27 @@ class PlanItem {
   final int? reps;
   final String note;
 
+  /// 1-based week and day within the block. Legacy templates default to 1 / 1.
+  final int week;
+  final int day;
+  final String dayTitle;
+  final double? targetWeightKg;
+  final int restSeconds;
+  final List<SetTarget> setTargets;
+
   Map<String, Object?> toMap(int order) => {
     'exerciseId': exerciseId,
     'order': order,
     'sets': ?sets,
     'reps': ?reps,
     'note': note,
+    'week': week,
+    'day': day,
+    if (dayTitle.isNotEmpty) 'dayTitle': dayTitle,
+    if (targetWeightKg != null) 'targetWeightKg': targetWeightKg,
+    'restSeconds': restSeconds,
+    if (setTargets.isNotEmpty)
+      'setTargets': [for (final target in setTargets) target.toMap()],
   };
 }
 
@@ -50,6 +121,7 @@ class WorkoutPlan {
     required this.base,
     required this.title,
     this.description = '',
+    this.weeks = 1,
     List<String> exerciseRefs = const [],
     List<PlanItem>? items,
   }) : items = List.unmodifiable(
@@ -93,10 +165,12 @@ class WorkoutPlan {
       ];
     }
 
+    final parsedWeeks = readInt(data['weeks'], 1);
     return WorkoutPlan(
       base: BaseFields.fromMap(id, data),
       title: (data['title'] as String?) ?? '',
       description: (data['description'] as String?) ?? '',
+      weeks: parsedWeeks < 1 ? 1 : parsedWeeks,
       exerciseRefs: readStringList(data['exerciseRefs']),
       items: items,
     );
@@ -105,6 +179,7 @@ class WorkoutPlan {
   final BaseFields base;
   final String title;
   final String description;
+  final int weeks;
 
   /// The exercises, in the order the member works through them.
   final List<PlanItem> items;
@@ -119,6 +194,7 @@ class WorkoutPlan {
   Map<String, Object?> toFirestore() => {
     'title': title,
     'description': description,
+    'weeks': weeks,
     'items': [for (var i = 0; i < items.length; i++) items[i].toMap(i)],
     'exerciseRefs': exerciseRefs,
   };

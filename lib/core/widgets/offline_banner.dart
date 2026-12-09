@@ -1,7 +1,6 @@
-import 'package:deepfitness/app/colors.dart';
 import 'package:deepfitness/core/constants/app_constants.dart';
 import 'package:deepfitness/core/services/connectivity_service.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// Puts the offline banner above [child] while the device has no network.
@@ -41,18 +40,19 @@ class OfflineBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Material(
-      color: AppColors.surfaceContainerHighest,
+      color: scheme.surfaceContainerHighest,
       child: SafeArea(
         bottom: false,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           child: Row(
             children: [
-              const Icon(
+              Icon(
                 Icons.cloud_off_outlined,
                 size: 18,
-                color: AppColors.onSurfaceVariant,
+                color: scheme.onSurfaceVariant,
               ),
               const SizedBox(width: 10),
               Expanded(

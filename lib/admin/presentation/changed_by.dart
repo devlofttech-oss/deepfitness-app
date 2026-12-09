@@ -1,8 +1,7 @@
 import 'package:deepfitness/admin/data/admin_repository.dart';
-import 'package:deepfitness/app/colors.dart';
 import 'package:deepfitness/core/models/base_fields.dart';
 import 'package:deepfitness/core/utils/ist_time.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// The display name for a staff uid: their member name, else their email,
@@ -45,7 +44,10 @@ class ChangedByLine extends ConsumerWidget {
     final at = base.updatedAt ?? base.createdAt;
     return Text(
       'Last changed by $name${at == null ? '' : ' · ${formatIst(at)}'}',
-      style: TextStyle(color: AppColors.onSurfaceVariant, fontSize: 12),
+      style: TextStyle(
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
+        fontSize: 12,
+      ),
     );
   }
 }

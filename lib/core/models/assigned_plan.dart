@@ -20,6 +20,52 @@ enum AssignedPlanStatus {
 /// How a member left an exercise behind.
 enum ExerciseOutcome { pending, completed, skipped }
 
+/// One day inside an assigned plan, grouped from consecutive exercises that
+/// share `(week, day)`.
+class PlanDayGroup {
+  const PlanDayGroup({
+    required this.week,
+    required this.day,
+    required this.title,
+    required this.startIndex,
+    required this.endIndex,
+    required this.exercises,
+    required this.currentIndex,
+    required this.planCompleted,
+  });
+
+  final int week;
+  final int day;
+  final String title;
+  final int startIndex;
+  final int endIndex;
+  final List<PlanExercise> exercises;
+  final int currentIndex;
+  final bool planCompleted;
+
+  bool get isDone => planCompleted || currentIndex > endIndex;
+  bool get isLocked => !planCompleted && currentIndex < startIndex;
+  bool get isCurrent => !isDone && !isLocked;
+
+  int get completedCount =>
+      planCompleted ? exercises.length : (currentIndex - startIndex).clamp(0, exercises.length);
+
+  /// Rough length of this day in minutes, from the plan itself: every set
+  /// counts [secondsPerSet] of work plus its rest, rounded up to 5 minutes.
+  /// An estimate for a label, never stored.
+  int get estimatedMinutes {
+    const secondsPerSet = 45;
+    var seconds = 0;
+    for (final exercise in exercises) {
+      for (final target in exercise.effectiveSetTargets) {
+        seconds += secondsPerSet + (target.restSeconds ?? exercise.restSeconds);
+      }
+    }
+    final minutes = (seconds / 60).ceil();
+    return minutes <= 0 ? 0 : ((minutes + 4) ~/ 5) * 5;
+  }
+}
+
 /// One exercise as it was at the moment the plan was assigned.
 ///
 /// This is a copy, not a reference. An admin editing "Squat" in the library
@@ -37,9 +83,22 @@ class PlanExercise {
     this.reps = 10,
     this.note = '',
     this.instructions = const [],
+    this.week = 1,
+    this.day = 1,
+    this.dayTitle = '',
+    this.targetWeightKg,
+    this.restSeconds = 60,
+    this.equipment = '',
+    this.difficulty = '',
+    this.setTargets = const [],
   });
 
   factory PlanExercise.fromMap(Map<String, dynamic> data) {
+    final rawWeight = data['targetWeightKg'];
+    final rawTargets = data['setTargets'];
+    final week = readInt(data['week'], 1);
+    final day = readInt(data['day'], 1);
+    final rest = readInt(data['restSeconds'], 60);
     return PlanExercise(
       exerciseId: (data['exerciseId'] as String?) ?? '',
       name: (data['name'] as String?) ?? '',
@@ -52,15 +111,30 @@ class PlanExercise {
       reps: readInt(data['reps'], 10),
       note: (data['note'] as String?) ?? '',
       instructions: readStringList(data['instructions']),
+      week: week < 1 ? 1 : week,
+      day: day < 1 ? 1 : day,
+      dayTitle: (data['dayTitle'] as String?) ?? '',
+      targetWeightKg: rawWeight == null ? null : readDouble(rawWeight, 0),
+      restSeconds: rest < 0 ? 0 : rest,
+      equipment: (data['equipment'] as String?) ?? '',
+      difficulty: (data['difficulty'] as String?) ?? '',
+      setTargets: rawTargets is Iterable
+          ? rawTargets
+                .whereType<Map<String, dynamic>>()
+                .map(SetTarget.fromMap)
+                .toList(growable: false)
+          : const [],
     );
   }
 
   /// Takes the snapshot from a library exercise at assignment time.
   ///
-  /// The plan [item]'s sets, reps and note win over the library defaults.
+  /// The plan [item]'s sets, reps, targets and note win over the library defaults.
   /// Everything is copied, so a later edit to the template or the library
   /// never reaches an assignment already issued.
   factory PlanExercise.snapshot(Exercise exercise, {PlanItem? item}) {
+    final sets = item?.sets ?? exercise.defaultSets;
+    final reps = item?.reps ?? exercise.defaultReps;
     return PlanExercise(
       exerciseId: exercise.id,
       name: exercise.name,
@@ -69,10 +143,18 @@ class PlanExercise {
       photoUrl: exercise.photoUrls.isEmpty ? null : exercise.photoUrls.first,
       videoUrl: exercise.videoUrl,
       posterUrl: exercise.posterUrl,
-      sets: item?.sets ?? exercise.defaultSets,
-      reps: item?.reps ?? exercise.defaultReps,
+      sets: sets,
+      reps: reps,
       note: item?.note ?? '',
       instructions: exercise.instructions,
+      week: item?.week ?? 1,
+      day: item?.day ?? 1,
+      dayTitle: item?.dayTitle ?? '',
+      targetWeightKg: item?.targetWeightKg,
+      restSeconds: item?.restSeconds ?? 60,
+      equipment: exercise.equipment,
+      difficulty: exercise.difficulty,
+      setTargets: item?.setTargets ?? const [],
     );
   }
 
@@ -97,6 +179,30 @@ class PlanExercise {
   /// How to do it, step by step, as the library had it when assigned.
   final List<String> instructions;
 
+  final int week;
+  final int day;
+  final String dayTitle;
+  final double? targetWeightKg;
+  final int restSeconds;
+  final String equipment;
+  final String difficulty;
+  final List<SetTarget> setTargets;
+
+  /// Per-set targets, falling back to [sets] copies of [reps] / [targetWeightKg]
+  /// when the plan item did not define per-set overrides.
+  List<SetTarget> get effectiveSetTargets {
+    if (setTargets.isNotEmpty) return setTargets;
+    return List.generate(
+      sets < 1 ? 1 : sets,
+      (_) => SetTarget(
+        reps: reps,
+        weightKg: targetWeightKg,
+        restSeconds: restSeconds,
+      ),
+      growable: false,
+    );
+  }
+
   /// The still to show before anything plays. A hand-uploaded photo wins
   /// over the pack's poster, as it does in the library.
   String? get stillUrl => photoUrl ?? posterUrl;
@@ -113,6 +219,15 @@ class PlanExercise {
     'reps': reps,
     'note': note,
     'instructions': instructions,
+    'week': week,
+    'day': day,
+    if (dayTitle.isNotEmpty) 'dayTitle': dayTitle,
+    if (targetWeightKg != null) 'targetWeightKg': targetWeightKg,
+    'restSeconds': restSeconds,
+    if (equipment.isNotEmpty) 'equipment': equipment,
+    if (difficulty.isNotEmpty) 'difficulty': difficulty,
+    if (setTargets.isNotEmpty)
+      'setTargets': [for (final target in setTargets) target.toMap()],
   };
 }
 
@@ -128,6 +243,11 @@ class AssignedPlan {
     required this.currentIndex,
     required this.status,
     this.assignedAt,
+    this.weeks = 1,
+    this.startedAt,
+    this.endsAt,
+    this.assignedBy,
+    this.assignedByName,
   });
 
   factory AssignedPlan.fromFirestore(
@@ -146,20 +266,32 @@ class AssignedPlan {
   /// shapes documents actually arrive in, without standing up a snapshot.
   factory AssignedPlan.fromMap(Map<String, dynamic> data, String id) {
     final raw = data['exercises'];
+    final exercises = raw is Iterable
+        ? raw
+              .whereType<Map<String, dynamic>>()
+              .map(PlanExercise.fromMap)
+              .toList(growable: false)
+        : const <PlanExercise>[];
+    final storedWeeks = readInt(data['weeks'], 1);
+    final maxItemWeek = exercises.fold<int>(
+      1,
+      (best, ex) => ex.week > best ? ex.week : best,
+    );
+    final assignedAt = readTimestamp(data['assignedAt']);
     return AssignedPlan(
       base: BaseFields.fromMap(id, data),
       memberId: (data['memberId'] as String?) ?? '',
       planId: (data['planId'] as String?) ?? '',
       title: (data['title'] as String?) ?? '',
-      exercises: raw is Iterable
-          ? raw
-                .whereType<Map<String, dynamic>>()
-                .map(PlanExercise.fromMap)
-                .toList(growable: false)
-          : const [],
+      exercises: exercises,
       currentIndex: readInt(data['currentIndex'], 0),
       status: AssignedPlanStatus.fromName(data['status']),
-      assignedAt: readTimestamp(data['assignedAt']),
+      assignedAt: assignedAt,
+      weeks: storedWeeks > maxItemWeek ? storedWeeks : maxItemWeek,
+      startedAt: readTimestamp(data['startedAt']) ?? assignedAt,
+      endsAt: readTimestamp(data['endsAt']),
+      assignedBy: data['assignedBy'] as String?,
+      assignedByName: data['assignedByName'] as String?,
     );
   }
 
@@ -175,6 +307,11 @@ class AssignedPlan {
 
   final AssignedPlanStatus status;
   final DateTime? assignedAt;
+  final int weeks;
+  final DateTime? startedAt;
+  final DateTime? endsAt;
+  final String? assignedBy;
+  final String? assignedByName;
 
   String get id => base.id;
 
@@ -187,6 +324,59 @@ class AssignedPlan {
   /// The exercise the member should do now, or null once the plan is done.
   PlanExercise? get currentExercise =>
       isComplete || isEmpty ? null : exercises[currentIndex];
+
+  /// 1-based week of the current exercise, or the final week once complete.
+  int get currentWeek =>
+      currentExercise?.week ?? (exercises.isEmpty ? 1 : exercises.last.week);
+
+  /// 1-based day of the current exercise, or the final day once complete.
+  int get currentDay =>
+      currentExercise?.day ?? (exercises.isEmpty ? 1 : exercises.last.day);
+
+  /// Display title of the current day (empty when none was set).
+  String get currentDayTitle => currentExercise?.dayTitle ?? '';
+
+  /// Exercises grouped into contiguous `(week, day)` workouts in snapshot order.
+  List<PlanDayGroup> get dayGroups {
+    if (exercises.isEmpty) return const [];
+    final groups = <PlanDayGroup>[];
+    var start = 0;
+    for (var i = 1; i <= exercises.length; i++) {
+      final atEnd = i == exercises.length;
+      final split =
+          atEnd ||
+          exercises[i].week != exercises[start].week ||
+          exercises[i].day != exercises[start].day;
+      if (split) {
+        final slice = exercises.sublist(start, i);
+        final title = slice
+            .map((e) => e.dayTitle.trim())
+            .firstWhere((t) => t.isNotEmpty, orElse: () => '');
+        groups.add(
+          PlanDayGroup(
+            week: exercises[start].week,
+            day: exercises[start].day,
+            title: title,
+            startIndex: start,
+            endIndex: i - 1,
+            exercises: List.unmodifiable(slice),
+            currentIndex: currentIndex,
+            planCompleted: isComplete,
+          ),
+        );
+        start = i;
+      }
+    }
+    return List.unmodifiable(groups);
+  }
+
+  /// Whether the workout day `(week, day)` is still locked behind an earlier day.
+  bool isDayLocked(int week, int day) {
+    for (final group in dayGroups) {
+      if (group.week == week && group.day == day) return group.isLocked;
+    }
+    return true;
+  }
 
   /// Whether the exercise at [index] is still locked.
   ///

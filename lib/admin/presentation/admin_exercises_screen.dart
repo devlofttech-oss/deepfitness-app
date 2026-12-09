@@ -2,16 +2,16 @@ import 'package:deepfitness/admin/application/admin_controllers.dart';
 import 'package:deepfitness/admin/application/exercise_search.dart';
 import 'package:deepfitness/admin/data/admin_repository.dart';
 import 'package:deepfitness/admin/presentation/admin_shell.dart';
+import 'package:deepfitness/admin/presentation/admin_ui.dart';
 import 'package:deepfitness/admin/presentation/deleted_items_dialog.dart';
 import 'package:deepfitness/admin/presentation/image_field.dart';
-import 'package:deepfitness/app/colors.dart';
 import 'package:deepfitness/core/models/base_fields.dart';
 import 'package:deepfitness/core/models/exercise.dart';
 import 'package:deepfitness/core/models/muscle_group.dart';
 import 'package:deepfitness/core/repositories/base_repository.dart';
 import 'package:deepfitness/core/widgets/df_network_image.dart';
 import 'package:deepfitness/admin/presentation/changed_by.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// The exercise library. Plans are built from this.
@@ -130,23 +130,24 @@ class _AdminExercisesView extends ConsumerWidget {
     // moved) counts as no filter, rather than a value the dropdown lacks.
     final selected = groups.contains(group) ? group : null;
 
+    final palette = AdminPalette.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         AdminHeader(
           title: 'Exercise library',
-          action: Row(
-            mainAxisSize: MainAxisSize.min,
+          subtitle: 'Manage exercises, muscle groups, and demonstration media.',
+          action: Wrap(
+            spacing: 10,
+            runSpacing: 8,
             children: [
-              Padding(
-                padding: const EdgeInsets.only(right: 12),
-                child: OutlinedButton.icon(
-                  onPressed: () => showDialog<void>(
-                    context: context,
-                    builder: (context) => const _MuscleGroupsDialog(),
-                  ),
-                  icon: const Icon(Icons.category_outlined),
-                  label: const Text('Muscle groups'),
+              AdminActionButton(
+                label: 'Muscle groups',
+                icon: Icons.category_outlined,
+                compact: false,
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (context) => const _MuscleGroupsDialog(),
                 ),
               ),
               DeletedButton(
@@ -159,117 +160,143 @@ class _AdminExercisesView extends ConsumerWidget {
               ),
               FilledButton.icon(
                 onPressed: () => _edit(context, ref),
-                icon: const Icon(Icons.add),
+                icon: const Icon(Icons.add, size: 18),
                 label: const Text('New exercise'),
               ),
             ],
           ),
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(32, 0, 32, 12),
-          child: Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: search,
-                  onChanged: (_) => onSearch(),
-                  decoration: const InputDecoration(
-                    prefixIcon: Icon(Icons.search),
-                    hintText: 'Search by name, muscle or equipment',
-                    isDense: true,
+          padding: const EdgeInsets.fromLTRB(28, 0, 28, 14),
+          child: RepaintBoundary(
+            child: AdminSurfaceCard(
+              padding: const EdgeInsets.all(14),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: search,
+                      onChanged: (_) => onSearch(),
+                      decoration: const InputDecoration(
+                        prefixIcon: Icon(Icons.search),
+                        hintText: 'Search by name, muscle or equipment',
+                        isDense: true,
+                      ),
+                    ),
                   ),
-                ),
-              ),
-              const SizedBox(width: 16),
-              SizedBox(
-                width: 220,
-                child: DropdownButtonFormField<String?>(
-                  // Re-seeded when the chosen group leaves the library.
-                  key: ValueKey(selected),
-                  initialValue: selected,
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Muscle group',
-                    isDense: true,
+                  const SizedBox(width: 16),
+                  SizedBox(
+                    width: 240,
+                    child: DropdownButtonFormField<String?>(
+                      // Re-seeded when the chosen group leaves the library.
+                      key: ValueKey(selected),
+                      initialValue: selected,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Muscle group',
+                        isDense: true,
+                      ),
+                      items: [
+                        const DropdownMenuItem(value: null, child: Text('All')),
+                        for (final name in groups)
+                          DropdownMenuItem(value: name, child: Text(name)),
+                      ],
+                      onChanged: onGroup,
+                    ),
                   ),
-                  items: [
-                    const DropdownMenuItem(value: null, child: Text('All')),
-                    for (final name in groups)
-                      DropdownMenuItem(value: name, child: Text(name)),
-                  ],
-                  onChanged: onGroup,
-                ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
         Expanded(
-          child: exercises.when(
-            loading: () => const Center(child: CircularProgressIndicator()),
-            error: (error, _) => Center(child: Text('$error')),
-            data: (all) {
-              final list = searchExercises(
-                all,
-                query: search.text,
-                group: selected,
-              );
-              return all.isEmpty
-                  ? const Center(child: Text('The library is empty.'))
-                  : list.isEmpty
-                  ? const Center(child: Text('Nothing matches that search.'))
-                  : ListView.separated(
-                      padding: const EdgeInsets.symmetric(horizontal: 32),
-                      itemCount: list.length + 1,
-                      separatorBuilder: (_, _) => const Divider(height: 1),
-                      itemBuilder: (context, index) {
-                        if (index == list.length) {
-                          return LoadMoreRow(
-                            hasMore: ref
-                                .read(adminExercisesProvider.notifier)
-                                .hasMore,
-                            onTap: () => ref
-                                .read(adminExercisesProvider.notifier)
-                                .loadMore(),
-                          );
-                        }
-                        final exercise = list[index];
-                        return ListTile(
-                          leading: SizedBox.square(
-                            dimension: 48,
-                            child: DfNetworkImage(
-                              url: exercise.stillUrl,
-                              borderRadius: BorderRadius.circular(6),
-                            ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(28, 0, 28, 24),
+            child: AdminSurfaceCard(
+              padding: EdgeInsets.zero,
+              child: exercises.when(
+                loading: () => const Center(child: CircularProgressIndicator()),
+                error: (error, _) => Center(child: Text('$error')),
+                data: (all) {
+                  final list = searchExercises(
+                    all,
+                    query: search.text,
+                    group: selected,
+                  );
+                  return all.isEmpty
+                      ? const Center(child: Text('The library is empty.'))
+                      : list.isEmpty
+                      ? const Center(
+                          child: Text('Nothing matches that search.'),
+                        )
+                      : ListView.separated(
+                          scrollCacheExtent: const ScrollCacheExtent.pixels(
+                            360,
                           ),
-                          title: Text(exercise.name),
-                          subtitle: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                [
-                                  if (exercise.muscleGroup.isNotEmpty)
-                                    exercise.muscleGroup,
-                                  if (exercise.equipment.isNotEmpty)
-                                    exercise.equipment,
-                                  if (exercise.difficulty.isNotEmpty)
-                                    exercise.difficulty,
-                                  if (exercise.videoUrl != null) 'video',
-                                  '${exercise.defaultSets} × ${exercise.defaultReps}',
-                                ].join(' · '),
+                          itemCount: list.length + 1,
+                          separatorBuilder: (_, _) =>
+                              Container(height: 1, color: palette.border),
+                          itemBuilder: (context, index) {
+                            if (index == list.length) {
+                              return LoadMoreRow(
+                                hasMore: ref
+                                    .read(adminExercisesProvider.notifier)
+                                    .hasMore,
+                                onTap: () => ref
+                                    .read(adminExercisesProvider.notifier)
+                                    .loadMore(),
+                              );
+                            }
+                            final exercise = list[index];
+                            return ListTile(
+                              key: ValueKey(exercise.id),
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 20,
+                                vertical: 6,
                               ),
-                              ChangedByLine(base: exercise.base),
-                            ],
-                          ),
-                          onTap: () => _edit(context, ref, existing: exercise),
-                          trailing: IconButton(
-                            icon: const Icon(Icons.delete_outline),
-                            onPressed: () => _delete(context, ref, exercise),
-                          ),
+                              leading: SizedBox.square(
+                                dimension: 48,
+                                child: DfNetworkImage(
+                                  url: exercise.stillUrl,
+                                  width: 48,
+                                  height: 48,
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                              ),
+                              title: Text(exercise.name),
+                              subtitle: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    [
+                                      if (exercise.muscleGroup.isNotEmpty)
+                                        exercise.muscleGroup,
+                                      if (exercise.equipment.isNotEmpty)
+                                        exercise.equipment,
+                                      if (exercise.difficulty.isNotEmpty)
+                                        exercise.difficulty,
+                                      if (exercise.videoUrl != null) 'video',
+                                      '${exercise.defaultSets} × ${exercise.defaultReps}',
+                                    ].join(' · '),
+                                  ),
+                                  ChangedByLine(base: exercise.base),
+                                ],
+                              ),
+                              onTap: () =>
+                                  _edit(context, ref, existing: exercise),
+                              trailing: IconButton(
+                                tooltip: 'Delete',
+                                icon: const Icon(Icons.delete_outline),
+                                onPressed: () =>
+                                    _delete(context, ref, exercise),
+                              ),
+                            );
+                          },
                         );
-                      },
-                    );
-            },
+                },
+              ),
+            ),
           ),
         ),
       ],
@@ -547,7 +574,11 @@ class _MuscleGroupsDialogState extends ConsumerState<_MuscleGroupsDialog> {
                     ? Center(
                         child: Text(
                           'No groups yet.',
-                          style: TextStyle(color: AppColors.onSurfaceVariant),
+                          style: TextStyle(
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurfaceVariant,
+                          ),
                         ),
                       )
                     : ListView(

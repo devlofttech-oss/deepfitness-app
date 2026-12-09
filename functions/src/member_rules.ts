@@ -1,0 +1,374 @@
+/**
+ * Pure helper rules for member provisioning, identifiers, and public display.
+ * Kept free of Firebase so every rule is unit-tested with `node --test`.
+ */
+
+/** Base offset before the first member number (`1001`). */
+export const INITIAL_MEMBER_NUMBER_BASE = 1000;
+
+/**
+ * Whether an Auth user created by `onCreate` was provisioned by an admin
+ * (`member_invites/{uid}`) or predates the invite marker (`members/{uid}`).
+ */
+export function isProvisionedAccount(state: {
+  hasInvite: boolean;
+  hasMemberDoc: boolean;
+}): boolean {
+  return state.hasInvite || state.hasMemberDoc;
+}
+
+/** Only an admin may call `createMember`. */
+export function canCreateMemberRole(role: unknown): boolean {
+  return role === "admin";
+}
+
+/** Goal keys stored on `members.goal`. Same set as the app's body step. */
+export const MEMBER_GOALS = [
+  "lose_weight",
+  "build_muscle",
+  "get_stronger",
+  "stay_active",
+] as const;
+
+export type MemberGoalKey = (typeof MEMBER_GOALS)[number];
+
+export const BODY_HEIGHT_CM_MIN = 80;
+export const BODY_HEIGHT_CM_MAX = 250;
+export const BODY_WEIGHT_KG_MIN = 25;
+export const BODY_WEIGHT_KG_MAX = 300;
+
+/** Body details the admin enters so the member skips the in-app setup screen. */
+export type MemberBodyProfile = {
+  goal: MemberGoalKey;
+  heightCm: number;
+  weightKg: number;
+  preferredUnit: "kg" | "lb";
+};
+
+function finiteNumber(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return null;
+}
+
+/**
+ * Checks the body step of member setup. Weight is always kilograms.
+ * `preferredUnit` is only how the app displays it.
+ */
+export function parseMemberBodyProfile(raw: {
+  goal?: unknown;
+  heightCm?: unknown;
+  weight?: unknown;
+  preferredUnit?: unknown;
+}): { ok: true; profile: MemberBodyProfile } | { ok: false; message: string } {
+  const goal = typeof raw.goal === "string" ? raw.goal.trim() : "";
+  if (!(MEMBER_GOALS as readonly string[]).includes(goal)) {
+    return {
+      ok: false,
+      message:
+        "Choose a goal: lose weight, build muscle, get stronger, or stay active.",
+    };
+  }
+
+  const heightCm = finiteNumber(raw.heightCm);
+  if (
+    heightCm == null ||
+    heightCm < BODY_HEIGHT_CM_MIN ||
+    heightCm > BODY_HEIGHT_CM_MAX
+  ) {
+    return { ok: false, message: "Height must be between 80 and 250 cm." };
+  }
+
+  const weightKg = finiteNumber(raw.weight);
+  if (
+    weightKg == null ||
+    weightKg < BODY_WEIGHT_KG_MIN ||
+    weightKg > BODY_WEIGHT_KG_MAX
+  ) {
+    return { ok: false, message: "Weight must be between 25 and 300 kg." };
+  }
+
+  const unit =
+    raw.preferredUnit == null || raw.preferredUnit === ""
+      ? "kg"
+      : String(raw.preferredUnit);
+  if (unit !== "kg" && unit !== "lb") {
+    return { ok: false, message: "Weight unit must be kg or lb." };
+  }
+
+  return {
+    ok: true,
+    profile: {
+      goal: goal as MemberGoalKey,
+      heightCm,
+      weightKg,
+      preferredUnit: unit,
+    },
+  };
+}
+
+/** Allocates the next sequential member number from `config/counters.memberNumber`. */
+export function nextMemberNumber(current: unknown): number {
+  const n =
+    typeof current === "number" && Number.isFinite(current)
+      ? Math.trunc(current)
+      : 0;
+  return (n > 0 ? n : INITIAL_MEMBER_NUMBER_BASE) + 1;
+}
+
+/**
+ * Builds a unique, human-friendly referral code from the member's first name
+ * and allocated member number (e.g. `ARJUN1042`).
+ */
+export function buildReferralCode(name: string, memberNumber: number): string {
+  const firstWord = name.trim().split(/\s+/)[0] ?? "";
+  const letters = firstWord.replace(/[^a-zA-Z]/g, "").toUpperCase().slice(0, 6);
+  const prefix = letters.length >= 2 ? letters : "DF";
+  return `${prefix}${memberNumber}`;
+}
+
+/**
+ * Derives a membership plan label from an explicit staff label or the length
+ * between `joinedAt` and `expiryDate` when `planLabel` is missing.
+ */
+export function derivePlanLabel(
+  explicitLabel: unknown,
+  joinedAtMs: number | null,
+  expiryAtMs: number | null
+): string | null {
+  if (typeof explicitLabel === "string" && explicitLabel.trim().length > 0) {
+    return explicitLabel.trim();
+  }
+  if (
+    joinedAtMs == null ||
+    expiryAtMs == null ||
+    !Number.isFinite(joinedAtMs) ||
+    !Number.isFinite(expiryAtMs) ||
+    expiryAtMs <= joinedAtMs
+  ) {
+    return null;
+  }
+  const days = (expiryAtMs - joinedAtMs) / 86_400_000;
+  if (days >= 330) return "Annual";
+  if (days >= 160) return "Half-Yearly";
+  if (days >= 75) return "Quarterly";
+  if (days >= 20) return "Monthly";
+  return "Pass";
+}
+
+/**
+ * Formats a member's full name as first name plus surname initial for the
+ * leaderboard (`"Meera Krishnan"` -> `"Meera K."`).
+ */
+export function leaderboardDisplayName(fullName: unknown): string {
+  const parts = String(fullName ?? "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return "Member";
+  if (parts.length === 1) return parts[0];
+  const lastInitial = parts[parts.length - 1][0]?.toUpperCase() ?? "";
+  return lastInitial ? `${parts[0]} ${lastInitial}.` : parts[0];
+}
+
+/** The public card `staff_directory/{uid}` mirrors from a trainer/admin doc. */
+export interface StaffCard {
+  name: string;
+  phone: string | null;
+  whatsapp: string | null;
+  photoUrl: string | null;
+  role: "trainer" | "admin";
+}
+
+/** Card for a live trainer/admin `members/{uid}` doc; null for anyone else. */
+export function staffCardFrom(
+  data: Record<string, unknown> | undefined
+): StaffCard | null {
+  if (!data || data.deletedAt != null) return null;
+  const role = data.role;
+  if (role !== "trainer" && role !== "admin") return null;
+  return {
+    name: String(data.name ?? "").trim(),
+    phone: typeof data.phone === "string" ? data.phone : null,
+    whatsapp:
+      typeof data.whatsapp === "string"
+        ? data.whatsapp
+        : typeof data.phone === "string"
+          ? data.phone
+          : null,
+    photoUrl: typeof data.photoUrl === "string" ? data.photoUrl : null,
+    role,
+  };
+}
+
+/** True when two staff cards show the same thing. */
+export function sameStaffCard(
+  a: Partial<StaffCard> | null | undefined,
+  b: StaffCard
+): boolean {
+  if (!a) return false;
+  return (
+    a.name === b.name &&
+    (a.phone ?? null) === b.phone &&
+    (a.whatsapp ?? null) === b.whatsapp &&
+    (a.photoUrl ?? null) === b.photoUrl &&
+    a.role === b.role
+  );
+}
+
+/** Milliseconds from a Firestore Timestamp, Date or number; null otherwise. */
+export function millisOf(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (value instanceof Date) return value.getTime();
+  if (
+    value != null &&
+    typeof (value as { toMillis?: unknown }).toMillis === "function"
+  ) {
+    return (value as { toMillis: () => number }).toMillis();
+  }
+  return null;
+}
+
+export interface BackfillDoc {
+  id: string;
+  data: Record<string, unknown>;
+}
+
+export interface MemberBackfillPlan {
+  /** Field patches per `members/{id}`; only missing fields are filled. */
+  patches: { id: string; patch: Record<string, unknown> }[];
+  /** Value `config/counters.memberNumber` must hold afterwards. */
+  counter: number;
+}
+
+function validMemberNumber(value: unknown): number | null {
+  return typeof value === "number" && Number.isInteger(value) && value > 0
+    ? value
+    : null;
+}
+
+/**
+ * Plans the one-off backfill of `memberNumber`, `referralCode` and `planLabel`
+ * on member docs created before `createMember` allocated them.
+ *
+ * Only live `role: member` docs are touched, and only fields that are missing:
+ * existing numbers and codes are never rewritten. New numbers are handed out
+ * in `joinedAt` order (then id) above both the stored counter and the highest
+ * number already in use, so nothing collides with `createMember`.
+ */
+export function planMemberBackfill(
+  members: BackfillDoc[],
+  storedCounter: unknown
+): MemberBackfillPlan {
+  const live = members.filter(
+    (m) => m.data.deletedAt == null && m.data.role === "member"
+  );
+
+  let counter = validMemberNumber(storedCounter) ?? 0;
+  for (const m of members) {
+    const n = validMemberNumber(m.data.memberNumber);
+    if (n != null && n > counter) counter = n;
+  }
+
+  const ordered = [...live].sort((a, b) => {
+    const ja = millisOf(a.data.joinedAt) ?? Number.MAX_SAFE_INTEGER;
+    const jb = millisOf(b.data.joinedAt) ?? Number.MAX_SAFE_INTEGER;
+    return ja !== jb ? ja - jb : a.id.localeCompare(b.id);
+  });
+
+  const patches: MemberBackfillPlan["patches"] = [];
+  for (const m of ordered) {
+    const patch: Record<string, unknown> = {};
+
+    let number = validMemberNumber(m.data.memberNumber);
+    if (number == null) {
+      counter = nextMemberNumber(counter);
+      number = counter;
+      patch.memberNumber = number;
+    }
+
+    const code = m.data.referralCode;
+    if (typeof code !== "string" || code.trim().length === 0) {
+      patch.referralCode = buildReferralCode(String(m.data.name ?? ""), number);
+    }
+
+    const label = m.data.planLabel;
+    if (typeof label !== "string" || label.trim().length === 0) {
+      const derived = derivePlanLabel(
+        null,
+        millisOf(m.data.joinedAt),
+        millisOf(m.data.expiryDate)
+      );
+      if (derived != null) patch.planLabel = derived;
+    }
+
+    if (Object.keys(patch).length > 0) patches.push({ id: m.id, patch });
+  }
+
+  return { patches, counter };
+}
+
+export interface StaffDirectoryPlan {
+  upserts: { id: string; card: StaffCard }[];
+  removals: string[];
+}
+
+/**
+ * Plans the one-off sync of `staff_directory` from `members`: a card for every
+ * live trainer/admin that is missing or stale, and removal of cards whose
+ * member is gone or no longer staff.
+ */
+export function planStaffDirectoryBackfill(
+  members: BackfillDoc[],
+  directory: BackfillDoc[]
+): StaffDirectoryPlan {
+  const existing = new Map(directory.map((d) => [d.id, d.data]));
+  const staffIds = new Set<string>();
+  const upserts: StaffDirectoryPlan["upserts"] = [];
+
+  for (const m of members) {
+    const card = staffCardFrom(m.data);
+    if (!card) continue;
+    staffIds.add(m.id);
+    if (!sameStaffCard(existing.get(m.id) as Partial<StaffCard>, card)) {
+      upserts.push({ id: m.id, card });
+    }
+  }
+
+  const removals = directory
+    .map((d) => d.id)
+    .filter((id) => !staffIds.has(id));
+  return { upserts, removals };
+}
+
+/**
+ * The trainer a new `assigned_plans` doc links its member to (§9.2b): the
+ * coach picked in the assigner (`coachId`), else whoever assigned it
+ * (`assignedBy`). Only a live trainer/admin can become a trainer, and only a
+ * live member is relinked. Null when nothing should change, including when
+ * the member already points at that coach under the same name.
+ */
+export function trainerLinkFrom(
+  plan: Record<string, unknown>,
+  coach: BackfillDoc | null,
+  member: Record<string, unknown> | undefined
+): { trainerId: string; trainerName: string } | null {
+  const pick = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+  const coachId = pick(plan.coachId) || pick(plan.assignedBy);
+  if (!coachId || !coach || coach.id !== coachId) return null;
+
+  const card = staffCardFrom(coach.data);
+  if (!card) return null;
+  if (!member || member.deletedAt != null || member.role !== "member") {
+    return null;
+  }
+
+  const trainerName = card.name || "your trainer";
+  if (member.trainerId === coachId && member.trainerName === trainerName) {
+    return null;
+  }
+  return { trainerId: coachId, trainerName };
+}

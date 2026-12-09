@@ -5,7 +5,7 @@ import 'package:deepfitness/core/services/auth_service.dart';
 import 'package:deepfitness/core/services/messaging_service.dart';
 import 'package:deepfitness/features/notifications/data/announcement_repository.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -127,10 +127,12 @@ class NotificationHandler {
       'booking_promoted' ||
       'booking_confirmed' ||
       'session_cancelled' => '/classes',
-      'event_reminder' || 'event_updated' => '/events',
+      'event_reminder' ||
+      'event_updated' ||
+      'event_filling_up' => '/events',
       'membership_lapsed' => '/renew',
       'plan_assigned' || 'inactivity' => '/plan',
-      'membership_expiry' => '/profile',
+      'membership_expiry' => '/membership-card',
       _ => '/notices',
     };
   }

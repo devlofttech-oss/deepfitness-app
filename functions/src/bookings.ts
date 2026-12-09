@@ -3,6 +3,8 @@ import { logger } from "firebase-functions";
 import { onDocumentUpdated } from "firebase-functions/v2/firestore";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 
+import { promotionCopy } from "./push_copy";
+
 import {
   LAPSED_ACTION_MESSAGE,
   SESSION_CANCELLED_MESSAGE,
@@ -102,15 +104,10 @@ export const onBookingCancelled = onDocumentUpdated(
     if (!promotedId) return;
 
     const session = await sessionRef.get();
-    const title = String(session.data()?.classTitle ?? "your class");
-
     await pushToMember(
       promotedId,
-      {
-        title: "You're in!",
-        body: `A place opened up in ${title}. You are booked.`,
-      },
-      { route: "/classes", type: "booking_promoted", sessionId },
+      promotionCopy(sessionTitle(session.data()), startsAtMillis(session.data())),
+      { route: "/classes/bookings", type: "booking_promoted", sessionId },
       { essential: true }
     );
   }
@@ -146,6 +143,12 @@ function sessionTitle(data: Record<string, unknown> | undefined): string {
   return title || "your class";
 }
 
+/** A session's start time in ms, or null when it has none. */
+function startsAtMillis(data: Record<string, unknown> | undefined): number | null {
+  const startsAt = data?.startsAt as { toMillis?: () => number } | undefined;
+  return typeof startsAt?.toMillis === "function" ? startsAt.toMillis() : null;
+}
+
 export const bookSession = onCall(async (request) => {
   // The member id comes from the token only; a memberId in the payload is
   // ignored, so nobody can book a place in someone else's name.
@@ -174,6 +177,26 @@ export const bookSession = onCall(async (request) => {
     const counters = sessionCounters(data);
     const decision = decideBook(counters);
 
+    const classId = typeof data.classId === "string" ? data.classId : "";
+    let classData: Record<string, unknown> | undefined;
+    if (classId) {
+      // Read before any writes so all transaction reads happen up front.
+      const classSnap = await tx.get(
+        db.collection(Collections.groupClasses).doc(classId)
+      );
+      classData = classSnap.data();
+    }
+
+    const rawDuration = Number(data.durationMins ?? classData?.durationMins ?? 0);
+    const summary = {
+      startsAt: data.startsAt ?? null,
+      classId,
+      classTitle: String(data.classTitle ?? classData?.title ?? "").trim(),
+      instructor: String(data.instructor ?? classData?.instructor ?? "").trim(),
+      durationMins: Number.isFinite(rawDuration) ? Math.max(0, Math.round(rawDuration)) : 0,
+      category: String(data.category ?? classData?.category ?? "").trim(),
+    };
+
     // A cancelled row is decided again from today's counters, never
     // restored. promotionHandled is cleared so that, if the flag is turned
     // off later, the old trigger still promotes when this row is cancelled.
@@ -182,6 +205,7 @@ export const bookSession = onCall(async (request) => {
       memberId: uid,
       status: decision.status,
       position: decision.position,
+      ...summary,
       promotionHandled: FieldValue.delete(),
     };
     if (existing.exists) {
@@ -192,6 +216,7 @@ export const bookSession = onCall(async (request) => {
         memberId: uid,
         status: decision.status,
         position: decision.position,
+        ...summary,
         ...onCreate(uid),
       });
     }
@@ -320,10 +345,11 @@ async function releaseInTransaction(
 
 async function pushPromotion(memberId: string, sessionId: string, title: string) {
   try {
+    const session = await db.collection(Collections.classSessions).doc(sessionId).get();
     await pushToMember(
       memberId,
-      { title: "You're in!", body: `A place opened up in ${title}. You are booked.` },
-      { route: "/classes", type: "booking_promoted", sessionId },
+      promotionCopy(title, startsAtMillis(session.data())),
+      { route: "/classes/bookings", type: "booking_promoted", sessionId },
       { essential: true }
     );
   } catch (error) {
