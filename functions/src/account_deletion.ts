@@ -21,7 +21,21 @@ export function memberTombstone(deletedAt: unknown): Record<string, unknown> {
     goal: null,
     heightCm: null,
     currentWeight: null,
+    emergencyContact: null,
+    trainerId: null,
+    trainerName: null,
+    referralCode: null,
+    preferredUnit: "kg",
+    themeMode: "dark",
+    showOnLeaderboard: false,
     notificationsEnabled: false,
+    notificationPrefs: {
+      reminders: false,
+      announcements: false,
+      leaderboard: false,
+    },
+    mustChangePassword: false,
+    profileCompletedAt: null,
     membershipStatus: "suspended",
     deletedAt,
   };
@@ -39,6 +53,11 @@ export const PERSONAL_COLLECTIONS = [
   "event_rsvps",
   "notifications",
   "video_reports",
+  "exercise_notes",
+  "progress_photos",
+  "feedback",
+  "saved_videos",
+  "video_progress",
 ] as const;
 
 /** Rows per delete batch; Firestore allows 500 writes, kept below it. */

@@ -1,11 +1,16 @@
 import { afterAll, beforeAll, beforeEach, describe, test } from 'vitest';
 import { assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
 import {
+  addDoc,
+  collection,
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
+  query,
   setDoc,
   updateDoc,
+  where,
 } from 'firebase/firestore';
 import {
   asAdmin,
@@ -165,6 +170,38 @@ describe('RSVP lock at the start time', () => {
       }),
     );
   });
+
+  test('event capacity blocks new RSVPs once rsvpCount reaches capacity', async () => {
+    await seed(env, async (db) => {
+      await setDoc(doc(db, 'events/capped-open'), {
+        title: 'Kettlebell clinic',
+        startsAt: new Date('2027-03-01'),
+        capacity: 10,
+        rsvpCount: 9,
+        deletedAt: null,
+      });
+      await setDoc(doc(db, 'events/capped-full'), {
+        title: 'Mobility lab',
+        startsAt: new Date('2027-03-01'),
+        capacity: 10,
+        rsvpCount: 10,
+        deletedAt: null,
+      });
+    });
+
+    await assertSucceeds(
+      setDoc(doc(asMember(env), 'event_rsvps/capped-open_member-1'), {
+        eventId: 'capped-open',
+        memberId: 'member-1',
+      }),
+    );
+    await assertFails(
+      setDoc(doc(asMember(env), 'event_rsvps/capped-full_member-1'), {
+        eventId: 'capped-full',
+        memberId: 'member-1',
+      }),
+    );
+  });
 });
 
 describe('announcements', () => {
@@ -258,6 +295,153 @@ describe('notifications inbox', () => {
     await assertFails(
       updateDoc(doc(asMember(env, 'member-2'), 'notifications/n-1'), {
         readAt: new Date(),
+      }),
+    );
+  });
+});
+
+describe('saved videos and watch progress', () => {
+  test('owner can bookmark, query, and remove a saved video with derived id', async () => {
+    const db = asMember(env);
+    await assertSucceeds(getDoc(doc(db, 'saved_videos/member-1_class-1')));
+    await assertSucceeds(
+      setDoc(doc(db, 'saved_videos/member-1_class-1'), {
+        memberId: 'member-1',
+        classId: 'class-1',
+      }),
+    );
+    await assertSucceeds(
+      getDocs(
+        query(
+          collection(db, 'saved_videos'),
+          where('memberId', '==', 'member-1'),
+        ),
+      ),
+    );
+    await assertFails(
+      updateDoc(doc(db, 'saved_videos/member-1_class-1'), { classId: 'class-2' }),
+    );
+    await assertFails(
+      getDoc(doc(asMember(env, 'member-2'), 'saved_videos/member-1_class-1')),
+    );
+    await assertSucceeds(deleteDoc(doc(db, 'saved_videos/member-1_class-1')));
+  });
+
+  test('owner can upsert bounded video_progress and cannot spoof another uid or >1 fraction', async () => {
+    const db = asMember(env);
+    await assertSucceeds(getDoc(doc(db, 'video_progress/member-1_class-1')));
+    await assertSucceeds(
+      setDoc(doc(db, 'video_progress/member-1_class-1'), {
+        memberId: 'member-1',
+        classId: 'class-1',
+        fraction: 0.45,
+      }),
+    );
+    await assertSucceeds(
+      updateDoc(doc(db, 'video_progress/member-1_class-1'), {
+        memberId: 'member-1',
+        classId: 'class-1',
+        fraction: 0.9,
+      }),
+    );
+    await assertFails(
+      updateDoc(doc(db, 'video_progress/member-1_class-1'), {
+        memberId: 'member-1',
+        classId: 'class-1',
+        fraction: 1.5,
+      }),
+    );
+    await assertFails(
+      setDoc(doc(asMember(env, 'member-2'), 'video_progress/member-1_class-2'), {
+        memberId: 'member-1',
+        classId: 'class-2',
+        fraction: 0.5,
+      }),
+    );
+    await assertFails(
+      getDoc(doc(asTrainer(env), 'video_progress/member-1_class-1')),
+    );
+  });
+});
+
+describe('gym info, FAQ, staff directory, and feedback', () => {
+  test('signed-in users read config/gym and config/faq; only staff write them', async () => {
+    await seed(env, async (db) => {
+      await setDoc(doc(db, 'config/gym'), {
+        address: 'Saraswathipuram, Mysuru 570009',
+      });
+      await setDoc(doc(db, 'config/faq'), {
+        items: [{ order: 1, question: 'How?', answer: 'Tap Classes.' }],
+      });
+    });
+
+    await assertSucceeds(getDoc(doc(asMember(env), 'config/gym')));
+    await assertSucceeds(getDoc(doc(asMember(env), 'config/faq')));
+    await assertFails(getDoc(doc(asAnon(env), 'config/gym')));
+    await assertFails(getDoc(doc(asAnon(env), 'config/faq')));
+    await assertFails(
+      setDoc(doc(asMember(env), 'config/gym'), { address: 'Fake' }),
+    );
+    await assertSucceeds(
+      setDoc(doc(asAdmin(env), 'config/faq'), { items: [] }),
+    );
+  });
+
+  test('staff_directory is read by signed-in members and never client-written', async () => {
+    await seed(env, (db) =>
+      setDoc(doc(db, 'staff_directory/trainer-1'), {
+        name: 'Coach Vinay',
+        role: 'trainer',
+      }),
+    );
+
+    await assertSucceeds(getDoc(doc(asMember(env), 'staff_directory/trainer-1')));
+    await assertFails(getDoc(doc(asAnon(env), 'staff_directory/trainer-1')));
+    await assertFails(
+      setDoc(doc(asAdmin(env), 'staff_directory/trainer-1'), { name: 'Override' }),
+    );
+  });
+
+  test('feedback validates category, rating, and message length; staff only read', async () => {
+    const ref = await assertSucceeds(
+      addDoc(collection(asMember(env), 'feedback'), {
+        memberId: 'member-1',
+        category: 'suggestion',
+        rating: 5,
+        message: 'Great morning mobility sessions.',
+        contactOk: true,
+      }),
+    );
+
+    await assertSucceeds(getDoc(doc(asTrainer(env), ref.path)));
+    await assertFails(getDoc(doc(asMember(env), ref.path)));
+    await assertFails(
+      updateDoc(doc(asAdmin(env), ref.path), { message: 'Edited' }),
+    );
+    await assertFails(deleteDoc(doc(asAdmin(env), ref.path)));
+
+    await assertFails(
+      addDoc(collection(asMember(env), 'feedback'), {
+        memberId: 'member-2',
+        category: 'suggestion',
+        rating: 4,
+        message: 'Spoofed',
+      }),
+    );
+    await assertFails(
+      addDoc(collection(asMember(env), 'feedback'), {
+        memberId: 'member-1',
+        category: 'other',
+        rating: 4,
+        message: 'Bad category',
+      }),
+    );
+    await assertFails(
+      addDoc(collection(asMember(env), 'feedback'), {
+        memberId: 'member-1',
+        category: 'bug',
+        rating: 6,
+        message: 'Out of bounds rating',
       }),
     );
   });

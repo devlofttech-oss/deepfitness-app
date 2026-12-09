@@ -1,10 +1,10 @@
-import 'package:deepfitness/app/colors.dart';
+import 'package:deepfitness/app/v2_theme.dart';
 import 'package:deepfitness/core/models/member.dart';
 import 'package:deepfitness/core/repositories/repository_failure.dart';
 import 'package:deepfitness/core/services/auth_service.dart';
 import 'package:deepfitness/core/utils/validators.dart';
-import 'package:deepfitness/core/widgets/df_button.dart';
 import 'package:deepfitness/core/widgets/df_chrome.dart';
+import 'package:deepfitness/core/widgets/v2/v2_kit.dart';
 import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -34,6 +34,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
       if (mounted && ref.read(webLoginDeniedProvider)) {
         _showAdminOnlyPopup();
       }
+      _takeNotSetUpMessage();
     });
   }
 
@@ -44,6 +45,18 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     super.dispose();
   }
 
+  /// Members are created by the gym, so a sign-in with no member record
+  /// is told where to go rather than offered a sign-up.
+  void _takeNotSetUpMessage() {
+    if (!mounted || !ref.read(accountNotSetUpProvider)) return;
+    ref.read(accountNotSetUpProvider.notifier).clear();
+    setState(
+      () => _error =
+          'This account is not set up for the app. Ask at the Deep Fitness '
+          'Mysore front desk.',
+    );
+  }
+
   Future<void> _showAdminOnlyPopup() async {
     if (_showingDeniedDialog || !mounted) return;
     _showingDeniedDialog = true;
@@ -52,14 +65,11 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Row(
+        title: Row(
           children: [
-            Icon(
-              Icons.admin_panel_settings_outlined,
-              color: AppColors.primaryContainer,
-            ),
-            SizedBox(width: 10),
-            Expanded(child: Text('Admin Portal Only')),
+            Icon(Icons.admin_panel_settings_outlined, color: context.df.yellow),
+            const SizedBox(width: 10),
+            const Expanded(child: Text('Admin Portal Only')),
           ],
         ),
         content: const Text(
@@ -69,10 +79,11 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
           'account.',
         ),
         actions: [
-          FilledButton(
-            style: FilledButton.styleFrom(minimumSize: const Size(96, 44)),
+          PrimaryButton(
+            label: 'OK',
+            expand: false,
+            height: 44,
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('OK'),
           ),
         ],
       ),
@@ -114,93 +125,107 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.df;
     final isWeb = ref.watch(isWebPlatformProvider);
     ref.listen<bool>(webLoginDeniedProvider, (_, next) {
       if (next) _showAdminOnlyPopup();
     });
+    ref.listen<bool>(accountNotSetUpProvider, (_, next) {
+      if (next) _takeNotSetUpMessage();
+    });
 
     return Scaffold(
-      backgroundColor: AppColors.surface,
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: Form(
-                key: _formKey,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const Center(child: DfAppLogo(size: 96, highQuality: true)),
-                    const SizedBox(height: Insets.lg),
-                    Center(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          'DEEP FITNESS MYSORE',
-                          style: Theme.of(context).textTheme.headlineLarge,
+      backgroundColor: p.bg,
+      body: GlowBackground(
+        child: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: Form(
+                  key: _formKey,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Center(
+                        child: DfAppLogo(size: 96, highQuality: true),
+                      ),
+                      const SizedBox(height: 18),
+                      Text(
+                        'DEEP FITNESS\nMYSORE',
+                        textAlign: TextAlign.center,
+                        style: DfText.h1(color: p.text),
+                      ),
+                      if (isWeb) ...[
+                        const SizedBox(height: 10),
+                        Text(
+                          'ADMINISTRATOR WEB PORTAL',
+                          textAlign: TextAlign.center,
+                          style: DfText.eyebrow(
+                            color: p.textMuted,
+                            size: 11,
+                          ).copyWith(letterSpacing: 2.2),
                         ),
+                      ],
+                      const SizedBox(height: 32),
+                      DfTextField(
+                        fieldKey: const ValueKey('sign-in-email'),
+                        label: 'EMAIL',
+                        hint: 'you@example.com',
+                        icon: Icons.mail_outline_rounded,
+                        controller: _emailController,
+                        keyboardType: TextInputType.emailAddress,
+                        autofillHints: const [AutofillHints.email],
+                        textInputAction: TextInputAction.next,
+                        validator: validateEmail,
                       ),
-                    ),
-                    const SizedBox(height: Insets.md),
-                    Text(
-                      isWeb
-                          ? 'Administrator sign-in for the Deep Fitness Mysore web portal.'
-                          : 'Sign in with the email and password provided by Deep Fitness Mysore.',
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: AppColors.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(height: Insets.lg),
-                    TextFormField(
-                      controller: _emailController,
-                      keyboardType: TextInputType.emailAddress,
-                      autofillHints: const [AutofillHints.email],
-                      textInputAction: TextInputAction.next,
-                      validator: validateEmail,
-                      decoration: const InputDecoration(labelText: 'Email'),
-                    ),
-                    const SizedBox(height: Insets.md),
-                    TextFormField(
-                      controller: _passwordController,
-                      obscureText: _obscurePassword,
-                      autofillHints: const [AutofillHints.password],
-                      textInputAction: TextInputAction.done,
-                      validator: validatePassword,
-                      onFieldSubmitted: (_) => _submit(),
-                      decoration: InputDecoration(
-                        labelText: 'Password',
+                      const SizedBox(height: 16),
+                      DfTextField(
+                        fieldKey: const ValueKey('sign-in-password'),
+                        label: 'PASSWORD',
+                        hint: '••••••••',
+                        icon: Icons.lock_outline_rounded,
+                        controller: _passwordController,
+                        obscure: _obscurePassword,
+                        autofillHints: const [AutofillHints.password],
+                        textInputAction: TextInputAction.done,
+                        validator: validatePassword,
+                        onFieldSubmitted: (_) => _submit(),
                         suffixIcon: IconButton(
+                          tooltip: _obscurePassword
+                              ? 'Show password'
+                              : 'Hide password',
                           icon: Icon(
                             _obscurePassword
                                 ? Icons.visibility_outlined
                                 : Icons.visibility_off_outlined,
+                            color: p.textMuted,
                           ),
                           onPressed: () => setState(
                             () => _obscurePassword = !_obscurePassword,
                           ),
                         ),
                       ),
-                    ),
-                    if (_error != null) ...[
-                      const SizedBox(height: Insets.md),
-                      Text(
-                        _error!,
-                        style: Theme.of(
-                          context,
-                        ).textTheme.bodySmall?.copyWith(color: AppColors.error),
+                      if (_error != null) ...[
+                        const SizedBox(height: 14),
+                        DfBanner(
+                          message: _error!,
+                          icon: Icons.error_outline_rounded,
+                          tone: BannerTone.warning,
+                        ),
+                      ],
+                      const SizedBox(height: 22),
+                      PrimaryButton(
+                        label: 'SIGN IN',
+                        height: 54,
+                        icon: Icons.arrow_forward_rounded,
+                        isLoading: _busy,
+                        onPressed: _submit,
                       ),
                     ],
-                    const SizedBox(height: Insets.lg),
-                    DfPrimaryButton(
-                      label: 'Sign in',
-                      busy: _busy,
-                      onPressed: _submit,
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),

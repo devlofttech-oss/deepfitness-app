@@ -52,6 +52,23 @@ class AnnouncementRepository extends BaseRepository {
         );
   }
 
+  /// Only unread inbox rows (`readAt == null`) for the Unread tab, newest
+  /// first via the `(memberId ASC, readAt ASC, createdAt DESC)` index.
+  Stream<List<AppNotification>> watchUnread(String memberId) {
+    return firestore
+        .collection(Collections.notifications)
+        .where('memberId', isEqualTo: memberId)
+        .where('readAt', isNull: true)
+        .orderBy('createdAt', descending: true)
+        .limit(inboxLimit)
+        .snapshots()
+        .map(
+          (snapshot) => snapshot.docs
+              .map((doc) => AppNotification.fromFirestore(doc, null))
+              .toList(growable: false),
+        );
+  }
+
   /// Marks one row read. Only `readAt` and `updatedAt` change, which is
   /// all the rules let a member write.
   Future<void> markRead(String notificationId) {

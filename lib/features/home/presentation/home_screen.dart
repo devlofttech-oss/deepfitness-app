@@ -1,265 +1,203 @@
-import 'package:deepfitness/app/colors.dart';
+import 'package:deepfitness/app/v2_theme.dart';
 import 'package:deepfitness/core/models/assigned_plan.dart';
-import 'package:deepfitness/core/widgets/df_button.dart';
-import 'package:deepfitness/core/widgets/df_card.dart';
+import 'package:deepfitness/core/models/booking.dart';
+import 'package:deepfitness/core/models/class_session.dart';
+import 'package:deepfitness/core/models/event.dart';
+import 'package:deepfitness/core/models/member.dart';
+import 'package:deepfitness/core/models/member_stats.dart';
+import 'package:deepfitness/core/utils/ist_time.dart';
+import 'package:deepfitness/core/utils/units.dart';
 import 'package:deepfitness/core/widgets/df_chrome.dart';
+import 'package:deepfitness/core/widgets/df_network_image.dart';
+import 'package:deepfitness/core/widgets/v2/v2_kit.dart';
 import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:deepfitness/features/events/presentation/events_controller.dart';
+import 'package:deepfitness/features/group_classes/presentation/classes_controller.dart';
 import 'package:deepfitness/features/notifications/presentation/announcements_controller.dart';
+import 'package:deepfitness/features/progress/application/progress_providers.dart';
+import 'package:deepfitness/features/workout_plan/application/active_workout_controller.dart';
 import 'package:deepfitness/features/workout_plan/application/assigned_plan_controller.dart';
-import 'package:deepfitness/features/workout_plan/data/assigned_plan_repository.dart';
+import 'package:deepfitness/features/workout_report/domain/workout_report.dart';
 import 'package:deepfitness/features/workout_report/presentation/report_controller.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
-/// The member's home: the hero banner, today's assigned workout, the week's
-/// consistency, and what is coming up at the gym.
+/// Member Home dashboard matching `phase1.png`, wired to live Firestore state.
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final member = ref.watch(authControllerProvider).value?.member;
-    final active = ref.watch(activePlansProvider);
-    final latest = ref.watch(latestPlanProvider);
+    final unread = ref.watch(unreadNotificationsProvider);
+    final activePlans = ref.watch(activePlansProvider);
+    final latestPlan = ref.watch(latestPlanProvider);
+    final stats = ref.watch(memberStatsProvider).value;
+    final report = ref.watch(workoutReportProvider).value;
+    final sessions = ref.watch(upcomingSessionsProvider).value ?? const [];
+    final bookings = ref.watch(myBookingsProvider).value ?? const {};
+    final events = ref.watch(upcomingEventsProvider).value ?? const [];
+    final myRsvps = ref.watch(myRsvpsProvider).value ?? const <String>{};
 
-    return Scaffold(
-      backgroundColor: AppColors.surface,
-      appBar: DfBrandBar(
-        photoUrl: member?.photoUrl,
-        onNotices: () => context.push('/notices'),
-        onProfile: () => context.go('/profile'),
-        unread: ref.watch(unreadNotificationsProvider),
-      ),
-      body: SafeArea(
-        top: false,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(
-            Insets.margin,
-            Insets.md,
-            Insets.margin,
-            Insets.xl,
-          ),
-          children: [
-            const _HomeBanner(),
-            if (member?.isLapsed ?? false) ...[
-              const SizedBox(height: Insets.md),
-              DfLapsedBanner(onTap: () => context.push('/renew')),
-            ],
-            const SizedBox(height: Insets.lg),
-            active.when(
-              loading: () => const _LoadingCard(),
-              error: (_, _) => const DfCard(
-                child: Text('Could not load your plan right now.'),
-              ),
-              data: (plans) => plans.isEmpty
-                  // Nothing active: show the newest plan, finished or not,
-                  // so a member who just completed one can still review it.
-                  ? switch (latest.value) {
-                      final plan? when !plan.isEmpty => _WorkoutCard(
-                        plan: plan,
-                      ),
-                      _ => const _NoPlanCard(),
-                    }
-                  : _ActivePlans(plans: plans),
-            ),
-            const SizedBox(height: Insets.xl),
-            const _ConsistencySection(),
-            const SizedBox(height: Insets.xl),
-            const _EventsSection(),
-          ],
-        ),
-      ),
-    );
-  }
-}
+    final planToShow = switch (activePlans) {
+      AsyncData(:final value) when value.isNotEmpty => value.first,
+      _ => latestPlan.value,
+    };
 
-class _HomeBanner extends StatelessWidget {
-  const _HomeBanner();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(Radii.base),
-        border: Border.all(color: AppColors.surfaceContainerHigh),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: AspectRatio(
-        aspectRatio: 3168 / 1344,
-        child: Image.asset(
-          'assets/home-banner.png',
-          fit: BoxFit.cover,
-          filterQuality: FilterQuality.medium,
-          semanticLabel: 'Better health, bigger goals',
-        ),
-      ),
-    );
-  }
-}
-
-/// Every active plan, newest first, one card each. Capped, and the cap is
-/// said out loud rather than a plan quietly going missing.
-class _ActivePlans extends StatelessWidget {
-  const _ActivePlans({required this.plans});
-
-  final List<AssignedPlan> plans;
-
-  @override
-  Widget build(BuildContext context) {
-    const cap = AssignedPlanRepository.activeCap;
-    final shown = plans.where((plan) => !plan.isEmpty).take(cap).toList();
-
-    if (shown.isEmpty) return const _NoPlanCard();
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (var i = 0; i < shown.length; i++) ...[
-          if (i > 0) const SizedBox(height: Insets.md),
-          _WorkoutCard(plan: shown[i]),
-        ],
-        if (plans.length > cap) ...[
-          const SizedBox(height: Insets.sm),
-          Text(
-            'Showing $cap active plans.',
-            style: Theme.of(
-              context,
-            ).textTheme.bodySmall?.copyWith(color: AppColors.outline),
-          ),
-        ],
-      ],
-    );
-  }
-}
-
-/// One assigned workout: the progress ring, what is next, and the action
-/// that opens this plan (not "the" plan) on the plan screen.
-class _WorkoutCard extends ConsumerWidget {
-  const _WorkoutCard({required this.plan});
-
-  final AssignedPlan plan;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final next = plan.currentExercise;
-    final theme = Theme.of(context).textTheme;
-
-    return DfCard(
-      padding: const EdgeInsets.all(Insets.md),
-      child: Column(
+    return DfScreen(
+      header: _HomeHeader(member: member, unread: unread),
+      body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: Insets.sm,
-                  vertical: Insets.xs,
-                ),
-                decoration: BoxDecoration(
-                  color: AppColors.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(Radii.sm),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.fitness_center,
-                      size: 14,
-                      color: AppColors.primaryContainer,
-                    ),
-                    const SizedBox(width: Insets.xs),
-                    DfLabel(plan.title, colour: AppColors.onSurface),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: Insets.md),
-          Container(
-            padding: const EdgeInsets.all(Insets.md),
-            decoration: BoxDecoration(
-              color: AppColors.surfaceContainerLowest,
-              borderRadius: BorderRadius.circular(Radii.base),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const DfLabel('Progress'),
-                      const SizedBox(height: Insets.xs),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.baseline,
-                        textBaseline: TextBaseline.alphabetic,
-                        children: [
-                          Text(
-                            '${plan.currentIndex}',
-                            style: theme.displayMedium,
-                          ),
-                          Text(
-                            ' / ${plan.exercises.length}',
-                            style: theme.headlineMedium?.copyWith(
-                              color: AppColors.onSurfaceVariant,
-                            ),
-                          ),
-                          const SizedBox(width: Insets.xs),
-                          const DfLabel('Done'),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                DfProgressRing(value: plan.progress),
-              ],
-            ),
-          ),
-          if (next != null) ...[
-            const SizedBox(height: Insets.md),
-            Container(
-              padding: const EdgeInsets.all(Insets.md),
-              decoration: BoxDecoration(
-                color: AppColors.surfaceContainer,
-                borderRadius: BorderRadius.circular(Radii.base),
-              ),
+          const PosterHero(),
+          if (member?.isLapsed ?? false) ...[
+            const SizedBox(height: 12),
+            DfCard(
+              leadingAccent: context.df.warning,
+              onTap: () => context.push('/renew'),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               child: Row(
                 children: [
-                  const Icon(
-                    Icons.play_circle_outline,
-                    color: AppColors.onSurface,
-                  ),
-                  const SizedBox(width: Insets.sm),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const DfLabel('Next movement'),
-                        const SizedBox(height: 2),
-                        Text(next.name, style: theme.bodyLarge),
                         Text(
-                          '${next.sets} sets × ${next.reps} reps',
-                          style: theme.bodySmall?.copyWith(
-                            color: AppColors.outline,
+                          'MEMBERSHIP LAPSED',
+                          style: DfText.eyebrow(
+                            color: context.df.warning,
+                            size: 10,
                           ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Renew at the front desk to unlock booking and plan check-offs.',
+                          style: DfText.meta(color: context.df.textSoft),
                         ),
                       ],
                     ),
+                  ),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    color: context.df.textDim,
                   ),
                 ],
               ),
             ),
           ],
-          const SizedBox(height: Insets.md),
-          DfPrimaryButton(
-            label: plan.isComplete ? 'Review plan' : 'Continue workout',
-            onPressed: () {
-              ref.read(selectedPlanIdProvider.notifier).select(plan.id);
-              context.go('/plan');
-            },
+          const SizedBox(height: 15),
+          _TodayWorkoutSection(
+            loading: activePlans.isLoading && planToShow == null,
+            plan: planToShow,
+            memberTrainerName: member?.trainerName,
+            lapsed: member?.isLapsed ?? false,
+          ),
+          const SizedBox(height: 15),
+          _QuickMetricsRow(member: member, stats: stats),
+          const SizedBox(height: 15),
+          _WeekStrip(report: report, plan: planToShow),
+          const SizedBox(height: 15),
+          _TodaysClassesSection(sessions: sessions, bookings: bookings),
+          const SizedBox(height: 7),
+          _EventsPreviewSection(events: events, myRsvps: myRsvps),
+          const SizedBox(height: 6),
+        ],
+      ),
+    );
+  }
+}
+
+class _HomeHeader extends StatelessWidget {
+  const _HomeHeader({required this.member, required this.unread});
+
+  final Member? member;
+  final int unread;
+
+  String _greeting() {
+    final hour = toIst(DateTime.now()).hour;
+    if (hour < 12) return 'GOOD MORNING';
+    if (hour < 17) return 'GOOD AFTERNOON';
+    return 'GOOD EVENING';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.df;
+    final rawName = (member?.name ?? '').trim();
+    final firstName = rawName.isEmpty
+        ? 'MEMBER'
+        : rawName.split(RegExp(r'\s+')).first.toUpperCase();
+    final initial = rawName.isEmpty ? 'D' : rawName[0].toUpperCase();
+    final photoUrl = member?.photoUrl;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        DfSpacing.screen,
+        18,
+        DfSpacing.screen,
+        16,
+      ),
+      child: Row(
+        children: [
+          GestureDetector(
+            onTap: () => context.go('/profile'),
+            child: Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [p.purple, p.purpleDeep],
+                ),
+                image: photoUrl != null && photoUrl.isNotEmpty
+                    ? DecorationImage(
+                        image: dfAvatarImageProvider(photoUrl, cacheSize: 120),
+                        fit: BoxFit.cover,
+                      )
+                    : null,
+              ),
+              child: photoUrl != null && photoUrl.isNotEmpty
+                  ? null
+                  : Center(
+                      child: Text(
+                        initial,
+                        style: DfText.number(17, color: p.onHero),
+                      ),
+                    ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  _greeting(),
+                  style: DfText.eyebrow(
+                    color: p.isDark ? p.yellow : p.purple,
+                    size: 11,
+                  ).copyWith(letterSpacing: 1.6),
+                ),
+                Text(
+                  firstName,
+                  style: DfText.h2(color: p.text).copyWith(fontSize: 25),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          IconSquareButton(
+            icon: Icons.notifications_none_rounded,
+            semanticLabel: unread > 0
+                ? 'Notifications, $unread unread'
+                : 'Notifications',
+            badge: unread > 0,
+            onPressed: () => context.push('/notifications'),
           ),
         ],
       ),
@@ -267,166 +205,511 @@ class _WorkoutCard extends ConsumerWidget {
   }
 }
 
-class _NoPlanCard extends StatelessWidget {
-  const _NoPlanCard();
+/// Poster banner card displayed on Home.
+class PosterHero extends StatelessWidget {
+  const PosterHero({super.key, this.height = 158});
+
+  final double height;
 
   @override
   Widget build(BuildContext context) {
-    return const DfCard(
-      padding: EdgeInsets.all(Insets.lg),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    final p = context.df;
+    return Container(
+      height: height,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        gradient: p.heroWash,
+        borderRadius: BorderRadius.circular(22),
+      ),
+      child: Stack(
         children: [
-          DfLabel('No plan assigned'),
-          SizedBox(height: Insets.sm),
-          Text('Your trainer will assign one soon.'),
+          const LightBeam(
+            right: 104,
+            width: 30,
+            height: 290,
+            top: -60,
+            color: Color(0x99FFC800),
+          ),
+          const LightBeam(
+            right: 148,
+            width: 10,
+            height: 290,
+            top: -60,
+            color: Color(0x59FFC800),
+          ),
+          const Positioned(
+            top: 14,
+            right: 14,
+            child: DfAppLogo(size: 30, radius: 8),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                RichText(
+                  text: TextSpan(
+                    style: DfText.h1(color: p.onHero).copyWith(
+                      fontSize: 35,
+                      height: 0.92,
+                    ),
+                    children: [
+                      const TextSpan(text: 'BETTER HEALTH\n'),
+                      TextSpan(
+                        text: 'BIGGER GOALS',
+                        style: TextStyle(color: p.yellow),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  'DEEP FITNESS MYSORE',
+                  style: DfText.eyebrow(
+                    color: p.onHeroMuted,
+                    size: 11,
+                  ).copyWith(letterSpacing: 2.2),
+                ),
+              ],
+            ),
+          ),
         ],
       ),
     );
   }
 }
 
-class _LoadingCard extends StatelessWidget {
-  const _LoadingCard();
+class _TodayWorkoutSection extends ConsumerWidget {
+  const _TodayWorkoutSection({
+    required this.loading,
+    required this.plan,
+    required this.memberTrainerName,
+    required this.lapsed,
+  });
+
+  final bool loading;
+  final AssignedPlan? plan;
+  final String? memberTrainerName;
+  final bool lapsed;
 
   @override
-  Widget build(BuildContext context) {
-    return const DfCard(
-      padding: EdgeInsets.symmetric(vertical: Insets.xl),
-      child: Center(child: CircularProgressIndicator()),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final p = context.df;
+    if (loading) {
+      return const DfCard(
+        padding: EdgeInsets.all(20),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    final current = plan;
+    if (current == null || current.isEmpty) {
+      return DfCard(
+        leadingAccent: p.purple,
+        borderColor: p.borderStrong,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'NO ACTIVE WORKOUT PLAN',
+                    style: DfText.h4(color: p.text),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    'Your trainer will assign your programme here, or jump into a group class today.',
+                    style: DfText.meta(color: p.textMuted),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            SecondaryButton(
+              label: 'CLASSES',
+              expand: false,
+              height: 44,
+              tone: SecondaryTone.purple,
+              onPressed: () => context.go('/classes'),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final currentDay = current.currentDay;
+    final currentWeek = current.currentWeek;
+    final dayTitle = current.currentDayTitle.trim();
+    final todayGroup = current.dayGroups
+        .where((g) => g.week == currentWeek && g.day == currentDay)
+        .firstOrNull;
+    final exerciseCount =
+        todayGroup?.exercises.length ?? current.exercises.length;
+    final minutes = todayGroup?.estimatedMinutes ?? 0;
+    final coach = (current.assignedByName ?? '').trim().isNotEmpty
+        ? current.assignedByName!.trim()
+        : (memberTrainerName ?? '').trim();
+
+    final eyebrow = current.isComplete
+        ? 'PLAN FINISHED · ${current.exercises.length} EXERCISES'
+        : [
+            'TODAY',
+            '$exerciseCount EXERCISE${exerciseCount == 1 ? '' : 'S'}',
+            if (minutes > 0) '$minutes MIN',
+          ].join(' · ');
+    final heading = dayTitle.isNotEmpty
+        ? 'DAY $currentDay · ${dayTitle.toUpperCase()}'
+        : current.title.toUpperCase();
+    final subline = [
+      if (current.weeks > 1) 'Week $currentWeek' else current.title,
+      if (coach.isNotEmpty) coach,
+    ].join(' · ');
+
+    void openPlan() {
+      ref.read(selectedPlanIdProvider.notifier).select(current.id);
+      context.go('/plan');
+    }
+
+    // START drops straight into today's workout, as on the plan screen. A
+    // finished plan or a lapsed membership opens the plan instead, which
+    // explains why there is nothing to start.
+    void start() {
+      if (current.isComplete || lapsed) return openPlan();
+      ref.read(selectedPlanIdProvider.notifier).select(current.id);
+      ref.read(activeWorkoutSessionProvider.notifier).ensureStarted(
+            planId: current.id,
+            dayLabel: 'Day $currentDay',
+          );
+      context.push('/plan/active');
+    }
+
+    return DfCard(
+      leadingAccent: p.yellow,
+      borderColor: p.borderStrong,
+      onTap: openPlan,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  eyebrow,
+                  style: DfText.eyebrow(
+                    color: p.isDark ? p.yellow : p.purple,
+                    size: 10,
+                  ).copyWith(letterSpacing: 1.5),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  heading,
+                  style: DfText.h3(color: p.text).copyWith(fontSize: 20),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subline,
+                  style: DfText.meta(color: p.textMuted, size: 11.5),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          PrimaryButton(
+            label: current.isComplete ? 'VIEW' : 'START',
+            expand: false,
+            height: 44,
+            icon: Icons.arrow_forward_rounded,
+            onPressed: start,
+          ),
+        ],
+      ),
     );
   }
 }
 
-/// The week in three numbers, all derived from the completion log.
-class _ConsistencySection extends ConsumerWidget {
-  const _ConsistencySection();
+class _QuickMetricsRow extends StatelessWidget {
+  const _QuickMetricsRow({required this.member, required this.stats});
+
+  final Member? member;
+  final MemberStats? stats;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final report = ref.watch(workoutReportProvider);
+  Widget build(BuildContext context) {
+    final p = context.df;
+    final bmi = member?.bmi;
+    final unit = member?.preferredUnit ?? WeightUnit.kg;
+    final weight = member?.currentWeight ?? 0;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Row(
       children: [
-        const DfSectionHeader(title: 'Weekly consistency'),
-        report.when(
-          loading: () => const _LoadingCard(),
-          error: (_, _) => const SizedBox.shrink(),
-          data: (data) => Row(
+        Expanded(
+          child: StatTile(
+            value: bmi == null ? '--' : bmi.toStringAsFixed(1),
+            label: 'BMI · ${bmiCategoryLabel(bmi)}',
+            valueColor: p.isDark ? p.yellow : p.purple,
+            onTap: () => context.go('/profile'),
+          ),
+        ),
+        const SizedBox(width: 9),
+        Expanded(
+          child: StatTile(
+            value: '${stats?.currentStreak ?? 0}',
+            label: 'DAY STREAK',
+            onTap: () => context.push('/badges'),
+          ),
+        ),
+        const SizedBox(width: 9),
+        Expanded(
+          child: StatTile(
+            value: weight > 0 ? formatWeightNumber(weight, unit) : '--',
+            label: 'WEIGHT (${weightUnitLabel(unit).toUpperCase()})',
+            onTap: () => context.push('/weight-log'),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _WeekStrip extends StatelessWidget {
+  const _WeekStrip({required this.report, required this.plan});
+
+  final WorkoutReport? report;
+  final AssignedPlan? plan;
+
+  static const _labels = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.df;
+    final todayIst = istToday();
+    final monday = todayIst.subtract(Duration(days: todayIst.weekday - 1));
+    final activeMap = <int, bool>{};
+    for (final entry in report?.daily ?? const <DailyActivity>[]) {
+      final d = toIst(entry.day);
+      final key = d.year * 10000 + d.month * 100 + d.day;
+      if (entry.hasActivity) activeMap[key] = true;
+    }
+
+    // Workout days scheduled in the plan's current week. A legacy flat plan
+    // has a single day, which says nothing about a weekly target, so it
+    // falls back to five.
+    final current = plan;
+    final daysThisWeek = current == null
+        ? 0
+        : current.dayGroups.where((g) => g.week == current.currentWeek).length;
+    final targetDays = daysThisWeek >= 2 ? daysThisWeek.clamp(1, 7) : 5;
+    final doneDays = List<bool>.generate(7, (i) {
+      final day = monday.add(Duration(days: i));
+      final key = day.year * 10000 + day.month * 100 + day.day;
+      return activeMap[key] ?? false;
+    });
+    final doneCount = doneDays.where((d) => d).length;
+
+    return DfCard(
+      radius: 18,
+      padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 14),
+      onTap: () => context.go('/reports'),
+      child: Column(
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
             children: [
               Expanded(
-                child: DfCard(
-                  child: DfStat(
-                    value: '${data.currentStreak}',
-                    caption: 'Day streak',
-                    icon: Icons.local_fire_department_outlined,
-                  ),
+                child: Text(
+                  'THIS WEEK',
+                  style: DfText.h4(color: p.text).copyWith(fontSize: 16),
                 ),
               ),
-              const SizedBox(width: Insets.sm),
-              Expanded(
-                child: DfCard(
-                  child: DfStat(
-                    value: '${data.activeDays}',
-                    suffix: '/7',
-                    caption: 'This week',
-                    icon: Icons.calendar_today_outlined,
-                  ),
-                ),
-              ),
-              const SizedBox(width: Insets.sm),
-              Expanded(
-                child: DfCard(
-                  child: DfStat(
-                    value: '${data.totalLogged}',
-                    caption: 'Total logs',
-                    icon: Icons.task_alt,
-                  ),
+              Text(
+                '$doneCount of $targetDays done',
+                style: DfText.label(
+                  color: p.isDark ? p.yellow : p.purple,
+                  size: 11.5,
                 ),
               ),
             ],
           ),
-        ),
-      ],
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              for (var i = 0; i < 7; i++)
+                Expanded(
+                  child: Column(
+                    children: [
+                      Text(
+                        _labels[i],
+                        style: DfText.eyebrow(
+                          color: p.textMuted,
+                          size: 9.5,
+                        ).copyWith(letterSpacing: 0.8),
+                      ),
+                      const SizedBox(height: 6),
+                      Container(
+                        width: 28,
+                        height: 28,
+                        decoration: BoxDecoration(
+                          color: doneDays[i] ? p.yellow : p.iconTileBg,
+                          borderRadius: BorderRadius.circular(9),
+                          border: Border.all(
+                            color: doneDays[i] ? p.yellow : p.border,
+                          ),
+                        ),
+                        child: doneDays[i]
+                            ? Icon(
+                                Icons.check_rounded,
+                                size: 15,
+                                color: p.buttonFg,
+                              )
+                            : null,
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }
 
-/// What is on at the gym, newest first, with a link to the full list.
-class _EventsSection extends ConsumerWidget {
-  const _EventsSection();
+class _TodaysClassesSection extends StatelessWidget {
+  const _TodaysClassesSection({required this.sessions, required this.bookings});
+
+  final List<ClassSession> sessions;
+  final Map<String, Booking> bookings;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final events = ref.watch(upcomingEventsProvider);
+  Widget build(BuildContext context) {
+    final p = context.df;
+    final now = DateTime.now();
+    final todayList = sessions
+        .where((s) => s.startsAt != null && sameIstDay(s.startsAt!, now))
+        .take(3)
+        .toList(growable: false);
+    final shown = todayList.isNotEmpty
+        ? todayList
+        : sessions.take(2).toList(growable: false);
+    final title = todayList.isNotEmpty ? "TODAY'S CLASSES" : 'UPCOMING CLASSES';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        DfSectionHeader(
-          title: 'Mysore club events',
-          trailing: 'View all',
-          onTrailingTap: () => context.go('/events'),
+        SectionHeader(
+          title: title,
+          actionLabel: 'VIEW ALL',
+          onAction: () => context.go('/classes'),
         ),
-        events.when(
-          loading: () => const _LoadingCard(),
-          error: (_, _) => const SizedBox.shrink(),
-          data: (list) => list.isEmpty
-              ? const DfCard(child: Text('Nothing coming up just now.'))
-              : Column(
-                  children: [
-                    for (final event in list.take(2))
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: Insets.sm),
-                        child: DfCard(
-                          onTap: () => context.push('/events/${event.id}'),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      event.title,
-                                      style: Theme.of(
-                                        context,
-                                      ).textTheme.bodyLarge,
-                                    ),
-                                    if (event.venue.isNotEmpty) ...[
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        event.venue,
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .bodySmall
-                                            ?.copyWith(
-                                              color: AppColors.outline,
-                                            ),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              ),
-                              if (event.startsAt != null)
-                                _DateBlock(date: event.startsAt!),
-                            ],
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-        ),
+        if (shown.isEmpty)
+          DfCard(
+            child: Text(
+              'No live classes scheduled just now.',
+              style: DfText.body(color: p.textMuted),
+            ),
+          )
+        else
+          for (final s in shown) ...[
+            _ClassPreviewRow(session: s, booking: bookings[s.id]),
+            const SizedBox(height: 8),
+          ],
       ],
     );
   }
 }
 
-/// The day-and-month block on an event row.
-class _DateBlock extends StatelessWidget {
-  const _DateBlock({required this.date});
+class _ClassPreviewRow extends StatelessWidget {
+  const _ClassPreviewRow({required this.session, required this.booking});
 
-  final DateTime date;
+  final ClassSession session;
+  final Booking? booking;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.df;
+    final time =
+        session.startsAt != null ? formatIstTime12(session.startsAt!) : '';
+    final metaParts = [
+      if (time.isNotEmpty) time,
+      if (session.instructor.isNotEmpty) session.instructor,
+    ];
+    final rightText = switch (booking?.status) {
+      BookingStatus.booked => 'BOOKED',
+      BookingStatus.waitlisted => 'WAITLIST ${booking!.position}',
+      _ => session.isFull ? 'FULL' : '${session.placesLeft} LEFT',
+    };
+
+    return SkewCard(
+      onTap: () => context.go('/classes'),
+      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+      angleDegrees: -7,
+      child: Row(
+        children: [
+          Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(
+              color: p.yellow,
+              borderRadius: BorderRadius.circular(9),
+            ),
+            child: Icon(
+              Icons.fitness_center_rounded,
+              size: 17,
+              color: p.buttonFg,
+            ),
+          ),
+          const SizedBox(width: 11),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  (session.classTitle.isNotEmpty
+                          ? session.classTitle
+                          : 'GROUP CLASS')
+                      .toUpperCase(),
+                  style: DfText.h4(color: p.text).copyWith(fontSize: 16),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                Text(
+                  metaParts.isEmpty ? 'Live session' : metaParts.join(' · '),
+                  style: DfText.meta(color: p.textMuted, size: 11),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          Text(
+            rightText,
+            style: DfText.eyebrow(
+              color: p.isDark ? p.yellow : p.purple,
+              size: 10.5,
+            ).copyWith(letterSpacing: 0.6),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EventsPreviewSection extends StatelessWidget {
+  const _EventsPreviewSection({required this.events, required this.myRsvps});
+
+  final List<Event> events;
+  final Set<String> myRsvps;
 
   static const _months = [
     'JAN',
@@ -443,21 +726,117 @@ class _DateBlock extends StatelessWidget {
     'DEC',
   ];
 
+  static const _weekdays = [
+    'Monday',
+    'Tuesday',
+    'Wednesday',
+    'Thursday',
+    'Friday',
+    'Saturday',
+    'Sunday',
+  ];
+
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: 48,
-      padding: const EdgeInsets.symmetric(vertical: Insets.sm),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(Radii.sm),
-      ),
-      child: Column(
-        children: [
-          Text('${date.day}', style: Theme.of(context).textTheme.headlineSmall),
-          DfLabel(_months[date.month - 1]),
-        ],
-      ),
+    final p = context.df;
+    final next = events.isEmpty ? null : events.first;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SectionHeader(
+          title: 'MYSORE CLUB EVENTS',
+          actionLabel: 'VIEW ALL',
+          onAction: () => context.go('/events'),
+        ),
+        if (next == null)
+          DfCard(
+            child: Text(
+              'Nothing coming up just now.',
+              style: DfText.body(color: p.textMuted),
+            ),
+          )
+        else
+          Builder(
+            builder: (context) {
+              final ist = next.startsAt != null ? toIst(next.startsAt!) : null;
+              final month = ist != null ? _months[ist.month - 1] : '';
+              final day = ist != null ? '${ist.day}' : '--';
+              final going = myRsvps.contains(next.id);
+              final metaParts = [
+                if (ist != null) _weekdays[ist.weekday - 1],
+                if (next.startsAt != null) formatIstTime12(next.startsAt!),
+                '${next.rsvpCount} going',
+              ];
+              return DfCard(
+                leadingAccent: p.purple,
+                radius: 15,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
+                onTap: () => context.push('/events/${next.id}'),
+                child: Row(
+                  children: [
+                    Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          month,
+                          style: DfText.eyebrow(
+                            color: p.isDark ? p.yellow : p.purple,
+                            size: 9.5,
+                          ),
+                        ),
+                        Text(day, style: DfText.number(25, color: p.text)),
+                      ],
+                    ),
+                    const SizedBox(width: 13),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            next.title.toUpperCase(),
+                            style: DfText.h4(color: p.text).copyWith(fontSize: 16),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 1),
+                          Text(
+                            metaParts.join(' · '),
+                            style: DfText.meta(color: p.textMuted, size: 11),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: going ? p.yellow : p.surfaceRaised,
+                        borderRadius: BorderRadius.circular(7),
+                        border: going ? null : Border.all(color: p.borderStrong),
+                      ),
+                      child: Text(
+                        going ? 'GOING' : 'RSVP',
+                        style: DfText.eyebrow(
+                          color: going ? p.buttonFg : p.textChipMuted,
+                          size: 10.5,
+                        ).copyWith(letterSpacing: 0.6),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+      ],
     );
   }
 }

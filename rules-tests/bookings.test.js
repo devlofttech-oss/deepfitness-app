@@ -191,6 +191,30 @@ describe.skipIf(transition)('bookings', () => {
     );
   });
 
+  test('owner and staff read denormalized class metadata written by server', async () => {
+    await seed(env, (db) =>
+      setDoc(doc(db, 'bookings/session-1_member-1'), {
+        ...ownRow,
+        startsAt: new Date('2027-01-01'),
+        classId: 'class-1',
+        classTitle: 'Kettlebell flow',
+        instructor: 'Rohan',
+        durationMins: 45,
+        category: 'Kettlebell flow',
+      }),
+    );
+
+    await assertSucceeds(
+      getDoc(doc(asMember(env), 'bookings/session-1_member-1')),
+    );
+    await assertSucceeds(
+      getDoc(doc(asTrainer(env), 'bookings/session-1_member-1')),
+    );
+    await assertFails(
+      getDoc(doc(asMember(env, 'member-2'), 'bookings/session-1_member-1')),
+    );
+  });
+
   test('the old client booking transaction is refused', async () => {
     // The shape older app builds commit, booking and counter together.
     const db = asMember(env);

@@ -30,6 +30,7 @@ linter:
 analyzer:
   exclude:
     - legacy/**
+    - "reference UI/**"
     - build/**
     - android/**
     - ios/**

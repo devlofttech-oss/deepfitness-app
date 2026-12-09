@@ -1,5 +1,6 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:deepfitness/core/constants/app_constants.dart';
 import 'package:deepfitness/core/models/assigned_plan.dart';
 import 'package:deepfitness/core/models/completion_log.dart';
 import 'package:deepfitness/core/repositories/base_repository.dart';
@@ -21,7 +22,7 @@ final assignedPlanRepositoryProvider = Provider<AssignedPlanRepository>((ref) {
 
 /// The analytics for one recorded outcome: `plan_started` for the first
 /// exercise, then completed or skipped. Called only after the write
-/// committed, so a failed or offline attempt logs nothing.
+/// committed, so a failed attempt logs nothing.
 void recordOutcomeEvents(
   AnalyticsEvents analytics, {
   required String assignedPlanId,
@@ -141,16 +142,35 @@ class AssignedPlanRepository extends BaseRepository {
         );
   }
 
+  /// The most recent non-skipped completion log for [exerciseId], for the
+  /// "Last time" card on Exercise Detail and Active Workout.
+  Future<CompletionLog?> lastLogForExercise({
+    required String memberId,
+    required String exerciseId,
+  }) {
+    if (exerciseId.trim().isEmpty) return Future.value(null);
+    return guard(() async {
+      final snapshot = await firestore
+          .collection(Collections.completionLogs)
+          .where('memberId', isEqualTo: memberId)
+          .where('exerciseId', isEqualTo: exerciseId)
+          .orderBy('completedAt', descending: true)
+          .limit(5)
+          .get();
+      for (final doc in snapshot.docs) {
+        final log = CompletionLog.fromFirestore(doc, null);
+        if (!log.skipped) return log;
+      }
+      return null;
+    });
+  }
+
   /// Records an exercise as completed or skipped and moves the unlock on.
   ///
-  /// One transaction writes the completion log, the progress document and
-  /// the advance, after re-reading the plan: the exercise must be the one
-  /// at `currentIndex` and not already recorded. Nothing is queued, so with
-  /// no connection the transaction fails and the plan does not move — a
-  /// dropped connection can never advance the plan without logging it.
-  ///
-  /// The log and progress ids are fixed per exercise, so a retry cannot
-  /// count it twice. The rules also refuse a lapsed member.
+  /// Uses a [WriteBatch] so workout logging queues seamlessly in Firestore's
+  /// offline persistence cache and syncs on reconnection. Deterministic doc
+  /// ids (`{planId}_{index}` and `progress/{index}`) combined with create-only
+  /// security rules guarantee an offline retry cannot count an exercise twice.
   ///
   /// A skip still advances. The member is never stuck on an exercise they
   /// cannot do, which is why the reason is required rather than the skip
@@ -163,16 +183,13 @@ class AssignedPlanRepository extends BaseRepository {
     required bool skipped,
     String? skipReason,
     String? skipNote,
+    List<LoggedSet> sets = const [],
+    DateTime? startedAt,
+    String? workoutSessionId,
   }) async {
-    // A transaction never queues: offline it would only wait out a
-    // timeout. Fail at once with the message the screen already shows.
-    if (_isOffline?.call() ?? false) {
-      throw const RepositoryFailure(
-        FailureKind.network,
-        AppConstants.offlineActionMessage,
-      );
-    }
     final exerciseIndex = plan.currentIndex;
+    final offline = _isOffline?.call() ?? false;
+
     await guard(operation: 'recordOutcome', () async {
       if (skipped && (skipReason == null || skipReason.trim().isEmpty)) {
         throw const RepositoryFailure(
@@ -180,6 +197,19 @@ class AssignedPlanRepository extends BaseRepository {
           'Pick a reason for skipping.',
         );
       }
+
+      final refusal = checkRecordable(
+        live: plan,
+        exerciseIndex: exerciseIndex,
+        exerciseId: exercise.exerciseId,
+        progressExists: false,
+      );
+      if (refusal != null) throw refusal;
+
+      final recorded = plan.exercises[exerciseIndex];
+      final reason = skipped ? skipReason?.trim() : null;
+      final note = skipped ? skipNote?.trim() : null;
+      final cleanNote = note == null || note.isEmpty ? null : note;
 
       final planRef = firestore
           .collection(Collections.assignedPlans)
@@ -196,69 +226,78 @@ class AssignedPlanRepository extends BaseRepository {
             ),
           );
 
-      await firestore.runTransaction((tx) async {
-        final planSnapshot = await tx.get(planRef);
-        if (!planSnapshot.exists) {
-          throw const RepositoryFailure(
-            FailureKind.notFound,
-            'This plan is no longer available.',
-          );
-        }
-        final live = AssignedPlan.fromFirestore(planSnapshot, null);
-        final progressSnapshot = await tx.get(progressRef);
+      final effectiveSetsDone = !skipped && sets.isNotEmpty
+          ? sets.length
+          : setsDone;
+      final effectiveRepsDone = !skipped && sets.isNotEmpty
+          ? (sets.fold<int>(0, (acc, s) => acc + s.reps) / sets.length).round()
+          : recorded.reps;
 
-        final refusal = checkRecordable(
-          live: live,
+      final batch = firestore.batch();
+      batch.set(
+        logRef,
+        CompletionLog.create(
+          memberId: memberId,
+          assignedPlanId: plan.id,
+          exerciseName: recorded.name,
+          exerciseId: recorded.exerciseId,
           exerciseIndex: exerciseIndex,
-          exerciseId: exercise.exerciseId,
-          progressExists: progressSnapshot.exists,
-        );
-        if (refusal != null) throw refusal;
+          planTitle: plan.title,
+          setsDone: effectiveSetsDone,
+          repsDone: effectiveRepsDone,
+          skipped: skipped,
+          skipReason: reason,
+          skipNote: cleanNote,
+          planSize: plan.exercises.length,
+          sets: sets,
+          week: recorded.week,
+          day: recorded.day,
+          workoutSessionId: workoutSessionId,
+          startedAt: startedAt,
+        ),
+      );
+      batch.set(
+        progressRef,
+        progressDocument(
+          memberId: memberId,
+          exerciseIndex: exerciseIndex,
+          exercise: recorded,
+          skipped: skipped,
+          setsDone: effectiveSetsDone,
+          repsDone: effectiveRepsDone,
+          skipReason: reason,
+          skipNote: cleanNote,
+        ),
+      );
+      batch.update(planRef, plan.advanceUpdate());
 
-        // The live snapshot, not the one the screen held.
-        final recorded = live.exercises[exerciseIndex];
-        final reason = skipped ? skipReason?.trim() : null;
-        final note = skipped ? skipNote?.trim() : null;
-        final cleanNote = note == null || note.isEmpty ? null : note;
-
-        tx.set(
-          logRef,
-          CompletionLog.create(
-            memberId: memberId,
-            assignedPlanId: plan.id,
-            exerciseName: recorded.name,
-            exerciseId: recorded.exerciseId,
-            exerciseIndex: exerciseIndex,
-            planTitle: live.title,
-            setsDone: setsDone,
-            repsDone: recorded.reps,
-            skipped: skipped,
-            skipReason: reason,
-            skipNote: cleanNote,
-            planSize: live.exercises.length,
+      if (offline) {
+        // Queued into Firestore local persistence; do not block the UI on
+        // server acknowledgment while offline.
+        unawaited(
+          batch.commit().then(
+            (_) => recordOutcomeEvents(
+              analytics,
+              assignedPlanId: plan.id,
+              exerciseIndex: exerciseIndex,
+              skipped: skipped,
+            ),
+            onError: (Object _, StackTrace _) {},
           ),
         );
-        tx.set(
-          progressRef,
-          progressDocument(
-            memberId: memberId,
-            exerciseIndex: exerciseIndex,
-            exercise: recorded,
-            skipped: skipped,
-            setsDone: setsDone,
-            repsDone: recorded.reps,
-            skipReason: reason,
-            skipNote: cleanNote,
-          ),
-        );
-        tx.update(planRef, live.advanceUpdate());
-      });
+        return;
+      }
+
+      await batch.commit();
     });
-    recordOutcomeEvents(
-      analytics,
-      assignedPlanId: plan.id,
-      exerciseIndex: exerciseIndex,
-      skipped: skipped,
-    );
+
+    if (!offline) {
+      recordOutcomeEvents(
+        analytics,
+        assignedPlanId: plan.id,
+        exerciseIndex: exerciseIndex,
+        skipped: skipped,
+      );
+    }
   }
 }

@@ -2,6 +2,7 @@ import 'package:deepfitness/admin/application/admin_theme_controller.dart';
 import 'package:deepfitness/app/colors.dart';
 import 'package:deepfitness/app/router.dart';
 import 'package:deepfitness/app/theme.dart';
+import 'package:deepfitness/app/v2_theme.dart';
 import 'package:deepfitness/core/config/firebase_setup.dart';
 import 'package:deepfitness/core/constants/app_constants.dart';
 import 'package:deepfitness/core/models/member.dart';
@@ -114,18 +115,19 @@ class _DeepFitnessAppState extends ConsumerState<DeepFitnessApp> {
   @override
   Widget build(BuildContext context) {
     final router = ref.watch(appRouterProvider);
-    final isAdmin =
-        ref.watch(authControllerProvider).value?.role == UserRole.admin;
+    final session = ref.watch(authControllerProvider).value;
+    final isAdmin = session?.role == UserRole.admin;
     final adminMode = ref.watch(adminThemeModeProvider);
     final useAdminTheme = kIsWeb && isAdmin;
+    final memberThemeMode = themeModeForMember(session?.member?.themeMode);
 
     return MaterialApp.router(
       title: AppConstants.appName,
       debugShowCheckedModeBanner: false,
       scaffoldMessengerKey: _messengerKey,
-      theme: useAdminTheme ? AppTheme.light : AppTheme.dark,
-      darkTheme: AppTheme.dark,
-      themeMode: useAdminTheme ? adminMode : ThemeMode.dark,
+      theme: useAdminTheme ? AppTheme.light : DfTheme.light,
+      darkTheme: useAdminTheme ? AppTheme.dark : DfTheme.dark,
+      themeMode: useAdminTheme ? adminMode : memberThemeMode,
       routerConfig: router,
     );
   }

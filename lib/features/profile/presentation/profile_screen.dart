@@ -1,557 +1,401 @@
-import 'package:deepfitness/app/colors.dart';
+import 'package:cloud_functions/cloud_functions.dart';
+import 'package:deepfitness/app/v2_theme.dart';
+import 'package:deepfitness/core/models/gym_info.dart';
 import 'package:deepfitness/core/models/member.dart';
 import 'package:deepfitness/core/services/functions_provider.dart';
-import 'package:deepfitness/core/widgets/df_card.dart';
-import 'package:deepfitness/core/widgets/df_chrome.dart';
-import 'package:deepfitness/features/auth/application/auth_controller.dart';
-import 'package:deepfitness/features/group_classes/presentation/classes_controller.dart';
-import 'package:deepfitness/features/profile/application/profile_controller.dart';
-import 'package:deepfitness/features/workout_report/presentation/report_controller.dart';
+import 'package:deepfitness/core/utils/ist_time.dart';
+import 'package:deepfitness/core/utils/units.dart';
 import 'package:deepfitness/core/widgets/df_network_image.dart';
-import 'package:cloud_functions/cloud_functions.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:deepfitness/core/widgets/v2/v2_kit.dart';
+import 'package:deepfitness/features/auth/application/auth_controller.dart';
+import 'package:deepfitness/features/info/application/info_providers.dart';
+import 'package:deepfitness/features/progress/application/progress_providers.dart';
+import 'package:deepfitness/features/workout_plan/presentation/workout_ui_helpers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
-/// The athlete console: who the member is, their pass, and the way in to
-/// everything else about their account.
+/// V2 Profile screen (`phase6.png`): identity header, BMI / Weight / Sessions
+/// tiles, Goal panel, Staff trainer card with direct Call/WhatsApp, and nav
+/// links to Membership Card, Weight Log, Photos, Gym Info, FAQ, Feedback,
+/// Refer a Friend, and Settings.
 class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final member = ref.watch(authControllerProvider).value?.member;
+    final p = context.df;
+    final auth = ref.watch(authControllerProvider).value;
+    final member = auth?.member;
 
-    return Scaffold(
-      backgroundColor: AppColors.surface,
-      appBar: AppBar(title: const DfBrandTitle('PROFILE')),
-      body: member == null
-          ? const Center(child: CircularProgressIndicator())
-          : SafeArea(
-              top: false,
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(
-                  Insets.margin,
-                  Insets.md,
-                  Insets.margin,
-                  Insets.xl,
-                ),
-                children: [
-                  _IdentityCard(member: member),
-                  const SizedBox(height: Insets.md),
-                  _PassCard(member: member),
-                  const SizedBox(height: Insets.lg),
-                  const DfLabel('Athlete console'),
-                  const SizedBox(height: Insets.sm),
-                  _ConsoleTile(
-                    icon: Icons.manage_accounts_outlined,
-                    title: 'Edit profile',
-                    subtitle: 'Name, contact details and photo',
-                    onTap: () => context.push('/profile/edit'),
-                  ),
-                  _ConsoleTile(
-                    icon: Icons.notifications_none,
-                    title: 'Notices',
-                    subtitle: 'Announcements and reminders from the gym',
-                    onTap: () => context.push('/notices'),
-                  ),
-                  const _BookingsTile(),
-                  _ConsoleTile(
-                    icon: Icons.insights_outlined,
-                    title: 'Workout history',
-                    subtitle: 'Completion rate, streaks and volume',
-                    onTap: () => context.push('/reports'),
-                  ),
-                  _ConsoleTile(
-                    icon: Icons.history,
-                    title: 'Past plans',
-                    subtitle: 'Every plan you have been assigned',
-                    onTap: () => context.push('/plan/history'),
-                  ),
-                  _NotificationsToggleTile(
-                    enabled: member.notificationsEnabled,
-                  ),
-                  const SizedBox(height: Insets.md),
-                  _ConsoleTile(
-                    icon: Icons.logout,
-                    title: 'Log out',
-                    subtitle: 'Sign out of Deep Fitness Mysore',
-                    danger: true,
-                    onTap: () =>
-                        ref.read(authControllerProvider.notifier).signOut(),
-                  ),
-                  _ConsoleTile(
-                    icon: Icons.delete_forever_outlined,
-                    title: 'Delete account',
-                    subtitle: 'Close your account and erase your data',
-                    danger: true,
-                    onTap: () => deleteAccountFlow(context, ref),
-                  ),
-                ],
-              ),
-            ),
-    );
-  }
-}
+    if (member == null) {
+      return DfScreen(
+        header: const DfTopBar(showBack: false, title: 'PROFILE'),
+        body: const Padding(
+          padding: EdgeInsets.only(top: 48),
+          child: Center(child: CircularProgressIndicator()),
+        ),
+      );
+    }
 
-/// Name, photo, and the three numbers worth seeing first.
-class _IdentityCard extends ConsumerWidget {
-  const _IdentityCard({required this.member});
+    final stats = ref.watch(memberStatsProvider).asData?.value;
+    final unit = member.preferredUnit;
+    final bmi = member.bmi;
+    final bmiLabel = bmiCategoryLabel(bmi).toUpperCase();
+    final weightDisplay = member.currentWeight > 0
+        ? formatWeightNumber(member.currentWeight, unit)
+        : '—';
+    final sessionsDisplay = '${stats?.totalSessions ?? 0}';
+    final goalText = member.goal.trim().isNotEmpty
+        ? MemberGoal.labelFor(member.goal).toUpperCase()
+        : 'SET YOUR GOAL';
 
-  final Member member;
+    final trainerId = member.trainerId?.trim() ?? '';
+    final staffAsync = trainerId.isNotEmpty
+        ? ref.watch(staffMemberProvider(trainerId))
+        : const AsyncValue<StaffMember?>.data(null);
+    final trainer = staffAsync.asData?.value;
 
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context).textTheme;
-    final report = ref.watch(workoutReportProvider).value;
-    final joined = member.joinedAt;
-
-    return DfCard(
-      padding: const EdgeInsets.all(Insets.md),
-      child: Column(
+    return DfScreen(
+      header: DfTopBar(
+        showBack: false,
+        title: 'PROFILE',
+        action: IconSquareButton(
+          icon: Icons.settings_outlined,
+          semanticLabel: 'Settings',
+          onPressed: () => context.push('/settings'),
+        ),
+      ),
+      body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          _IdentityHeader(member: member),
+          const SizedBox(height: DfSpacing.lg),
           Row(
             children: [
-              CircleAvatar(
-                radius: 32,
-                backgroundColor: AppColors.surfaceContainerHigh,
-                backgroundImage: member.photoUrl == null
-                    ? null
-                    : dfAvatarImageProvider(member.photoUrl!),
-                child: member.photoUrl == null
-                    ? const Icon(Icons.person, size: 28)
-                    : null,
-              ),
-              const SizedBox(width: Insets.md),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      (member.name.isEmpty ? 'Member' : member.name)
-                          .toUpperCase(),
-                      style: theme.headlineLarge,
-                    ),
-                    const SizedBox(height: Insets.xs),
-                    Row(
-                      children: [
-                        const Icon(
-                          Icons.pin_drop_outlined,
-                          size: 14,
-                          color: AppColors.outline,
-                        ),
-                        const SizedBox(width: Insets.xs),
-                        Text(
-                          'Gokulam Campus • Mysore',
-                          style: theme.bodySmall?.copyWith(
-                            color: AppColors.outline,
-                          ),
-                        ),
-                      ],
-                    ),
-                    if ((member.email ?? '').isNotEmpty) ...[
-                      const SizedBox(height: Insets.xs),
-                      Text(
-                        member.email!,
-                        style: theme.bodySmall?.copyWith(
-                          color: AppColors.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                    if ((member.phone ?? '').isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        member.phone!,
-                        style: theme.bodySmall?.copyWith(
-                          color: AppColors.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ],
+                child: StatTile(
+                  value: bmi == null ? '—' : bmi.toStringAsFixed(1),
+                  label: bmi == null ? 'BMI' : 'BMI · $bmiLabel',
+                  valueColor: p.yellow,
+                  valueSize: 22,
+                ),
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: StatTile(
+                  value: weightDisplay,
+                  label: 'WEIGHT (${weightUnitLabel(unit).toUpperCase()})',
+                  valueSize: 22,
+                  onTap: () => context.push('/weight-log'),
+                ),
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: StatTile(
+                  value: sessionsDisplay,
+                  label: 'SESSIONS',
+                  valueSize: 22,
+                  onTap: () => context.go('/reports'),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: Insets.md),
-          Container(
-            padding: const EdgeInsets.symmetric(vertical: Insets.md),
-            decoration: BoxDecoration(
-              color: AppColors.surfaceContainerLowest,
-              borderRadius: BorderRadius.circular(Radii.base),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: _MiniStat(
-                    value: '${report?.currentStreak ?? 0}',
-                    caption: 'Day streak',
+          const SizedBox(height: DfSpacing.lg),
+          GestureDetector(
+            onTap: () => context.push('/profile/edit'),
+            child: GradientPanel(
+              padding: const EdgeInsets.symmetric(horizontal: 17, vertical: 15),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'YOUR GOAL',
+                    style: DfText.eyebrow(color: p.yellow, size: 10),
                   ),
-                ),
-                const _StatDivider(),
-                Expanded(
-                  child: _MiniStat(
-                    value: '${report?.completed ?? 0}',
-                    caption: 'Logged this week',
+                  const SizedBox(height: 5),
+                  Text(goalText, style: DfText.h2(color: p.onHero)),
+                  const SizedBox(height: 3),
+                  Text(
+                    'Set at signup · tap edit profile to change',
+                    style: DfText.meta(color: p.onHeroMuted, size: 11.5),
                   ),
-                ),
-                const _StatDivider(),
-                Expanded(
-                  child: _MiniStat(
-                    value: joined == null
-                        ? '—'
-                        : "${_month(joined.month)} '${joined.year % 100}",
-                    caption: 'Member since',
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
+          if (trainer != null ||
+              (member.trainerName?.trim().isNotEmpty ?? false)) ...[
+            const SizedBox(height: DfSpacing.lg),
+            _TrainerContactCard(
+              name: trainer?.name ?? member.trainerName!,
+              role: trainer?.role ?? 'Trainer',
+              phone: trainer?.phone,
+              whatsapp: trainer?.whatsapp,
+              photoUrl: trainer?.photoUrl,
+            ),
+          ],
+          const SizedBox(height: DfSpacing.lg),
+          DfNavRow(
+            icon: Icons.badge_outlined,
+            label: 'Membership card',
+            subtitle:
+                '${member.effectivePlanLabel}${member.memberNumber != null ? ' · ID ${member.memberNumber}' : ''}',
+            onTap: () => context.push('/membership-card'),
+          ),
+          const SizedBox(height: 8),
+          DfNavRow(
+            icon: Icons.monitor_weight_outlined,
+            label: 'Weight log',
+            onTap: () => context.push('/weight-log'),
+          ),
+          const SizedBox(height: 8),
+          DfNavRow(
+            icon: Icons.photo_camera_outlined,
+            label: 'Progress photos',
+            onTap: () => context.push('/progress-photos'),
+          ),
+          const SizedBox(height: 8),
+          DfNavRow(
+            icon: Icons.info_outline_rounded,
+            label: 'Gym information',
+            onTap: () => context.push('/gym-info'),
+          ),
+          const SizedBox(height: 8),
+          DfNavRow(
+            icon: Icons.card_giftcard_rounded,
+            label: 'Refer a friend',
+            onTap: () => context.push('/refer-friend'),
+          ),
+          const SizedBox(height: 8),
+          DfNavRow(
+            icon: Icons.settings_outlined,
+            label: 'Settings',
+            onTap: () => context.push('/settings'),
+          ),
+          const SizedBox(height: 16),
         ],
       ),
     );
   }
-
-  static String _month(int month) => const [
-    'JAN',
-    'FEB',
-    'MAR',
-    'APR',
-    'MAY',
-    'JUN',
-    'JUL',
-    'AUG',
-    'SEP',
-    'OCT',
-    'NOV',
-    'DEC',
-  ][month - 1];
 }
 
-class _MiniStat extends StatelessWidget {
-  const _MiniStat({required this.value, required this.caption});
+class _IdentityHeader extends StatelessWidget {
+  const _IdentityHeader({required this.member});
 
-  final String value;
-  final String caption;
+  final Member member;
 
   @override
   Widget build(BuildContext context) {
-    return Column(
+    final p = context.df;
+    final initial = member.name.trim().isEmpty
+        ? 'M'
+        : member.name.trim()[0].toUpperCase();
+    final joined = member.joinedAt ?? member.base.createdAt;
+    final memberIdLabel = member.memberNumber != null
+        ? 'ID ${member.memberNumber}'
+        : 'ID ${member.id.length > 6 ? member.id.substring(0, 6).toUpperCase() : member.id}';
+    final subLine = [
+      if (joined != null)
+        'Member since ${formatIstMonth(joined)} ${toIst(joined).year}',
+      memberIdLabel,
+    ].join(' · ');
+
+    final lapsed = member.isLapsed;
+    final daysLeft = member.expiryDate?.difference(DateTime.now()).inDays;
+    final statusBadge = lapsed
+        ? 'MEMBERSHIP LAPSED'
+        : (daysLeft != null && daysLeft >= 0
+              ? 'ACTIVE · $daysLeft DAYS LEFT'
+              : 'ACTIVE MEMBER');
+
+    return Row(
       children: [
-        Text(value, style: Theme.of(context).textTheme.headlineLarge),
-        const SizedBox(height: Insets.xs),
-        DfLabel(caption),
+        Container(
+          width: 66,
+          height: 66,
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [p.purple, p.purpleDeep],
+            ),
+          ),
+          child: member.photoUrl != null
+              ? DfNetworkImage(url: member.photoUrl)
+              : Center(
+                  child: Text(
+                    initial,
+                    style: DfText.number(26, color: p.onHero),
+                  ),
+                ),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                member.name.toUpperCase(),
+                style: DfText.h2(color: p.text),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              const SizedBox(height: 3),
+              Text(
+                subLine,
+                style: DfText.meta(color: p.textMuted, size: 12),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              const SizedBox(height: 7),
+              GestureDetector(
+                onTap: lapsed ? () => context.push('/renew') : null,
+                child: WorkoutStatusPill(
+                  label: statusBadge,
+                  foreground: lapsed ? p.danger : p.success,
+                  background: (lapsed ? p.danger : p.success).withValues(
+                    alpha: 0.14,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        IconSquareButton(
+          icon: Icons.edit_outlined,
+          semanticLabel: 'Edit profile',
+          borderColor: p.borderStrong,
+          onPressed: () => context.push('/profile/edit'),
+        ),
       ],
     );
   }
 }
 
-class _StatDivider extends StatelessWidget {
-  const _StatDivider();
+class _TrainerContactCard extends StatelessWidget {
+  const _TrainerContactCard({
+    required this.name,
+    required this.role,
+    this.phone,
+    this.whatsapp,
+    this.photoUrl,
+  });
+
+  final String name;
+  final String role;
+  final String? phone;
+  final String? whatsapp;
+  final String? photoUrl;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: 1,
-      height: 40,
-      color: AppColors.surfaceContainerHigh,
-    );
-  }
-}
-
-/// The membership pass: what it covers and how long is left on it.
-class _PassCard extends StatelessWidget {
-  const _PassCard({required this.member});
-
-  final Member member;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context).textTheme;
-    final expiry = member.expiryDate;
-    final joined = member.joinedAt;
-
-    // How much of the term is behind them. Without both ends there is
-    // nothing honest to draw, so the bar is left out rather than guessed.
-    double? elapsed;
-    if (expiry != null && joined != null && expiry.isAfter(joined)) {
-      final total = expiry.difference(joined).inSeconds;
-      final gone = DateTime.now().difference(joined).inSeconds;
-      elapsed = (gone / total).clamp(0.0, 1.0);
-    }
-
-    final daysLeft = expiry?.difference(DateTime.now()).inDays;
+    final p = context.df;
+    final initial = name.trim().isEmpty ? 'T' : name.trim()[0].toUpperCase();
+    final hasPhone = phone?.trim().isNotEmpty ?? false;
+    final waSource = (whatsapp?.trim().isNotEmpty ?? false) ? whatsapp! : phone;
+    final hasWa = waSource?.trim().isNotEmpty ?? false;
 
     return DfCard(
-      borderColour: member.isLapsed
-          ? AppColors.error
-          : AppColors.surfaceContainerHigh,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
+      child: Row(
         children: [
-          Row(
-            children: [
-              const Expanded(child: DfLabel('Membership pass')),
-              Icon(
-                member.isLapsed ? Icons.gpp_bad_outlined : Icons.verified,
-                size: 18,
-                color: member.isLapsed
-                    ? AppColors.error
-                    : AppColors.primaryContainer,
-              ),
-            ],
-          ),
-          const SizedBox(height: Insets.xs),
-          Text(
-            member.isLapsed ? 'LAPSED' : 'ACTIVE',
-            style: theme.headlineLarge?.copyWith(
-              color: member.isLapsed ? AppColors.error : AppColors.onSurface,
+          Container(
+            width: 44,
+            height: 44,
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              color: p.iconTileBg,
+              borderRadius: BorderRadius.circular(13),
             ),
-          ),
-          const SizedBox(height: Insets.md),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const DfLabel('Access scope'),
-                    const SizedBox(height: 2),
-                    Text('Gokulam Campus', style: theme.bodyMedium),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const DfLabel('Valid through'),
-                    const SizedBox(height: 2),
-                    Text(
-                      expiry == null
-                          ? 'Not set'
-                          : '${expiry.day}/${expiry.month}/${expiry.year}'
-                                '${daysLeft != null && daysLeft >= 0 ? '  ($daysLeft d left)' : ''}',
-                      style: theme.bodyMedium,
+            child: photoUrl != null
+                ? DfNetworkImage(url: photoUrl)
+                : Center(
+                    child: Text(
+                      initial,
+                      style: DfText.number(18, color: p.iconTileFg),
                     ),
-                  ],
-                ),
-              ),
-            ],
+                  ),
           ),
-          if (elapsed != null) ...[
-            const SizedBox(height: Insets.md),
-            DfProgressBar(value: 1 - elapsed, height: 6),
-          ],
-          if (member.isLapsed) ...[
-            const SizedBox(height: Insets.md),
-            Text(
-              'Speak to the gym to renew. Your history stays here.',
-              style: theme.bodySmall?.copyWith(
-                color: AppColors.onSurfaceVariant,
-              ),
+          const SizedBox(width: 13),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'YOUR ${role.toUpperCase()}',
+                  style: DfText.eyebrow(color: p.textMuted, size: 9.5),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  name.toUpperCase(),
+                  style: DfText.h4(color: p.text),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          if (hasPhone) ...[
+            IconSquareButton(
+              icon: Icons.call_outlined,
+              semanticLabel: 'Call $name',
+              size: 40,
+              background: p.yellow.withValues(alpha: 0.14),
+              iconColor: p.yellow,
+              onPressed: () => launchUrl(Uri.parse('tel:${phone!.trim()}')),
             ),
           ],
+          if (hasPhone && hasWa) const SizedBox(width: 8),
+          if (hasWa)
+            IconSquareButton(
+              icon: Icons.chat_bubble_outline_rounded,
+              semanticLabel: 'Message $name on WhatsApp',
+              size: 40,
+              background: p.success.withValues(alpha: 0.14),
+              iconColor: p.success,
+              onPressed: () {
+                final uri = _whatsAppUri(waSource!);
+                if (uri != null) {
+                  launchUrl(uri, mode: LaunchMode.externalApplication);
+                }
+              },
+            ),
         ],
       ),
     );
   }
-}
 
-/// A row in the console list.
-class _ConsoleTile extends StatelessWidget {
-  const _ConsoleTile({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.onTap,
-    this.badge,
-    this.danger = false,
-  });
-
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final VoidCallback onTap;
-  final String? badge;
-  final bool danger;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context).textTheme;
-    final tint = danger ? AppColors.error : AppColors.onSurface;
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: Insets.sm),
-      child: DfCard(
-        onTap: onTap,
-        padding: const EdgeInsets.all(Insets.md),
-        child: Row(
-          children: [
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: AppColors.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(Radii.base),
-              ),
-              child: Icon(icon, size: 20, color: tint),
-            ),
-            const SizedBox(width: Insets.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Text(
-                        title.toUpperCase(),
-                        style: theme.headlineSmall?.copyWith(color: tint),
-                      ),
-                      if (badge != null) ...[
-                        const SizedBox(width: Insets.sm),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: Insets.sm,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.primaryContainer,
-                            borderRadius: BorderRadius.circular(Radii.full),
-                          ),
-                          child: DfLabel(
-                            badge!,
-                            colour: AppColors.onPrimaryContainer,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle,
-                    style: theme.bodySmall?.copyWith(
-                      color: AppColors.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const Icon(Icons.chevron_right, color: AppColors.onSurfaceVariant),
-          ],
-        ),
-      ),
-    );
+  static Uri? _whatsAppUri(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      return Uri.tryParse(trimmed);
+    }
+    final digits = trimmed.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.isEmpty) return null;
+    final normalized = digits.length == 10 ? '91$digits' : digits;
+    return Uri.parse('https://wa.me/$normalized');
   }
 }
 
-/// The bookings row, badged with how many places the member holds.
-class _BookingsTile extends ConsumerWidget {
-  const _BookingsTile();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final bookings = ref.watch(myBookingsProvider).value ?? const {};
-
-    return _ConsoleTile(
-      icon: Icons.confirmation_number_outlined,
-      title: 'My bookings',
-      subtitle: bookings.isEmpty
-          ? 'No class places held just now'
-          : 'Places you are holding on upcoming sessions',
-      badge: bookings.isEmpty ? null : '${bookings.length} active',
-      onTap: () => context.go('/classes'),
-    );
-  }
-}
-
-class _NotificationsToggleTile extends ConsumerWidget {
-  const _NotificationsToggleTile({required this.enabled});
-
-  final bool enabled;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context).textTheme;
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: Insets.sm),
-      child: DfCard(
-        padding: const EdgeInsets.symmetric(
-          horizontal: Insets.md,
-          vertical: Insets.sm,
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: AppColors.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(Radii.base),
-              ),
-              child: const Icon(
-                Icons.notifications_active_outlined,
-                size: 20,
-                color: AppColors.onSurface,
-              ),
-            ),
-            const SizedBox(width: Insets.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('PUSH NOTIFICATIONS', style: theme.headlineSmall),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Announcements, event & class reminders. Booking and '
-                    'membership alerts still arrive.',
-                    style: theme.bodySmall?.copyWith(
-                      color: AppColors.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Switch.adaptive(
-              value: enabled,
-              activeTrackColor: AppColors.primaryContainer,
-              onChanged: (value) async {
-                final ok = await ref
-                    .read(profileControllerProvider.notifier)
-                    .setNotificationsEnabled(value);
-                if (!context.mounted || ok) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Could not update notification settings.'),
-                  ),
-                );
-              },
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Asks once, then closes the member's account for good.
-///
-/// The server does the work (deleteOwnAccount): it gives back class
-/// places, erases the member's data and removes the sign-in. Only then is
-/// the app signed out, which takes the member back to the login screen.
+/// Asks once, then closes the member's account for good via `deleteOwnAccount`
+/// and signs out cleanly.
 Future<void> deleteAccountFlow(BuildContext context, WidgetRef ref) async {
+  final p = context.df;
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
       title: const Text('Delete your account?'),
       content: const Text(
         'This cannot be undone. Your profile, workout history, plans, '
-        'measurements and class bookings are erased, and any class place '
-        'you hold is given to the next person waiting.\n\n'
-        'Your gym membership itself is not cancelled; speak to the front '
-        'desk about that. You can sign up again later with the same email.',
+        'measurements, photos, and class bookings are erased, and any class '
+        'place you hold is given to the next person waiting.\n\n'
+        'Your gym membership itself is not cancelled; speak to the front desk '
+        'about that.',
       ),
       actions: [
         TextButton(
@@ -560,7 +404,7 @@ Future<void> deleteAccountFlow(BuildContext context, WidgetRef ref) async {
         ),
         TextButton(
           key: const Key('confirm-delete-account'),
-          style: TextButton.styleFrom(foregroundColor: AppColors.error),
+          style: TextButton.styleFrom(foregroundColor: p.danger),
           onPressed: () => Navigator.of(context).pop(true),
           child: const Text('Delete'),
         ),

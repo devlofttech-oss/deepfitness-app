@@ -226,7 +226,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('HomeScreen displays home-banner.png instead of Namaskara/location', (
+  testWidgets('HomeScreen displays poster hero and assets/logo.png', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -265,7 +265,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(_logoAssetFinder(), findsOneWidget);
-    expect(_assetFinder('assets/home-banner.png'), findsOneWidget);
+    expect(find.text('DEEP FITNESS MYSORE'), findsOneWidget);
+    expect(find.textContaining('BETTER HEALTH', findRichText: true), findsOneWidget);
     expect(find.textContaining('NAMASKARA'), findsNothing);
     expect(find.textContaining('Gokulam 3rd Stage'), findsNothing);
     expect(tester.takeException(), isNull);

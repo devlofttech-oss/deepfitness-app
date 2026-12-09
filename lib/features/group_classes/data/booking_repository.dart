@@ -124,6 +124,29 @@ class BookingRepository extends BaseRepository {
         });
   }
 
+  /// All of the member's bookings (upcoming, waitlisted, attended, cancelled)
+  /// sorted soonest/most recent first using the denormalized `startsAt` when
+  /// present, without dropping older bookings that lack `startsAt`.
+  Stream<List<Booking>> watchAllMyBookings(String memberId) {
+    return firestore
+        .collection(Collections.bookings)
+        .where('memberId', isEqualTo: memberId)
+        .snapshots()
+        .map((snapshot) {
+          final list = snapshot.docs
+              .map((doc) => Booking.fromFirestore(doc, null))
+              .toList(growable: false);
+          list.sort((a, b) {
+            final at = a.startsAt ?? a.base.createdAt;
+            final bt = b.startsAt ?? b.base.createdAt;
+            if (at == null && bt == null) return 0;
+            if (at == null || bt == null) return at == null ? 1 : -1;
+            return bt.compareTo(at);
+          });
+          return list;
+        });
+  }
+
   /// Books a place, or joins the waitlist when the session is full.
   ///
   /// The server decides, in the `bookSession` callable's transaction: it

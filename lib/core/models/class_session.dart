@@ -28,15 +28,24 @@ class ClassSession {
     this.status = SessionStatus.scheduled,
     this.classTitle = '',
     this.reminderMinutesBefore = kDefaultClassReminderMinutes,
+    this.category = '',
+    this.level = '',
+    this.durationMins = 0,
   });
 
   factory ClassSession.fromFirestore(
     DocumentSnapshot<Map<String, dynamic>> snapshot,
     SnapshotOptions? _,
   ) {
-    final data = snapshot.data() ?? const <String, dynamic>{};
+    return ClassSession.fromMap(
+      snapshot.id,
+      snapshot.data() ?? const <String, dynamic>{},
+    );
+  }
+
+  factory ClassSession.fromMap(String id, Map<String, dynamic> data) {
     return ClassSession(
-      base: BaseFields.fromMap(snapshot.id, data),
+      base: BaseFields.fromMap(id, data),
       classId: (data['classId'] as String?) ?? '',
       instructor: (data['instructor'] as String?) ?? '',
       startsAt: readTimestamp(data['startsAt']),
@@ -49,6 +58,9 @@ class ClassSession {
       waitlistCount: readInt(data['waitlistCount'], 0),
       status: SessionStatus.fromName(data['status']),
       classTitle: (data['classTitle'] as String?) ?? '',
+      category: (data['category'] as String?) ?? '',
+      level: (data['level'] as String?) ?? '',
+      durationMins: readInt(data['durationMins'], 0),
     );
   }
 
@@ -67,6 +79,11 @@ class ClassSession {
   /// The class title, copied on when the session is created so pushes can
   /// name it. Empty on sessions created before that.
   final String classTitle;
+
+  /// Optional class tags copied on from the parent `group_classes` doc.
+  final String category;
+  final String level;
+  final int durationMins;
 
   String get id => base.id;
 

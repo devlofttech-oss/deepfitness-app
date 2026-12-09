@@ -1,6 +1,39 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:deepfitness/core/models/base_fields.dart';
 
+/// One logged set inside a [CompletionLog].
+class LoggedSet {
+  const LoggedSet({
+    required this.reps,
+    this.weightKg = 0,
+    this.toFailure = false,
+    this.completedAt,
+  });
+
+  factory LoggedSet.fromMap(Map<String, dynamic> data) {
+    return LoggedSet(
+      reps: readInt(data['reps'], 0),
+      weightKg: readDouble(data['weightKg'], 0),
+      toFailure: (data['toFailure'] as bool?) ?? false,
+      completedAt: readTimestamp(data['completedAt']),
+    );
+  }
+
+  final int reps;
+  final double weightKg;
+  final bool toFailure;
+  final DateTime? completedAt;
+
+  double get volumeKg => reps <= 0 || weightKg <= 0 ? 0 : reps * weightKg;
+
+  Map<String, Object?> toMap() => {
+    'reps': reps,
+    'weightKg': weightKg,
+    if (toFailure) 'toFailure': true,
+    if (completedAt != null) 'completedAt': Timestamp.fromDate(completedAt!),
+  };
+}
+
 /// One exercise finished or skipped. Append-only, and the source for every
 /// report: completion rate, streaks and volume all derive from these, so
 /// nothing else needs its own storage.
@@ -20,15 +53,40 @@ class CompletionLog {
     this.planTitle = '',
     this.planSize,
     this.skipNote,
+    this.sets = const [],
+    this.volumeKg = 0,
+    this.week,
+    this.day,
+    this.workoutSessionId,
+    this.startedAt,
+    this.statsAppliedAt,
+    this.isPersonalBest = false,
   });
 
   factory CompletionLog.fromFirestore(
     DocumentSnapshot<Map<String, dynamic>> snapshot,
     SnapshotOptions? _,
   ) {
-    final data = snapshot.data() ?? const <String, dynamic>{};
+    return CompletionLog.fromMap(
+      snapshot.data() ?? const <String, dynamic>{},
+      snapshot.id,
+    );
+  }
+
+  factory CompletionLog.fromMap(Map<String, dynamic> data, String id) {
+    final rawSets = data['sets'];
+    final parsedSets = rawSets is Iterable
+        ? rawSets
+              .whereType<Map<String, dynamic>>()
+              .map(LoggedSet.fromMap)
+              .toList(growable: false)
+        : const <LoggedSet>[];
+    final storedVolumeKg = data['volumeKg'] == null
+        ? parsedSets.fold<double>(0, (acc, s) => acc + s.volumeKg)
+        : readDouble(data['volumeKg'], 0);
+
     return CompletionLog(
-      base: BaseFields.fromMap(snapshot.id, data),
+      base: BaseFields.fromMap(id, data),
       memberId: (data['memberId'] as String?) ?? '',
       assignedPlanId: (data['assignedPlanId'] as String?) ?? '',
       exerciseName: (data['exerciseName'] as String?) ?? '',
@@ -44,6 +102,14 @@ class CompletionLog {
       planTitle: (data['planTitle'] as String?) ?? '',
       planSize: data['planSize'] == null ? null : readInt(data['planSize'], 0),
       skipNote: data['skipNote'] as String?,
+      sets: parsedSets,
+      volumeKg: storedVolumeKg,
+      week: data['week'] == null ? null : readInt(data['week'], 1),
+      day: data['day'] == null ? null : readInt(data['day'], 1),
+      workoutSessionId: data['workoutSessionId'] as String?,
+      startedAt: readTimestamp(data['startedAt']),
+      statsAppliedAt: readTimestamp(data['statsAppliedAt']),
+      isPersonalBest: (data['isPersonalBest'] as bool?) ?? false,
     );
   }
 
@@ -82,10 +148,30 @@ class CompletionLog {
   /// The member's optional words on a skip, beside the fixed reason.
   final String? skipNote;
 
+  /// Per-set weight and rep breakdown; empty on legacy logs.
+  final List<LoggedSet> sets;
+
+  /// Total kg × reps lifted for this exercise (`0` on skips or legacy logs).
+  final double volumeKg;
+
+  final int? week;
+  final int? day;
+  final String? workoutSessionId;
+  final DateTime? startedAt;
+
+  /// Stamped by `onCompletionLogCreated` once stats/PB/badges are applied.
+  final DateTime? statsAppliedAt;
+
+  /// True when this log broke a personal best on at least one set.
+  final bool isPersonalBest;
+
   String get id => base.id;
 
   /// Sets × reps. Never stored: derived when read, and 0 for a skip.
   int get volume => skipped ? 0 : setsDone * (repsDone ?? 0);
+
+  /// Kilogram volume lifted across sets, or 0 for a skip.
+  double get totalVolumeKg => skipped ? 0 : volumeKg;
 
   /// The document id for the log of one exercise in one assignment.
   ///
@@ -114,7 +200,16 @@ class CompletionLog {
     required int repsDone,
     required String planTitle,
     int? planSize,
+    List<LoggedSet> sets = const [],
+    int? week,
+    int? day,
+    String? workoutSessionId,
+    DateTime? startedAt,
   }) {
+    final recordedSets = skipped ? const <LoggedSet>[] : sets;
+    final computedVolumeKg = skipped
+        ? 0.0
+        : recordedSets.fold<double>(0, (acc, s) => acc + s.volumeKg);
     return {
       'memberId': memberId,
       'assignedPlanId': assignedPlanId,
@@ -128,6 +223,13 @@ class CompletionLog {
       'skipReason': ?skipReason,
       'skipNote': ?skipNote,
       'planSize': ?planSize,
+      if (recordedSets.isNotEmpty)
+        'sets': [for (final s in recordedSets) s.toMap()],
+      'volumeKg': computedVolumeKg,
+      'week': ?week,
+      'day': ?day,
+      'workoutSessionId': ?workoutSessionId,
+      if (startedAt != null) 'startedAt': Timestamp.fromDate(startedAt),
       'completedAt': FieldValue.serverTimestamp(),
       ...BaseFields.onCreate(createdBy: memberId),
     };

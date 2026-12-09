@@ -48,31 +48,35 @@ class _VideoPlayerViewState extends ConsumerState<VideoPlayerView> {
     super.initState();
     if (kIsWeb) return;
 
-    _controller = WebViewController()
-      ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setBackgroundColor(AppColors.surface)
-      // Keep playback inside the app's embed without turning into a general
-      // browser.
-      ..setNavigationDelegate(
-        NavigationDelegate(
-          onPageFinished: (_) {
-            if (_logged || !mounted) return;
-            _logged = true;
-            ref
-                .read(analyticsEventsProvider)
-                .classVideoPlayed(widget.groupClass.id);
-          },
-          onNavigationRequest: (request) =>
-              VideoPlayerView.allowNavigation(
-                widget.groupClass,
-                url: request.url,
-                isMainFrame: request.isMainFrame,
-              )
-              ? NavigationDecision.navigate
-              : NavigationDecision.prevent,
-        ),
-      )
-      ..loadRequest(Uri.parse(widget.groupClass.embedUrl));
+    try {
+      _controller = WebViewController()
+        ..setJavaScriptMode(JavaScriptMode.unrestricted)
+        ..setBackgroundColor(AppColors.surface)
+        // Keep playback inside the app's embed without turning into a general
+        // browser.
+        ..setNavigationDelegate(
+          NavigationDelegate(
+            onPageFinished: (_) {
+              if (_logged || !mounted) return;
+              _logged = true;
+              ref
+                  .read(analyticsEventsProvider)
+                  .classVideoPlayed(widget.groupClass.id);
+            },
+            onNavigationRequest: (request) =>
+                VideoPlayerView.allowNavigation(
+                  widget.groupClass,
+                  url: request.url,
+                  isMainFrame: request.isMainFrame,
+                )
+                ? NavigationDecision.navigate
+                : NavigationDecision.prevent,
+          ),
+        )
+        ..loadRequest(Uri.parse(widget.groupClass.embedUrl));
+    } catch (_) {
+      _controller = null;
+    }
   }
 
   Future<void> _openExternal() async {

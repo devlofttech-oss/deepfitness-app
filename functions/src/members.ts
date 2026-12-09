@@ -1,6 +1,7 @@
 import { FieldValue, type Query } from "firebase-admin/firestore";
 import { logger } from "firebase-functions";
 import * as functionsV1 from "firebase-functions/v1";
+import { onDocumentWritten } from "firebase-functions/v2/firestore";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 
 import {
@@ -12,6 +13,15 @@ import { isActiveStatus } from "./booking_decision";
 import { releaseBooking } from "./bookings";
 
 import {
+  buildReferralCode,
+  derivePlanLabel,
+  isProvisionedAccount,
+  nextMemberNumber,
+  parseMemberBodyProfile,
+  sameStaffCard,
+  staffCardFrom,
+} from "./member_rules";
+import {
   auth,
   Collections,
   db,
@@ -21,15 +31,41 @@ import {
   requireSignedIn,
   type Role,
 } from "./shared";
+import {
+  removeLeaderboardEntriesForMember,
+  statsFromDoc,
+  syncLeaderboardForMember,
+} from "./stats";
+import { istMonthKey } from "./stats_rules";
 
 /**
- * Creates the member document and sets the default role claim.
+ * Completes an admin-created account, and removes any other.
  *
- * The role is a custom claim and never a field the client can write, so this
- * is the only place a brand-new account gets one.
+ * Members are created only by an admin, through createMember (or a staff
+ * tool), which writes `member_invites/{uid}` before the Auth user exists.
+ * Any other new Auth user is a self sign-up — the Auth REST API accepts one
+ * with nothing but the public API key — and is deleted here, before it is
+ * given a claim or a document.
+ *
+ * Firebase console "Add user" counts as a self sign-up too: create staff
+ * with `functions/tools/create-staff.js` instead.
  */
 export const onMemberCreate = functionsV1.auth.user().onCreate(async (user) => {
   const ref = db.collection(Collections.members).doc(user.uid);
+
+  const [invite, existingMember] = await Promise.all([
+    db.collection(Collections.memberInvites).doc(user.uid).get(),
+    ref.get(),
+  ]);
+  if (!isProvisionedAccount({ hasInvite: invite.exists, hasMemberDoc: existingMember.exists })) {
+    logger.warn(
+      `Deleted self-registered account ${user.uid}: members are created by an admin only.`
+    );
+    await auth.deleteUser(user.uid).catch((error: { code?: string }) => {
+      if (error.code !== "auth/user-not-found") throw error;
+    });
+    return;
+  }
 
   // The client may write name/phone/email first (it cannot write the
   // protected fields), so this runs in a transaction: a document written a
@@ -47,7 +83,10 @@ export const onMemberCreate = functionsV1.auth.user().onCreate(async (user) => {
         membershipStatus: "active",
         joinedAt: FieldValue.serverTimestamp(),
         notificationsEnabled: true,
+        notificationPrefs: { reminders: true, announcements: true, leaderboard: true },
         preferredUnit: "kg",
+        themeMode: "dark",
+        showOnLeaderboard: false,
         fcmTokens: [],
         ...onCreate(user.uid),
       });
@@ -65,14 +104,28 @@ export const onMemberCreate = functionsV1.auth.user().onCreate(async (user) => {
     if (data.notificationsEnabled === undefined) {
       defaults.notificationsEnabled = true;
     }
+    if (!data.notificationPrefs || typeof data.notificationPrefs !== "object") {
+      const fallback = data.notificationsEnabled !== false;
+      defaults.notificationPrefs = {
+        reminders: fallback,
+        announcements: fallback,
+        leaderboard: fallback,
+      };
+    }
     if (!Array.isArray(data.fcmTokens)) defaults.fcmTokens = [];
     if (!data.preferredUnit) defaults.preferredUnit = "kg";
+    if (!data.themeMode) defaults.themeMode = "dark";
+    if (data.showOnLeaderboard === undefined) defaults.showOnLeaderboard = false;
     if (Object.keys(defaults).length > 0) {
       tx.set(ref, { ...defaults, ...onUpdate() }, { merge: true });
     }
   });
 
-  const claims = (user.customClaims ?? {}) as { role?: Role };
+  // Read fresh, not from the event: the event carries the user as created,
+  // and createMember or create-staff may have set the role since. Setting
+  // "member" over a staff tool's "admin" would demote the new admin.
+  const current = await auth.getUser(user.uid);
+  const claims = (current.customClaims ?? {}) as { role?: Role };
   if (!claims.role) {
     await auth.setCustomUserClaims(user.uid, { role: "member" });
   }
@@ -109,13 +162,14 @@ export const setUserRole = onCall(async (request) => {
 });
 
 /**
- * Creates a member account on a trainer's behalf and returns the invite text.
+ * Creates a member account and returns the invite text. Admin only: no
+ * member, and no trainer, can create an account.
  *
- * Privileged: the client has no business creating another user's auth record,
- * so this never runs on the device.
+ * The invite marker is written before the Auth user, under a uid chosen
+ * here, so onMemberCreate can tell this account from a self sign-up.
  */
 export const createMember = onCall(async (request) => {
-  const trainerId = requireRole(request, "trainer", "admin");
+  const trainerId = requireRole(request, "admin");
 
   const name = String(request.data?.name ?? "").trim();
   const email = request.data?.email
@@ -142,15 +196,31 @@ export const createMember = onCall(async (request) => {
     );
   }
 
+  const body = parseMemberBodyProfile({
+    goal: request.data?.goal,
+    heightCm: request.data?.heightCm,
+    weight: request.data?.weight,
+    preferredUnit: request.data?.preferredUnit,
+  });
+  if (!body.ok) {
+    throw new HttpsError("invalid-argument", body.message);
+  }
+
+  const uid = db.collection(Collections.members).doc().id;
+  const inviteRef = db.collection(Collections.memberInvites).doc(uid);
+  await inviteRef.set({ createdBy: trainerId, createdAt: FieldValue.serverTimestamp() });
+
   let user;
   try {
     user = await auth.createUser({
+      uid,
       displayName: name,
       email,
       phoneNumber: phone,
       password,
     });
   } catch (error) {
+    await inviteRef.delete().catch(() => undefined);
     const code = (error as { code?: string }).code;
     if (
       code === "auth/email-already-exists" ||
@@ -172,7 +242,17 @@ export const createMember = onCall(async (request) => {
     .get();
   const trainerName = String(trainerDoc.data()?.name ?? "your trainer");
 
-  const weight = Number(request.data?.weight ?? 0);
+  const countersRef = db.collection(Collections.config).doc("counters");
+  const memberNumber = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(countersRef);
+    const allocated = nextMemberNumber(snap.data()?.memberNumber);
+    tx.set(countersRef, { memberNumber: allocated, ...onUpdate() }, { merge: true });
+    return allocated;
+  });
+
+  const referralCode = buildReferralCode(name, memberNumber);
+  const planLabel = derivePlanLabel(request.data?.planLabel, null, null);
+  const { goal, heightCm, weightKg, preferredUnit } = body.profile;
   const member = {
     name,
     email: email ?? "",
@@ -180,30 +260,42 @@ export const createMember = onCall(async (request) => {
     role: "member" as const,
     membershipStatus: "active" as const,
     joinedAt: FieldValue.serverTimestamp(),
-    goal: String(request.data?.goal ?? "Fitness"),
+    memberNumber,
+    planLabel,
+    referralCode,
+    goal,
     gender: request.data?.gender ? String(request.data.gender) : null,
     age: request.data?.age == null ? null : Number(request.data.age),
-    heightCm: Number(request.data?.heightCm ?? 0),
-    currentWeight: weight,
+    heightCm,
+    currentWeight: weightKg,
     trainerId,
     trainerName,
+    emergencyContact: null,
     notificationsEnabled: true,
-    preferredUnit: "kg",
+    notificationPrefs: { reminders: true, announcements: true, leaderboard: true },
+    preferredUnit,
+    themeMode: "dark",
+    showOnLeaderboard: false,
+    // Height, weight, and goal were entered by the admin, so the app
+    // skips the body screen and opens on Home after the password change.
+    profileCompletedAt: FieldValue.serverTimestamp(),
     fcmTokens: [],
+    // The admin chose this password and it is in the invite text, so the
+    // app makes the member replace it at first sign-in. Phone-only
+    // accounts sign in by code and have no password to replace.
+    mustChangePassword: Boolean(email),
     ...onCreate(trainerId),
   };
 
-  await db.collection(Collections.members).doc(user.uid).set(member);
+  await db.collection(Collections.members).doc(user.uid).set(member, { merge: true });
 
-  if (weight > 0) {
-    await db.collection("measurements").add({
-      memberId: user.uid,
-      weight,
-      notes: "Joining weight",
-      measuredAt: FieldValue.serverTimestamp(),
-      ...onCreate(trainerId),
-    });
-  }
+  await db.collection(Collections.measurements).add({
+    memberId: user.uid,
+    weight: weightKg,
+    notes: "Joining weight",
+    measuredAt: FieldValue.serverTimestamp(),
+    ...onCreate(trainerId),
+  });
 
   const signInWith = email ?? phone;
   const inviteText = [
@@ -213,6 +305,7 @@ export const createMember = onCall(async (request) => {
     `  ${signInWith}`,
     `  Password: ${password}`,
     "",
+    "Your height, weight, and goal are already on your profile.",
     "Change your password after your first sign-in.",
     `See you at the gym — ${trainerName}`,
   ].join("\n");
@@ -220,12 +313,15 @@ export const createMember = onCall(async (request) => {
   return {
     member: {
       id: user.uid,
+      memberNumber,
+      planLabel,
+      referralCode,
       name,
       email: email ?? "",
       phone: phone ?? null,
       goal: member.goal,
       heightCm: member.heightCm,
-      weight,
+      weight: weightKg,
       trainerName,
     },
     inviteText,
@@ -322,6 +418,9 @@ export const deleteOwnAccount = onCall(async (request) => {
       db.collection(name).where("memberId", "==", uid)
     );
   }
+  await db.collection(Collections.memberStats).doc(uid).delete();
+  counts.leaderboard_entries = await removeLeaderboardEntriesForMember(uid);
+  await db.collection(Collections.staffDirectory).doc(uid).delete();
 
   try {
     // Loaded here, not at the top: the Storage client is heavy, and every
@@ -330,11 +429,11 @@ export const deleteOwnAccount = onCall(async (request) => {
     const { getStorage } = await import("firebase-admin/storage");
     await getStorage()
       .bucket()
-      .deleteFiles({ prefix: `members/${uid}/profile/` });
+      .deleteFiles({ prefix: `members/${uid}/` });
   } catch (error) {
     // No photo is not a failure; anything else is logged and the account
     // is still closed, since the photo is unreachable once the user is.
-    logger.warn(`Profile photo removal for ${uid} failed.`, error);
+    logger.warn(`Member storage removal for ${uid} failed.`, error);
   }
 
   await db
@@ -344,6 +443,7 @@ export const deleteOwnAccount = onCall(async (request) => {
       { ...memberTombstone(FieldValue.serverTimestamp()), ...onUpdate() },
       { merge: true }
     );
+  await db.collection(Collections.memberInvites).doc(uid).delete();
 
   await auth.deleteUser(uid).catch((error: { code?: string }) => {
     if (error.code !== "auth/user-not-found") throw error;
@@ -352,3 +452,54 @@ export const deleteOwnAccount = onCall(async (request) => {
   logger.info(`Account ${uid} deleted.`, counts);
   return { deleted: true };
 });
+
+/**
+ * Keeps `staff_directory/{uid}` mirrored from trainer/admin `members/{uid}`
+ * documents, and keeps leaderboard entries synchronized with `name`,
+ * `trainerName`, and `showOnLeaderboard`.
+ */
+export const onMemberProfileChanged = onDocumentWritten(
+  `${Collections.members}/{uid}`,
+  async (event) => {
+    const uid = event.params.uid;
+    const before = event.data?.before.data();
+    const after = event.data?.after.data();
+
+    const prevCard = staffCardFrom(before);
+    const nextCard = staffCardFrom(after);
+    const staffRef = db.collection(Collections.staffDirectory).doc(uid);
+
+    if (nextCard) {
+      if (!sameStaffCard(prevCard, nextCard)) {
+        await staffRef.set({ ...nextCard, ...onUpdate() }, { merge: true });
+      }
+    } else if (prevCard) {
+      await staffRef.delete().catch((error: { code?: string }) => {
+        logger.warn(`Staff directory delete failed for ${uid}.`, error);
+      });
+    }
+
+    if (!after || after.deletedAt != null || after.showOnLeaderboard !== true) {
+      if (before?.showOnLeaderboard === true) {
+        await removeLeaderboardEntriesForMember(uid);
+      }
+      return;
+    }
+
+    const displayChanged =
+      before?.showOnLeaderboard !== true ||
+      before?.name !== after.name ||
+      before?.trainerName !== after.trainerName;
+    if (!displayChanged) return;
+
+    const statsSnap = await db.collection(Collections.memberStats).doc(uid).get();
+    if (!statsSnap.exists) return;
+
+    const stats = statsFromDoc(statsSnap.data(), istMonthKey(Date.now()));
+    await syncLeaderboardForMember({
+      memberId: uid,
+      memberData: after,
+      stats,
+    });
+  }
+);

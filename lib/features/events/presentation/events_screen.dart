@@ -1,223 +1,225 @@
-import 'package:deepfitness/app/colors.dart';
-import 'package:deepfitness/core/constants/app_constants.dart';
-import 'package:deepfitness/core/repositories/repository_failure.dart';
-import 'package:deepfitness/core/widgets/df_card.dart';
-import 'package:deepfitness/core/widgets/df_chrome.dart';
+import 'package:deepfitness/app/v2_theme.dart';
 import 'package:deepfitness/core/models/event.dart';
-import 'package:deepfitness/features/auth/application/auth_controller.dart';
-import 'package:deepfitness/features/events/presentation/events_controller.dart';
 import 'package:deepfitness/core/widgets/df_network_image.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:deepfitness/core/widgets/v2/v2_kit.dart';
+import 'package:deepfitness/features/auth/application/auth_controller.dart';
+import 'package:deepfitness/features/events/domain/event_copy.dart';
+import 'package:deepfitness/features/events/presentation/events_controller.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
-/// Upcoming gym events, with an RSVP on each.
-class EventsScreen extends ConsumerStatefulWidget {
+/// V2 Club Events screen (`phase5.png`): poster event cards with IST countdown
+/// badge, `GOING`/`FULL`/`RSVP` status, venue, and live `rsvpCount going`.
+class EventsScreen extends ConsumerWidget {
   const EventsScreen({super.key});
 
   @override
-  ConsumerState<EventsScreen> createState() => _EventsScreenState();
-}
-
-class _EventsScreenState extends ConsumerState<EventsScreen> {
-  final _scrollController = ScrollController();
-
-  @override
-  void initState() {
-    super.initState();
-    _scrollController.addListener(_onScroll);
-  }
-
-  @override
-  void dispose() {
-    _scrollController
-      ..removeListener(_onScroll)
-      ..dispose();
-    super.dispose();
-  }
-
-  /// Asks for the next page a little before the end, so the list does not
-  /// visibly stall at the bottom.
-  void _onScroll() {
-    final position = _scrollController.position;
-    if (position.pixels >= position.maxScrollExtent - 400) {
-      ref.read(upcomingEventsProvider.notifier).loadMore();
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final events = ref.watch(upcomingEventsProvider);
-    final rsvps = ref.watch(myRsvpsProvider).value ?? const <String>{};
+  Widget build(BuildContext context, WidgetRef ref) {
+    final p = context.df;
+    final eventsAsync = ref.watch(upcomingEventsProvider);
+    final myRsvps =
+        ref.watch(myRsvpsProvider).asData?.value ?? const <String>{};
     final isLapsed = ref.watch(authControllerProvider).value?.isLapsed ?? false;
-    final capped = ref.read(upcomingEventsProvider.notifier).capped;
 
-    return Scaffold(
-      backgroundColor: AppColors.surface,
-      appBar: AppBar(title: const DfBrandTitle('EVENTS')),
-      body: SafeArea(
-        child: Column(
-          children: [
-            if (isLapsed)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  Insets.margin,
-                  Insets.md,
-                  Insets.margin,
-                  0,
-                ),
-                child: DfLapsedBanner(onTap: () => context.push('/renew')),
-              ),
-            Expanded(
-              child: events.when(
-                loading: () => const Center(child: CircularProgressIndicator()),
-                error: (_, _) => const DfMessage(
-                  icon: Icons.wifi_off,
-                  title: 'Could not load events',
-                  body: 'Check your connection and try again.',
-                ),
-                data: (list) => list.isEmpty
-                    ? const DfMessage(
-                        icon: Icons.event_busy,
-                        title: 'Nothing coming up',
-                        body: 'New gym events will show up here.',
-                      )
-                    : RefreshIndicator(
-                        onRefresh: () async =>
-                            ref.invalidate(upcomingEventsProvider),
-                        child: ListView.separated(
-                          controller: _scrollController,
-                          padding: const EdgeInsets.fromLTRB(
-                            Insets.margin,
-                            Insets.md,
-                            Insets.margin,
-                            Insets.xl,
-                          ),
-                          itemCount: list.length + (capped ? 1 : 0),
-                          separatorBuilder: (_, _) =>
-                              const SizedBox(height: Insets.sm),
-                          itemBuilder: (context, index) => index == list.length
-                              ? Text(
-                                  AppConstants.eventsCappedMessage,
-                                  style: TextStyle(color: AppColors.outline),
-                                )
-                              : _EventCard(
-                                  event: list[index],
-                                  going: rsvps.contains(list[index].id),
-                                ),
-                        ),
-                      ),
-              ),
-            ),
-          ],
+    return DfScreen(
+      header: DfTopBar(
+        title: 'CLUB EVENTS',
+        subtitle: 'Everything coming up at the gym',
+        action: IconSquareButton(
+          icon: Icons.calendar_today_outlined,
+          semanticLabel: 'My bookings',
+          onPressed: () => context.push('/classes/bookings'),
         ),
+      ),
+      body: eventsAsync.when(
+        loading: () => const Padding(
+          padding: EdgeInsets.only(top: 48),
+          child: Center(child: CircularProgressIndicator()),
+        ),
+        error: (err, _) => DfBanner(
+          tone: BannerTone.warning,
+          message: 'Could not load club events: $err',
+        ),
+        data: (events) {
+          if (events.isEmpty) {
+            return DfCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('NO UPCOMING EVENTS', style: DfText.h4(color: p.text)),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Community throwdowns, workshops, and Sunday meetups appear here.',
+                    style: DfText.body(color: p.textMuted),
+                  ),
+                ],
+              ),
+            );
+          }
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (isLapsed) ...[
+                const DfBanner(
+                  icon: Icons.lock_clock_outlined,
+                  tone: BannerTone.warning,
+                  message: 'Membership lapsed · Renew to RSVP to upcoming club events.',
+                ),
+                const SizedBox(height: DfSpacing.gap),
+              ],
+              for (var i = 0; i < events.length; i++) ...[
+                if (i > 0) const SizedBox(height: 13),
+                _PosterEventCard(
+                  event: events[i],
+                  isGoing: myRsvps.contains(events[i].base.id),
+                  onTap: () => context.push('/events/${events[i].base.id}'),
+                ),
+              ],
+              const SizedBox(height: 16),
+            ],
+          );
+        },
       ),
     );
   }
 }
 
-class _EventCard extends ConsumerWidget {
-  const _EventCard({required this.event, required this.going});
+class _PosterEventCard extends StatelessWidget {
+  const _PosterEventCard({
+    required this.event,
+    required this.isGoing,
+    required this.onTap,
+  });
 
   final Event event;
-  final bool going;
+  final bool isGoing;
+  final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final now = DateTime.now();
-    final open = event.rsvpOpenAt(now);
-    final when = eventWhenLabel(event);
+  Widget build(BuildContext context) {
+    final p = context.df;
+    final countdown = eventCountdown(event);
+    final venueLine = [
+      if (event.venue.trim().isNotEmpty) event.venue.trim(),
+      if (event.venueDetail?.trim().isNotEmpty ?? false)
+        event.venueDetail!.trim(),
+    ].join(' · ');
+
+    final statusLabel = isGoing ? 'GOING' : (event.isFull ? 'FULL' : 'RSVP');
 
     return Material(
-      color: AppColors.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(16),
+      color: p.surface,
       clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(
+          color: isGoing ? p.yellow.withValues(alpha: 0.55) : p.border,
+        ),
+      ),
       child: InkWell(
-        onTap: () => context.push('/events/${event.id}'),
+        onTap: onTap,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (event.imageUrl != null)
-              DfNetworkImage(url: event.imageUrl, height: 150),
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+            SizedBox(
+              height: 108,
+              child: Stack(
+                fit: StackFit.expand,
                 children: [
-                  Text(
-                    event.title.toUpperCase(),
-                    style: Theme.of(context).textTheme.headlineSmall,
+                  Container(decoration: BoxDecoration(gradient: p.panelWash)),
+                  if (event.imageUrl != null)
+                    Opacity(
+                      opacity: 0.32,
+                      child: DfNetworkImage(url: event.imageUrl),
+                    ),
+                  const LightBeam(right: 38, width: 16, height: 170, top: -30),
+                  Positioned(
+                    left: 14,
+                    top: 13,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: p.bg.withValues(alpha: 0.6),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        countdown,
+                        style: DfText.eyebrow(color: Colors.white, size: 10),
+                      ),
+                    ),
                   ),
-                  const SizedBox(height: 6),
-                  Text(
-                    [
-                      if (event.isInProgressAt(now)) 'Happening now',
-                      if (when.isNotEmpty) when,
-                      if (event.venue.isNotEmpty) event.venue,
-                    ].join(' · '),
-                    style: TextStyle(color: AppColors.onSurfaceVariant),
+                  Positioned(
+                    right: 14,
+                    top: 13,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isGoing
+                            ? p.yellow
+                            : (event.isFull
+                                  ? p.danger.withValues(alpha: 0.85)
+                                  : p.bg.withValues(alpha: 0.6)),
+                        borderRadius: BorderRadius.circular(7),
+                      ),
+                      child: Text(
+                        statusLabel,
+                        style: DfText.eyebrow(
+                          size: 9.5,
+                          color: isGoing ? p.buttonFg : Colors.white,
+                        ),
+                      ),
+                    ),
                   ),
-                  if (event.description.isNotEmpty) ...[
-                    const SizedBox(height: 12),
-                    Text(
-                      event.description,
-                      maxLines: 2,
+                  Positioned(
+                    left: 14,
+                    right: 14,
+                    bottom: 12,
+                    child: Text(
+                      event.title.toUpperCase(),
+                      style: DfText.h3(color: p.onHero),
+                      maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                  ],
-                  const SizedBox(height: 16),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: FilledButton.tonalIcon(
-                      // Closed once the event has started; the rules
-                      // refuse a late change as well.
-                      onPressed: !open
-                          ? null
-                          : () async {
-                              final ok = await ref
-                                  .read(rsvpControllerProvider.notifier)
-                                  .toggle(
-                                    eventId: event.id,
-                                    going: going,
-                                    startsAt: event.startsAt,
-                                  );
-                              if (!context.mounted || ok) return;
-                              final error = ref
-                                  .read(rsvpControllerProvider)
-                                  .error;
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    error is RepositoryFailure
-                                        ? error.message
-                                        : 'Could not update RSVP. Try again.',
-                                  ),
-                                ),
-                              );
-                            },
-                      icon: Icon(
-                        !open
-                            ? Icons.lock_outline
-                            : going
-                            ? Icons.check_circle
-                            : Icons.add_circle_outline,
-                      ),
-                      label: Text(
-                        !open
-                            ? (going ? "You're going · closed" : 'RSVPs closed')
-                            : going
-                            ? "You're going"
-                            : 'Count me in',
-                      ),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: going
-                            ? AppColors.success.withValues(alpha: 0.18)
-                            : AppColors.surfaceContainerHighest,
-                        foregroundColor: going
-                            ? AppColors.success
-                            : AppColors.primaryContainer,
-                      ),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          eventDateLine(event),
+                          style: DfText.label(color: p.textSoft, size: 12.5),
+                        ),
+                        if (venueLine.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            venueLine,
+                            style: DfText.meta(color: p.textDim, size: 11.5),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ],
                     ),
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    '${event.rsvpCount} going',
+                    style: DfText.label(color: p.yellow, size: 12),
                   ),
                 ],
               ),

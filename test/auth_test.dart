@@ -9,6 +9,9 @@ import 'package:deepfitness/core/repositories/repository_failure.dart';
 import 'package:deepfitness/core/services/auth_service.dart';
 import 'package:deepfitness/core/utils/validators.dart';
 import 'package:deepfitness/features/auth/application/auth_controller.dart';
+import 'package:deepfitness/features/auth/data/member_repository.dart';
+import 'package:deepfitness/features/auth/presentation/body_goal_screen.dart';
+import 'package:deepfitness/features/auth/presentation/change_password_screen.dart';
 import 'package:deepfitness/features/auth/presentation/sign_in_screen.dart';
 import 'package:deepfitness/features/events/presentation/events_controller.dart';
 import 'package:deepfitness/features/group_classes/presentation/classes_controller.dart';
@@ -263,8 +266,8 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Email'), findsOneWidget);
-        expect(find.text('Password'), findsOneWidget);
+        expect(find.text('EMAIL'), findsOneWidget);
+        expect(find.text('PASSWORD'), findsOneWidget);
         expect(find.text('SIGN IN'), findsOneWidget);
 
         // Self-signup, forgot password, and mobile OTP controls must be absent.
@@ -307,11 +310,10 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        Finder field(String label) =>
-            find.widgetWithText(TextFormField, label);
+        Finder field(String keyValue) => find.byKey(ValueKey(keyValue));
 
-        await tester.enterText(field('Email'), 'asha.example.com');
-        await tester.enterText(field('Password'), '12345');
+        await tester.enterText(field('sign-in-email'), 'asha.example.com');
+        await tester.enterText(field('sign-in-password'), '12345');
 
         final submit = find.text('SIGN IN');
         await tester.ensureVisible(submit);
@@ -356,11 +358,11 @@ void main() {
           await tester.pumpAndSettle();
 
           await tester.enterText(
-            find.widgetWithText(TextFormField, 'Email'),
+            find.byKey(const ValueKey('sign-in-email')),
             'user@deepfitness.app',
           );
           await tester.enterText(
-            find.widgetWithText(TextFormField, 'Password'),
+            find.byKey(const ValueKey('sign-in-password')),
             'secret123',
           );
           await tester.tap(find.text('SIGN IN'));
@@ -399,11 +401,11 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.enterText(
-        find.widgetWithText(TextFormField, 'Email'),
+        find.byKey(const ValueKey('sign-in-email')),
         'admin@deepfitness.app',
       );
       await tester.enterText(
-        find.widgetWithText(TextFormField, 'Password'),
+        find.byKey(const ValueKey('sign-in-password')),
         'secret123',
       );
       await tester.tap(find.text('SIGN IN'));
@@ -445,6 +447,176 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   });
+
+  group('account creation lock & first-login password change', () {
+    test('mustChangePassword defaults to false and parses true', () {
+      const defaults = Member(
+        base: BaseFields(id: 'm1'),
+        name: 'Asha',
+        membershipStatus: MembershipStatus.active,
+      );
+      expect(defaults.mustChangePassword, isFalse);
+
+      final session = AuthSession(
+        stage: AuthStage.needsPasswordChange,
+        member: defaults,
+      );
+      expect(session.isSignedIn, isTrue);
+      expect(session.stage, AuthStage.needsPasswordChange);
+    });
+
+    testWidgets('SignInScreen shows front-desk error when accountNotSetUp is set', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authServiceProvider.overrideWith(
+              (ref) => throw StateError('auth service must not be reached'),
+            ),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.dark,
+            home: Consumer(
+              builder: (context, ref, _) {
+                return Column(
+                  children: [
+                    TextButton(
+                      onPressed: () =>
+                          ref.read(accountNotSetUpProvider.notifier).show(),
+                      child: const Text('trigger'),
+                    ),
+                    const Expanded(child: SignInScreen()),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('trigger'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.textContaining('This account is not set up for the app'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('ChangePasswordScreen validates same-password and mismatch', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            theme: AppTheme.dark,
+            home: const ChangePasswordScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('SET YOUR OWN PASSWORD'), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const ValueKey('pw-current')),
+        'gympass1',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('pw-new')),
+        'gympass1',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('pw-confirm')),
+        'different1',
+      );
+      await tester.tap(find.text('SAVE PASSWORD'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Choose a password different from the gym one.'),
+        findsOneWidget,
+      );
+      expect(find.text('Passwords do not match.'), findsOneWidget);
+    });
+
+    testWidgets('BodyGoalScreen computes live BMI and submits profile setup', (
+      tester,
+    ) async {
+      final repo = _RecordingMemberRepo();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            memberRepositoryProvider.overrideWithValue(repo),
+            authControllerProvider.overrideWith(
+              () => _StubAuthController(
+                const AuthSession(
+                  stage: AuthStage.ready,
+                  member: Member(
+                    base: BaseFields(id: 'member-1'),
+                    name: 'Arjun',
+                    membershipStatus: MembershipStatus.active,
+                  ),
+                ),
+              ),
+            ),
+          ],
+          child: MaterialApp(theme: AppTheme.dark, home: const BodyGoalScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const ValueKey('body-goal-height')),
+        '172',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('body-goal-weight')),
+        '69.2',
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('23.4'), findsOneWidget);
+      expect(find.text('HEALTHY'), findsOneWidget);
+
+      final strongChip = find.text('Get stronger');
+      await tester.ensureVisible(strongChip);
+      await tester.tap(strongChip);
+      await tester.tap(find.text('FINISH SETUP'));
+      await tester.pumpAndSettle();
+
+      expect(repo.completedUid, 'member-1');
+      expect(repo.completedGoal, MemberGoal.getStronger);
+      expect(repo.completedHeightCm, 172);
+      expect(repo.completedWeightKg, closeTo(69.2, 0.01));
+    });
+  });
+}
+
+class _RecordingMemberRepo implements MemberRepository {
+  String? completedUid;
+  String? completedGoal;
+  double? completedHeightCm;
+  double? completedWeightKg;
+
+  @override
+  Future<void> completeBodyProfile({
+    required String uid,
+    required String goal,
+    required double heightCm,
+    required double currentWeight,
+    WeightUnit preferredUnit = WeightUnit.kg,
+  }) async {
+    completedUid = uid;
+    completedGoal = goal;
+    completedHeightCm = heightCm;
+    completedWeightKg = currentWeight;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _FakeRoleAuthService implements AuthService {

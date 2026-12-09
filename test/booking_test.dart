@@ -266,7 +266,11 @@ void main() {
       );
       expect(
         NotificationHandler.routeFor({'type': 'membership_expiry'}),
-        '/profile',
+        '/membership-card',
+      );
+      expect(
+        NotificationHandler.routeFor({'type': 'event_filling_up'}),
+        '/events',
       );
       expect(NotificationHandler.routeFor({'type': 'inactivity'}), '/plan');
     });

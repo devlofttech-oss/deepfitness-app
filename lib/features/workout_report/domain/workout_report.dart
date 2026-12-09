@@ -9,6 +9,7 @@ class DailyActivity {
     required this.skipped,
     required this.sets,
     this.volume = 0,
+    this.volumeKg = 0,
   });
 
   final DateTime day;
@@ -18,6 +19,9 @@ class DailyActivity {
 
   /// Sets × reps over the day's completed logs.
   final int volume;
+
+  /// Kilograms lifted (reps × weight per set) over the day's completed logs.
+  final double volumeKg;
 
   /// A day counts as active only when something was completed. A day of
   /// nothing but skips is a day the member did not train.
@@ -78,6 +82,7 @@ class WorkoutReport {
     required this.longestStreak,
     required this.daily,
     this.volume = 0,
+    this.volumeKg = 0,
     this.missingRepCounts = false,
     this.perPlan = const [],
     this.skipsByReason = const {},
@@ -107,6 +112,7 @@ class WorkoutReport {
     var skipped = 0;
     var totalSets = 0;
     var volume = 0;
+    var volumeKg = 0.0;
     var missingRepCounts = false;
 
     for (final log in logs) {
@@ -124,6 +130,7 @@ class WorkoutReport {
         completed++;
         totalSets += log.setsDone;
         volume += log.volume;
+        volumeKg += log.totalVolumeKg;
         if (!log.hasRepCount) missingRepCounts = true;
       }
 
@@ -158,6 +165,7 @@ class WorkoutReport {
           skipped: onDay.length - done.length,
           sets: done.fold(0, (sum, log) => sum + log.setsDone),
           volume: done.fold(0, (sum, log) => sum + log.volume),
+          volumeKg: done.fold(0.0, (sum, log) => sum + log.totalVolumeKg),
         ),
       );
     }
@@ -177,6 +185,7 @@ class WorkoutReport {
       longestStreak: _longestStreak(activeDays),
       daily: daily,
       volume: volume,
+      volumeKg: volumeKg,
       missingRepCounts: missingRepCounts,
       perPlan: [
         for (final entry in plans.entries)
@@ -213,6 +222,10 @@ class WorkoutReport {
   /// Sets × reps over completed logs. Skips add nothing; logs written
   /// before reps were recorded add nothing either.
   final int volume;
+
+  /// Kilograms lifted over completed logs: reps × weight for each logged
+  /// set. Bodyweight sets add nothing.
+  final double volumeKg;
 
   /// True when a completed log in the range has no rep count, so [volume]
   /// understates those sessions. The screen footnotes it.

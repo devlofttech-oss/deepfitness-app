@@ -1,4 +1,5 @@
 import 'package:deepfitness/app/colors.dart';
+import 'package:deepfitness/app/v2_theme.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -232,6 +233,11 @@ abstract final class AppTheme {
 
     return base.copyWith(
       textTheme: textTheme,
+      extensions: [
+        scheme.brightness == Brightness.dark
+            ? DfPalette.dark
+            : DfPalette.light,
+      ],
       appBarTheme: AppBarTheme(
         backgroundColor: scheme.surfaceContainerLowest,
         surfaceTintColor: Colors.transparent,

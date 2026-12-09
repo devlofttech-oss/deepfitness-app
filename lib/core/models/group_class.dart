@@ -33,13 +33,21 @@ class GroupClass {
     this.thumbnailUrl,
     this.durationMins = 0,
     this.instructor = '',
+    this.category = '',
+    this.level = '',
   });
 
   factory GroupClass.fromFirestore(
     DocumentSnapshot<Map<String, dynamic>> snapshot,
     SnapshotOptions? _,
   ) {
-    final data = snapshot.data() ?? const <String, dynamic>{};
+    return GroupClass.fromMap(
+      snapshot.id,
+      snapshot.data() ?? const <String, dynamic>{},
+    );
+  }
+
+  factory GroupClass.fromMap(String id, Map<String, dynamic> data) {
     final videoId = (data['videoId'] as String?) ?? '';
     final rawProvider = data['videoProvider'];
     final videoProvider =
@@ -48,7 +56,7 @@ class GroupClass {
         : VideoProvider.fromName(rawProvider);
 
     return GroupClass(
-      base: BaseFields.fromMap(snapshot.id, data),
+      base: BaseFields.fromMap(id, data),
       title: (data['title'] as String?) ?? '',
       description: (data['description'] as String?) ?? '',
       videoProvider: videoProvider,
@@ -56,6 +64,8 @@ class GroupClass {
       thumbnailUrl: data['thumbnailUrl'] as String?,
       durationMins: readInt(data['durationMins'], 0),
       instructor: (data['instructor'] as String?) ?? '',
+      category: (data['category'] as String?) ?? '',
+      level: (data['level'] as String?) ?? '',
     );
   }
 
@@ -70,6 +80,12 @@ class GroupClass {
   /// Who usually takes the class. A session's own instructor overrides it
   /// on the timetable when set.
   final String instructor;
+
+  /// Optional class tag such as `Kettlebell flow` or `Mobility`.
+  final String category;
+
+  /// Optional difficulty / audience label such as `Beginner friendly`.
+  final String level;
 
   String get id => base.id;
 
@@ -144,4 +160,97 @@ class GroupClass {
     VideoProvider.vimeo =>
       _isHttpUrl(videoId) ? videoId : 'https://vimeo.com/$videoId',
   };
+}
+
+/// Bookmarked on-demand class stored in `saved_videos/{uid}_{classId}`.
+class SavedVideo {
+  const SavedVideo({
+    required this.id,
+    required this.memberId,
+    required this.classId,
+    this.savedAt,
+  });
+
+  static String docId(String memberId, String classId) =>
+      '${memberId}_$classId';
+
+  factory SavedVideo.fromFirestore(
+    DocumentSnapshot<Map<String, dynamic>> snapshot,
+    SnapshotOptions? _,
+  ) {
+    return SavedVideo.fromMap(
+      snapshot.id,
+      snapshot.data() ?? const <String, dynamic>{},
+    );
+  }
+
+  factory SavedVideo.fromMap(String id, Map<String, dynamic> data) {
+    return SavedVideo(
+      id: id,
+      memberId: (data['memberId'] as String?) ?? '',
+      classId: (data['classId'] as String?) ?? '',
+      savedAt: readTimestamp(data['savedAt']) ?? readTimestamp(data['createdAt']),
+    );
+  }
+
+  final String id;
+  final String memberId;
+  final String classId;
+  final DateTime? savedAt;
+}
+
+/// Resume-watching playback position stored in `video_progress/{uid}_{classId}`.
+class VideoProgress {
+  const VideoProgress({
+    required this.id,
+    required this.memberId,
+    required this.classId,
+    required this.fraction,
+    this.positionSeconds = 0,
+    this.durationSeconds = 0,
+    this.updatedAt,
+  });
+
+  static String docId(String memberId, String classId) =>
+      '${memberId}_$classId';
+
+  factory VideoProgress.fromFirestore(
+    DocumentSnapshot<Map<String, dynamic>> snapshot,
+    SnapshotOptions? _,
+  ) {
+    return VideoProgress.fromMap(
+      snapshot.id,
+      snapshot.data() ?? const <String, dynamic>{},
+    );
+  }
+
+  factory VideoProgress.fromMap(String id, Map<String, dynamic> data) {
+    final pos = readInt(data['positionSeconds'], 0);
+    final dur = readInt(data['durationSeconds'], 0);
+    final rawFraction = data['fraction'] ?? data['resumeFraction'];
+    final parsed = rawFraction != null
+        ? readDouble(rawFraction, 0)
+        : (dur > 0 ? pos / dur : 0.0);
+    return VideoProgress(
+      id: id,
+      memberId: (data['memberId'] as String?) ?? '',
+      classId: (data['classId'] as String?) ?? '',
+      fraction: parsed.clamp(0.0, 1.0).toDouble(),
+      positionSeconds: pos,
+      durationSeconds: dur,
+      updatedAt: readTimestamp(data['updatedAt']),
+    );
+  }
+
+  final String id;
+  final String memberId;
+  final String classId;
+
+  /// Normalized watch fraction in `0.0..1.0`.
+  final double fraction;
+  final int positionSeconds;
+  final int durationSeconds;
+  final DateTime? updatedAt;
+
+  bool get hasProgress => fraction > 0 && fraction < 0.98;
 }

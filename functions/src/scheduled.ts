@@ -2,6 +2,8 @@ import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { logger } from "firebase-functions";
 
+import { classReminderCopy, membershipExpiryCopy } from "./push_copy";
+
 import {
   REMINDER_HORIZON_MS,
   classReminderMinutes,
@@ -112,10 +114,6 @@ export const classReminders = onSchedule(
         .get();
 
       const title = String(data.classTitle || "Your class");
-      const minutesLeft = Math.max(
-        1,
-        Math.round((startsAt.toMillis() - nowMs) / 60_000)
-      );
       for (const booking of bookings.docs) {
         try {
           const claimed = await db.runTransaction(async (tx) => {
@@ -137,11 +135,14 @@ export const classReminders = onSchedule(
 
           await pushToMember(
             String(booking.data().memberId ?? ""),
-            {
-              title: "Class coming up",
-              body: `${title} starts ${describeOffset(minutesLeft)}.`,
-            },
-            { route: "/classes", type: "class_reminder", sessionId: session.id }
+            classReminderCopy({
+              classTitle: title,
+              instructor: String(data.instructor ?? ""),
+              startsAtMs: startsAt.toMillis(),
+              nowMs,
+            }),
+            { route: "/classes", type: "class_reminder", sessionId: session.id },
+            { category: "reminders" }
           );
           sent += 1;
         } catch (error) {
@@ -218,7 +219,8 @@ export const eventReminders = onSchedule(
               title: "Coming up at the gym",
               body: `${title} starts ${describeOffset(minutesLeft)}.`,
             },
-            { route: `/events/${event.id}`, type: "event_reminder", eventId: event.id }
+            { route: `/events/${event.id}`, type: "event_reminder", eventId: event.id },
+            { category: "reminders" }
           );
           sent += 1;
         } catch (error) {
@@ -258,11 +260,9 @@ async function warnExpiringMemberships() {
     const days = Math.ceil((expiry.toMillis() - now.toMillis()) / 86_400_000);
     await pushToMember(
       doc.id,
-      {
-        title: "Membership expiring soon",
-        body: `Your membership ends in ${days} day${days === 1 ? "" : "s"}.`,
-      },
-      { route: "/profile", type: "membership_expiry" }
+      membershipExpiryCopy(days, doc.data().planLabel),
+      { route: "/membership-card", type: "membership_expiry" },
+      { category: "reminders" }
     );
   }
 
@@ -298,7 +298,8 @@ export const inactivityNudge = onSchedule(
           title: "We have missed you",
           body: "It has been a while. Your plan is waiting whenever you are.",
         },
-        { route: "/plan", type: "inactivity" }
+        { route: "/plan", type: "inactivity" },
+        { category: "reminders" }
       );
       nudged += 1;
     }

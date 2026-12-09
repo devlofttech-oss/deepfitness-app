@@ -113,6 +113,16 @@ int readInt(Object? value, int fallback) {
   return fallback;
 }
 
+/// Reads a numeric field defensively as a double, surviving ints or strings.
+double readDouble(Object? value, double fallback) {
+  if (value is num) return value.toDouble();
+  if (value is String) {
+    final match = RegExp(r'-?\d+(?:\.\d+)?').firstMatch(value);
+    if (match != null) return double.tryParse(match.group(0)!) ?? fallback;
+  }
+  return fallback;
+}
+
 /// Reads a list field, defaulting to empty rather than throwing on a document
 /// written before the field existed.
 List<String> readStringList(Object? value) {

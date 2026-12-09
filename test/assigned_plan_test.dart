@@ -1,6 +1,7 @@
 import 'package:deepfitness/core/models/assigned_plan.dart';
 import 'package:deepfitness/core/models/base_fields.dart';
 import 'package:deepfitness/core/models/exercise.dart';
+import 'package:deepfitness/core/models/workout_plan.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 PlanExercise exercise(String name) =>
@@ -297,6 +298,37 @@ void main() {
         'status',
         'updatedAt',
       });
+    });
+  });
+
+  group('estimated day length', () {
+    test('every set counts 45s of work plus its rest, rounded up to 5 min', () {
+      // 3 exercises x 3 sets x (45s + 60s default rest) = 945s = 15.75 min.
+      expect(plan().dayGroups.single.estimatedMinutes, 20);
+    });
+
+    test('a per-set rest overrides the exercise rest', () {
+      const quick = PlanExercise(
+        exerciseId: 'swing',
+        name: 'Swing',
+        sets: 2,
+        reps: 12,
+        setTargets: [
+          SetTarget(reps: 12, restSeconds: 30),
+          SetTarget(reps: 12, restSeconds: 30),
+        ],
+      );
+      const single = AssignedPlan(
+        base: BaseFields(id: 'plan-2'),
+        memberId: 'member-1',
+        planId: 'template-1',
+        title: 'Quick',
+        exercises: [quick],
+        currentIndex: 0,
+        status: AssignedPlanStatus.active,
+      );
+      // 2 x (45 + 30) = 150s = 2.5 min, rounded up to 5.
+      expect(single.dayGroups.single.estimatedMinutes, 5);
     });
   });
 }

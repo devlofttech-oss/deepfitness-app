@@ -145,5 +145,14 @@ abstract final class Collections {
   static const announcementLog = 'announcement_log';
   static const notifications = 'notifications';
   static const videoReports = 'video_reports';
+  static const measurements = 'measurements';
+  static const memberStats = 'member_stats';
+  static const leaderboards = 'leaderboards';
+  static const exerciseNotes = 'exercise_notes';
+  static const progressPhotos = 'progress_photos';
+  static const feedback = 'feedback';
+  static const staffDirectory = 'staff_directory';
+  static const savedVideos = 'saved_videos';
+  static const videoProgress = 'video_progress';
   static const config = 'config';
 }

@@ -23,10 +23,10 @@ class MemberRepository extends BaseRepository {
         toFirestore: (member, _) => member.toProfileUpdate(),
       );
 
-  /// The member document, or null when the profile has not been created yet.
+  /// The member document, or null when there is none.
   ///
-  /// A null here is what sends a signed-in user to onboarding rather than
-  /// to the home screen.
+  /// Members are created by an admin, so a null here means the account was
+  /// never provisioned (or was deleted), and the session is ended.
   Future<Member?> find(String uid) {
     return guard(() async {
       final snapshot = await _collection.doc(uid).get();
@@ -46,35 +46,28 @@ class MemberRepository extends BaseRepository {
     });
   }
 
-  /// Creates the member document on first sign-in.
-  ///
-  /// `onMemberCreate` also writes this document from the auth trigger. The
-  /// client writes only name, phone and email: `joinedAt`, `createdAt`,
-  /// `createdBy`, `deletedAt`, `membershipStatus` and `expiryDate` are
-  /// protected by the security rules, so the trigger owns them.
-  Future<void> createProfile({
-    required String uid,
-    required String name,
-    String? phone,
-    String? email,
-  }) {
+  /// Clears the first-sign-in flag once the password has been replaced.
+  /// The rules let a member set it to false only.
+  Future<void> clearMustChangePassword(String uid) {
     return guard(() async {
-      await firestore.collection(Collections.members).doc(uid).set({
-        'name': name.trim(),
-        'phone': ?phone,
-        'email': ?email,
+      await firestore.collection(Collections.members).doc(uid).update({
+        'mustChangePassword': false,
         ...BaseFields.onUpdate(),
-      }, SetOptions(merge: true));
+      });
     });
   }
 
-  /// Saves the fields a member may change about themselves.
+  /// Saves the profile fields a member may change about themselves.
   Future<void> updateProfile({
     required String uid,
     required String name,
     String? phone,
     String? email,
     String? photoUrl,
+    String? goal,
+    double? heightCm,
+    double? currentWeight,
+    EmergencyContact? emergencyContact,
   }) {
     return guard(() async {
       await firestore.collection(Collections.members).doc(uid).update({
@@ -82,12 +75,55 @@ class MemberRepository extends BaseRepository {
         'phone': ?phone,
         'email': ?email,
         'photoUrl': ?photoUrl,
+        'goal': ?goal,
+        'heightCm': ?heightCm,
+        'currentWeight': ?currentWeight,
+        if (emergencyContact != null)
+          'emergencyContact': emergencyContact.isEmpty
+              ? null
+              : emergencyContact.toMap(),
         ...BaseFields.onUpdate(),
       });
     });
   }
 
-  /// Updates the member's push notification preference.
+  /// Saves the first-login body & goal step (`body_goal_screen`), updating
+  /// the existing member document and optionally writing an initial weight log.
+  Future<void> completeBodyProfile({
+    required String uid,
+    required String goal,
+    required double heightCm,
+    required double currentWeight,
+    WeightUnit preferredUnit = WeightUnit.kg,
+  }) {
+    return guard(() async {
+      final batch = firestore.batch();
+      final memberRef = firestore.collection(Collections.members).doc(uid);
+      batch.update(memberRef, {
+        'goal': goal,
+        'heightCm': heightCm,
+        'currentWeight': currentWeight,
+        'preferredUnit': preferredUnit.name,
+        'profileCompletedAt': FieldValue.serverTimestamp(),
+        ...BaseFields.onUpdate(),
+      });
+      if (currentWeight > 0) {
+        final measurementRef =
+            firestore.collection(Collections.measurements).doc();
+        batch.set(measurementRef, {
+          'memberId': uid,
+          'weight': currentWeight,
+          'notes': 'Starting weight',
+          'measuredAt': FieldValue.serverTimestamp(),
+          ...BaseFields.onCreate(createdBy: uid),
+        });
+      }
+      await batch.commit();
+    });
+  }
+
+  /// Updates the member's legacy push toggle and keeps [notificationPrefs]
+  /// aligned with it.
   Future<void> setNotificationsEnabled({
     required String uid,
     required bool enabled,
@@ -95,6 +131,64 @@ class MemberRepository extends BaseRepository {
     return guard(() async {
       await firestore.collection(Collections.members).doc(uid).update({
         'notificationsEnabled': enabled,
+        'notificationPrefs': NotificationPrefs(
+          reminders: enabled,
+          announcements: enabled,
+          leaderboard: enabled,
+        ).toMap(),
+        ...BaseFields.onUpdate(),
+      });
+    });
+  }
+
+  /// Updates the three per-category notification toggles in Settings.
+  Future<void> setNotificationPrefs({
+    required String uid,
+    required NotificationPrefs prefs,
+  }) {
+    return guard(() async {
+      await firestore.collection(Collections.members).doc(uid).update({
+        'notificationPrefs': prefs.toMap(),
+        'notificationsEnabled': prefs.anyEnabled,
+        ...BaseFields.onUpdate(),
+      });
+    });
+  }
+
+  /// Updates the member's appearance theme (`light` / `dark` / `system`).
+  Future<void> setThemeMode({
+    required String uid,
+    required AppThemeMode themeMode,
+  }) {
+    return guard(() async {
+      await firestore.collection(Collections.members).doc(uid).update({
+        'themeMode': themeMode.name,
+        ...BaseFields.onUpdate(),
+      });
+    });
+  }
+
+  /// Updates the member's preferred weight display unit (`kg` / `lb`).
+  Future<void> setPreferredUnit({
+    required String uid,
+    required WeightUnit unit,
+  }) {
+    return guard(() async {
+      await firestore.collection(Collections.members).doc(uid).update({
+        'preferredUnit': unit.name,
+        ...BaseFields.onUpdate(),
+      });
+    });
+  }
+
+  /// Opts the member in or out of appearing on the gym leaderboard.
+  Future<void> setShowOnLeaderboard({
+    required String uid,
+    required bool show,
+  }) {
+    return guard(() async {
+      await firestore.collection(Collections.members).doc(uid).update({
+        'showOnLeaderboard': show,
         ...BaseFields.onUpdate(),
       });
     });

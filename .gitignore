@@ -63,3 +63,8 @@ ui-debug.log
 /android/app/profile
 /android/app/release
 /android/build/
+
+# reference folder
+
+/reference UI/*
+/plans/*

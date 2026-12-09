@@ -100,15 +100,23 @@ class AuthService {
     }
   }
 
-  Future<UserCredential> registerWithEmail({
-    required String email,
-    required String password,
+  /// Replaces the password, confirming the current one first.
+  ///
+  /// Re-authenticating every time, rather than only on a
+  /// `requires-recent-login` error, means a member who signed in days ago
+  /// and is only now asked to change it does not hit that error at all.
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
   }) async {
+    final user = _auth.currentUser;
+    final email = user?.email;
+    if (user == null || email == null) return;
     try {
-      return await _auth.createUserWithEmailAndPassword(
-        email: email.trim(),
-        password: password,
+      await user.reauthenticateWithCredential(
+        EmailAuthProvider.credential(email: email, password: currentPassword),
       );
+      await user.updatePassword(newPassword);
     } on FirebaseAuthException catch (error) {
       throw RepositoryFailure.fromAuth(error);
     }

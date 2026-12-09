@@ -37,6 +37,11 @@ class Event {
     this.endsAt,
     this.reminderMinutesBefore = kDefaultReminderMinutes,
     this.venue = '',
+    this.venueDetail,
+    this.mapsUrl,
+    this.audienceNote,
+    this.capacity,
+    this.rsvpCount = 0,
   });
 
   factory Event.fromFirestore(
@@ -53,6 +58,9 @@ class Event {
   /// without a snapshot. Events saved before `endsAt` existed read it as
   /// null and are treated as a point in time.
   factory Event.fromMap(Map<String, dynamic> data, String id) {
+    final rawCapacity = data['capacity'];
+    final parsedCapacity =
+        rawCapacity == null ? null : readInt(rawCapacity, 0);
     return Event(
       base: BaseFields.fromMap(id, data),
       title: (data['title'] as String?) ?? '',
@@ -64,6 +72,13 @@ class Event {
         readInt(data['reminderMinutesBefore'], kDefaultReminderMinutes),
       ),
       venue: (data['venue'] as String?) ?? '',
+      venueDetail: data['venueDetail'] as String?,
+      mapsUrl: data['mapsUrl'] as String?,
+      audienceNote: data['audienceNote'] as String?,
+      capacity: parsedCapacity != null && parsedCapacity > 0
+          ? parsedCapacity
+          : null,
+      rsvpCount: readInt(data['rsvpCount'], 0),
     );
   }
 
@@ -81,11 +96,26 @@ class Event {
   final int reminderMinutesBefore;
 
   final String venue;
+  final String? venueDetail;
+  final String? mapsUrl;
+  final String? audienceNote;
+  final int? capacity;
+
+  /// Maintained on the server by `onEventRsvpCreated` / `onEventRsvpDeleted`
+  /// so members see the attendee count without reading other members' RSVPs.
+  final int rsvpCount;
 
   String get id => base.id;
 
-  /// Whether RSVPs are still open at [now].
-  bool rsvpOpenAt(DateTime now) => rsvpWindowOpen(startsAt, now);
+  bool get hasCapacity => capacity != null && capacity! > 0;
+
+  bool get isFull => hasCapacity && rsvpCount >= capacity!;
+
+  int? get spotsLeft =>
+      hasCapacity ? (capacity! - rsvpCount).clamp(0, capacity!) : null;
+
+  /// Whether RSVPs are still open at [now] (and still under capacity if set).
+  bool rsvpOpenAt(DateTime now) => rsvpWindowOpen(startsAt, now) && !isFull;
 
   /// Started but not yet over. Always false for a point event.
   bool isInProgressAt(DateTime now) {
@@ -103,6 +133,10 @@ class Event {
     'endsAt': endsAt,
     'reminderMinutesBefore': clampReminderMinutes(reminderMinutesBefore),
     'venue': venue,
+    'venueDetail': venueDetail,
+    'mapsUrl': mapsUrl,
+    'audienceNote': audienceNote,
+    'capacity': capacity,
   };
 }
 
