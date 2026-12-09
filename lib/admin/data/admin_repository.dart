@@ -64,14 +64,21 @@ class AdminRepository extends BaseRepository {
   }
 
   /// Creates a Firebase Auth + Firestore member account via `createMember`
-  /// so the member can immediately sign in on Android or iOS with [email]
-  /// and [password].
+  /// so the member can sign in on Android or iOS with [email] and [password].
+  ///
+  /// [goal], [heightCm], and [weightKg] are the body step the member used to
+  /// fill after login. [weightKg] is always kilograms. [preferredUnit] is only
+  /// how the app displays that weight.
   Future<CreatedMemberResult> createMember({
     required String name,
     required String email,
     required String password,
     String? phone,
     DateTime? expiryDate,
+    required String goal,
+    required double heightCm,
+    required double weightKg,
+    required WeightUnit preferredUnit,
   }) async {
     final String? normalizedPhone;
     try {
@@ -91,6 +98,10 @@ class AdminRepository extends BaseRepository {
             'email': email.trim(),
             'password': password,
             'phone': ?normalizedPhone,
+            'goal': goal,
+            'heightCm': heightCm,
+            'weight': weightKg,
+            'preferredUnit': preferredUnit.name,
           });
 
       final data = result.data;
@@ -130,13 +141,33 @@ class AdminRepository extends BaseRepository {
     DocumentSnapshot<Map<String, dynamic>>? startAfter,
   }) {
     return paginate<Member>(
-      notDeleted(
-        firestore.collection(Collections.members),
-      ).orderBy('joinedAt', descending: true),
+      notDeleted(firestore.collection(Collections.members))
+          .orderBy('joinedAt', descending: true),
       map: (doc) => Member.fromFirestore(doc, null),
       limit: limit,
       startAfter: startAfter,
     );
+  }
+
+  /// Trainers and admins, by name: the coaches a plan can be assigned
+  /// under. Small enough to read whole; deleted staff are left out.
+  Future<List<Member>> staff() {
+    return guard(() async {
+      final snapshot = await firestore
+          .collection(Collections.members)
+          .where('role', whereIn: [UserRole.trainer.name, UserRole.admin.name])
+          .get();
+      final staff = [
+        for (final doc in snapshot.docs)
+          if (Member.fromFirestore(doc, null) case final member
+              when !member.base.isDeleted)
+            member,
+      ];
+      staff.sort(
+        (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+      );
+      return staff;
+    });
   }
 
   /// One member's workout history, newest first.
@@ -245,9 +276,8 @@ class AdminRepository extends BaseRepository {
     DocumentSnapshot<Map<String, dynamic>>? startAfter,
   }) {
     return paginate<WorkoutPlan>(
-      notDeleted(
-        firestore.collection(Collections.workoutPlans),
-      ).orderBy('title'),
+      notDeleted(firestore.collection(Collections.workoutPlans))
+          .orderBy('title'),
       map: (doc) => WorkoutPlan.fromFirestore(doc, null),
       limit: limit,
       startAfter: startAfter,
@@ -289,13 +319,23 @@ class AdminRepository extends BaseRepository {
   /// rewrite what a member has already done. Each member gets their own
   /// document and progress. Earlier assignments are left alone: a member
   /// may hold several active plans. At most [kMaxAssignMembers] at a time.
+  ///
+  /// [coachName] is who the member sees the plan as coming from ("Assigned
+  /// by Coach Vinay"), which need not be the admin doing the assigning;
+  /// [authorId] still records who did it. [coachId] is that coach's uid;
+  /// it becomes each member's trainer. The block starts now and ends
+  /// after `plan.weeks` weeks ([planEndsAt]).
   Future<void> assignPlan({
     required WorkoutPlan plan,
     required List<Exercise> library,
     required List<String> memberIds,
     required String authorId,
+    String? coachName,
+    String? coachId,
+    DateTime? now,
   }) {
     return guard(() async {
+      final startedAt = now ?? DateTime.now();
       final List<Map<String, Object?>> documents;
       try {
         documents = assignmentDocuments(
@@ -303,6 +343,10 @@ class AdminRepository extends BaseRepository {
           library: library,
           memberIds: memberIds,
           authorId: authorId,
+          assignedByName: coachName?.trim(),
+          coachId: coachId,
+          startedAt: startedAt,
+          endsAt: planEndsAt(startedAt, plan.weeks),
         );
       } on ArgumentError catch (error) {
         throw RepositoryFailure(
@@ -376,6 +420,8 @@ class AdminRepository extends BaseRepository {
         'thumbnailUrl': groupClass.thumbnailUrl,
         'durationMins': groupClass.durationMins,
         'instructor': groupClass.instructor,
+        'category': groupClass.category,
+        'level': groupClass.level,
       };
 
       if (groupClass.id.isEmpty) {
@@ -388,8 +434,47 @@ class AdminRepository extends BaseRepository {
           ...data,
           ...BaseFields.onUpdate(by: _by),
         });
+        await _refreshUpcomingSessions(groupClass);
       }
     });
+  }
+
+  /// Copies a class's edited title, category, level and length onto its
+  /// sessions that have not started yet.
+  ///
+  /// Each session holds its own copy from when it was scheduled, and the app
+  /// prefers that copy, so without this a re-categorised class would keep
+  /// showing the old tag on the timetable. Past sessions keep what they were
+  /// run as. The booking counters are never touched (the rules forbid it).
+  Future<void> _refreshUpcomingSessions(GroupClass groupClass) async {
+    final upcoming = await firestore
+        .collection(Collections.classSessions)
+        .where('classId', isEqualTo: groupClass.id)
+        .where('deletedAt', isNull: true)
+        .where('startsAt', isGreaterThanOrEqualTo: Timestamp.now())
+        .get();
+    if (upcoming.docs.isEmpty) return;
+
+    final changes = {
+      'classTitle': groupClass.title,
+      'category': groupClass.category,
+      'level': groupClass.level,
+      'durationMins': groupClass.durationMins,
+    };
+    // 500 writes per batch is Firestore's limit.
+    for (var start = 0; start < upcoming.docs.length; start += 450) {
+      final batch = firestore.batch();
+      for (final doc in upcoming.docs.skip(start).take(450)) {
+        final current = doc.data();
+        final stale = changes.entries.any((e) => current[e.key] != e.value);
+        if (!stale) continue;
+        batch.update(doc.reference, {
+          ...changes,
+          ...BaseFields.onUpdate(by: _by),
+        });
+      }
+      await batch.commit();
+    }
   }
 
   /// Cancels a session for everyone on it.
@@ -447,9 +532,13 @@ class AdminRepository extends BaseRepository {
           .collection(Collections.groupClasses)
           .doc(classId)
           .get();
+      final parentData = parent.data();
       await firestore.collection(Collections.classSessions).add({
         'classId': classId,
-        'classTitle': (parent.data()?['title'] as String?) ?? '',
+        'classTitle': (parentData?['title'] as String?) ?? '',
+        'category': (parentData?['category'] as String?) ?? '',
+        'level': (parentData?['level'] as String?) ?? '',
+        'durationMins': readInt(parentData?['durationMins'], 0),
         'status': 'scheduled',
         'instructor': instructor,
         'startsAt': Timestamp.fromDate(startsAt),

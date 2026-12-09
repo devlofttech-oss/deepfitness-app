@@ -180,19 +180,16 @@ class AdminStatTile extends StatelessWidget {
                   label.toUpperCase(),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: palette.muted,
-                    letterSpacing: 0.7,
-                  ),
+                  style: Theme.of(context).textTheme.labelSmall
+                      ?.copyWith(color: palette.muted, letterSpacing: 0.7),
                 ),
                 const SizedBox(height: 4),
                 Text(
                   value,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                    color: palette.text,
-                  ),
+                  style: Theme.of(context).textTheme.headlineMedium
+                      ?.copyWith(color: palette.text),
                 ),
                 if (subtitle != null) ...[
                   const SizedBox(height: 2),
@@ -200,9 +197,8 @@ class AdminStatTile extends StatelessWidget {
                     subtitle!,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: palette.subtle,
-                    ),
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: palette.subtle),
                   ),
                 ],
               ],
@@ -312,11 +308,7 @@ class AdminActionButton extends StatelessWidget {
         palette.dangerBg,
         palette.dangerFg.withValues(alpha: 0.3),
       ),
-      AdminButtonTone.neutral => (
-        palette.text,
-        palette.hover,
-        palette.border,
-      ),
+      AdminButtonTone.neutral => (palette.text, palette.hover, palette.border),
     };
 
     return OutlinedButton(
@@ -333,9 +325,8 @@ class AdminActionButton extends StatelessWidget {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(Radii.base),
         ),
-        textStyle: Theme.of(context).textTheme.bodySmall?.copyWith(
-          fontWeight: FontWeight.w600,
-        ),
+        textStyle: Theme.of(context).textTheme.bodySmall
+            ?.copyWith(fontWeight: FontWeight.w600),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,

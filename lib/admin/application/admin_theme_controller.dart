@@ -6,9 +6,7 @@ import 'package:material_ui/material_ui.dart';
 /// The mobile member app stays dark-only; this state only affects the admin
 /// dashboard so staff can work comfortably in bright office lighting.
 final adminThemeModeProvider =
-    NotifierProvider<AdminThemeController, ThemeMode>(
-      AdminThemeController.new,
-    );
+    NotifierProvider<AdminThemeController, ThemeMode>(AdminThemeController.new);
 
 class AdminThemeController extends Notifier<ThemeMode> {
   @override

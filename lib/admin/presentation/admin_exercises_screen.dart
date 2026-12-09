@@ -215,8 +215,7 @@ class _AdminExercisesView extends ConsumerWidget {
             child: AdminSurfaceCard(
               padding: EdgeInsets.zero,
               child: exercises.when(
-                loading: () =>
-                    const Center(child: CircularProgressIndicator()),
+                loading: () => const Center(child: CircularProgressIndicator()),
                 error: (error, _) => Center(child: Text('$error')),
                 data: (all) {
                   final list = searchExercises(
@@ -231,12 +230,12 @@ class _AdminExercisesView extends ConsumerWidget {
                           child: Text('Nothing matches that search.'),
                         )
                       : ListView.separated(
-                          scrollCacheExtent: const ScrollCacheExtent.pixels(360),
-                          itemCount: list.length + 1,
-                          separatorBuilder: (_, _) => Container(
-                            height: 1,
-                            color: palette.border,
+                          scrollCacheExtent: const ScrollCacheExtent.pixels(
+                            360,
                           ),
+                          itemCount: list.length + 1,
+                          separatorBuilder: (_, _) =>
+                              Container(height: 1, color: palette.border),
                           itemBuilder: (context, index) {
                             if (index == list.length) {
                               return LoadMoreRow(
@@ -576,7 +575,9 @@ class _MuscleGroupsDialogState extends ConsumerState<_MuscleGroupsDialog> {
                         child: Text(
                           'No groups yet.',
                           style: TextStyle(
-                            color: Theme.of(context).colorScheme.onSurfaceVariant,
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurfaceVariant,
                           ),
                         ),
                       )

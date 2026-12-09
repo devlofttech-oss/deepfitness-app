@@ -201,8 +201,7 @@ class _AdminShellState extends ConsumerState<AdminShell> {
 
     final width = MediaQuery.sizeOf(context).width;
     final isDrawerLayout = width < 760;
-    final collapsed =
-        !isDrawerLayout && (_collapsedOverride ?? width < 1100);
+    final collapsed = !isDrawerLayout && (_collapsedOverride ?? width < 1100);
 
     final sidebar = _AdminSidebar(
       collapsed: collapsed,
@@ -342,17 +341,17 @@ class _AdminSidebar extends ConsumerWidget {
                   padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
                   child: Text(
                     'MANAGEMENT',
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: palette.subtle,
-                      letterSpacing: 1.0,
-                    ),
+                    style: Theme.of(context).textTheme.labelSmall
+                        ?.copyWith(color: palette.subtle, letterSpacing: 1.0),
                   ),
                 )
               else
                 const SizedBox(height: 14),
               Expanded(
                 child: ListView(
-                  padding: EdgeInsets.symmetric(horizontal: isCompact ? 10 : 12),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: isCompact ? 10 : 12,
+                  ),
                   children: [
                     for (var i = 0; i < AdminShell._destinations.length; i++)
                       _SidebarNavItem(
@@ -607,18 +606,15 @@ class _SidebarBrandHeaderState extends State<_SidebarBrandHeader> {
                   'DEEP FITNESS MYSORE',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                    color: palette.text,
-                    letterSpacing: 0.6,
-                  ),
+                  style: Theme.of(context).textTheme.labelLarge
+                      ?.copyWith(color: palette.text, letterSpacing: 0.6),
                 ),
                 Text(
                   'STAFF PORTAL',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: palette.accentText,
-                  ),
+                  style: Theme.of(context).textTheme.labelSmall
+                      ?.copyWith(color: palette.accentText),
                 ),
               ],
             ),
@@ -677,9 +673,7 @@ class _SidebarNavItem extends StatelessWidget {
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(10),
               border: selected
-                  ? Border.all(
-                      color: palette.accentText.withValues(alpha: 0.3),
-                    )
+                  ? Border.all(color: palette.accentText.withValues(alpha: 0.3))
                   : null,
             ),
             child: collapsed
@@ -752,26 +746,21 @@ class AdminHeader extends StatelessWidget {
               children: [
                 Text(
                   title,
-                  style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                    color: palette.text,
-                  ),
+                  style: Theme.of(context).textTheme.headlineMedium
+                      ?.copyWith(color: palette.text),
                 ),
                 if (subtitle != null) ...[
                   const SizedBox(height: 4),
                   Text(
                     subtitle!,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: palette.muted,
-                    ),
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: palette.muted),
                   ),
                 ],
               ],
             ),
           ),
-          if (action != null) ...[
-            const SizedBox(width: 16),
-            action!,
-          ],
+          if (action != null) ...[const SizedBox(width: 16), action!],
         ],
       ),
     );

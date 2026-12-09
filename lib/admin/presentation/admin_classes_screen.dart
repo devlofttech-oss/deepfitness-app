@@ -36,7 +36,14 @@ class _AdminClassesScreenState extends ConsumerState<AdminClassesScreen> {
   Future<void> _editClass({GroupClass? existing}) async {
     final draft = await showDialog<GroupClass>(
       context: context,
-      builder: (context) => GroupClassDialog(existing: existing),
+      builder: (context) => GroupClassDialog(
+        existing: existing,
+        knownCategories: {
+          for (final c
+              in ref.read(classesProvider).value ?? const <GroupClass>[])
+            if (c.category.trim().isNotEmpty) c.category.trim(),
+        }.toList()..sort(),
+      ),
     );
     if (draft == null) return;
 
@@ -174,10 +181,8 @@ class _AdminClassesScreenState extends ConsumerState<AdminClassesScreen> {
                             padding: EdgeInsets.zero,
                             child: ListView.separated(
                               itemCount: list.length,
-                              separatorBuilder: (_, _) => Container(
-                                height: 1,
-                                color: palette.border,
-                              ),
+                              separatorBuilder: (_, _) =>
+                                  Container(height: 1, color: palette.border),
                               itemBuilder: (context, index) {
                                 final groupClass = list[index];
                                 final selected =
@@ -410,9 +415,7 @@ class _SessionTile extends ConsumerWidget {
         '${session.bookedCount}/${session.capacity} booked'
         '${session.waitlistCount > 0 ? ' · ${session.waitlistCount} waiting' : ''}'
         '${session.instructor.isEmpty ? '' : ' · ${session.instructor}'}',
-        style: TextStyle(
-          color: session.isFull ? palette.accentText : null,
-        ),
+        style: TextStyle(color: session.isFull ? palette.accentText : null),
       ),
       children: [
         bookings.when(

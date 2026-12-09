@@ -66,8 +66,7 @@ class _AdminMembersScreenState extends ConsumerState<AdminMembersScreen> {
       children: [
         AdminHeader(
           title: 'Members',
-          subtitle:
-              'Search members, manage membership expiry dates, and review workout logs.',
+          subtitle: 'Search members, manage membership expiry dates, and review workout logs.',
           action: Wrap(
             spacing: 10,
             runSpacing: 8,
@@ -95,7 +94,11 @@ class _AdminMembersScreenState extends ConsumerState<AdminMembersScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.error_outline, size: 32, color: palette.dangerFg),
+                    Icon(
+                      Icons.error_outline,
+                      size: 32,
+                      color: palette.dangerFg,
+                    ),
                     const SizedBox(height: 12),
                     Text('$error', textAlign: TextAlign.center),
                     const SizedBox(height: 12),
@@ -165,8 +168,7 @@ class _AdminMembersScreenState extends ConsumerState<AdminMembersScreen> {
                               )
                             : LayoutBuilder(
                                 builder: (context, constraints) {
-                                  final wideTable =
-                                      constraints.maxWidth >= 820;
+                                  final wideTable = constraints.maxWidth >= 820;
                                   return Column(
                                     crossAxisAlignment:
                                         CrossAxisAlignment.stretch,
@@ -352,11 +354,7 @@ class _FilterToolbar extends StatelessWidget {
           if (constraints.maxWidth < 860) {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                searchField,
-                const SizedBox(height: 12),
-                chips,
-              ],
+              children: [searchField, const SizedBox(height: 12), chips],
             );
           }
 
@@ -424,10 +422,8 @@ class _TableColumnHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = AdminPalette.of(context);
-    final headerStyle = Theme.of(context).textTheme.labelSmall?.copyWith(
-      color: palette.subtle,
-      letterSpacing: 0.8,
-    );
+    final headerStyle = Theme.of(context).textTheme.labelSmall
+        ?.copyWith(color: palette.subtle, letterSpacing: 0.8);
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
@@ -752,9 +748,8 @@ class _EmptyMembersState extends StatelessWidget {
               hasActiveFilters
                   ? 'No members match that.'
                   : 'No members loaded yet.',
-              style: Theme.of(
-                context,
-              ).textTheme.titleMedium?.copyWith(color: palette.text),
+              style: Theme.of(context).textTheme.titleMedium
+                  ?.copyWith(color: palette.text),
             ),
             if (hasActiveFilters) ...[
               const SizedBox(height: 12),
@@ -795,19 +790,16 @@ class _MemberHistory extends ConsumerWidget {
         data: (logs) => logs.isEmpty
             ? Text(
                 'Nothing logged yet.',
-                style: Theme.of(
-                  context,
-                ).textTheme.bodySmall?.copyWith(color: palette.muted),
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: palette.muted),
               )
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     'RECENT WORKOUT LOGS',
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: palette.subtle,
-                      letterSpacing: 0.7,
-                    ),
+                    style: Theme.of(context).textTheme.labelSmall
+                        ?.copyWith(color: palette.subtle, letterSpacing: 0.7),
                   ),
                   const SizedBox(height: 8),
                   for (final entry in logs.take(20))

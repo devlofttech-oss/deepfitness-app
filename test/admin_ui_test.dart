@@ -373,12 +373,15 @@ void main() {
       await tester.tap(find.text('Add member'));
       await tester.pumpAndSettle();
 
-      // Empty submit validates before calling repository.
-      await tester.tap(find.byKey(const ValueKey('submit-add-member')));
+      expect(find.text('Step 1 of 2'), findsOneWidget);
+
+      // Empty Next validates the login step only.
+      await tester.tap(find.byKey(const ValueKey('add-member-next')));
       await tester.pumpAndSettle();
       expect(find.text('Enter your name.'), findsOneWidget);
       expect(find.text('Enter your email address.'), findsOneWidget);
       expect(find.text('Enter your password.'), findsOneWidget);
+      expect(find.text('80–250 cm'), findsNothing);
       expect(fakeRepo.calls, 0);
 
       await tester.enterText(
@@ -399,6 +402,20 @@ void main() {
       );
       await tester.tap(find.text('+3 Months'));
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('add-member-next')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Step 2 of 2'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('submit-add-member')));
+      await tester.pumpAndSettle();
+      expect(find.text('80–250 cm'), findsOneWidget);
+      expect(find.text('Enter weight'), findsOneWidget);
+      expect(fakeRepo.calls, 0);
+
+      await tester.enterText(find.byKey(const ValueKey('add-member-height')), '172');
+      await tester.enterText(find.byKey(const ValueKey('add-member-weight')), '69');
+      await tester.tap(find.text('Lose weight'));
+      await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const ValueKey('submit-add-member')));
       await tester.pumpAndSettle();
@@ -409,6 +426,10 @@ void main() {
       expect(fakeRepo.lastPassword, 'DeepFit@123');
       expect(fakeRepo.lastPhone, '9876543210');
       expect(fakeRepo.lastExpiryDate, isNotNull);
+      expect(fakeRepo.lastGoal, MemberGoal.loseWeight);
+      expect(fakeRepo.lastHeightCm, 172);
+      expect(fakeRepo.lastWeightKg, 69);
+      expect(fakeRepo.lastUnit, WeightUnit.kg);
 
       // Confirmation dialog shows shareable login details.
       expect(find.text('Member account created'), findsOneWidget);
@@ -465,7 +486,11 @@ void main() {
       );
       await tester.tap(find.byKey(const ValueKey('generate-member-password')));
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('add-member-next')));
+      await tester.pumpAndSettle();
 
+      await tester.enterText(find.byKey(const ValueKey('add-member-height')), '180');
+      await tester.enterText(find.byKey(const ValueKey('add-member-weight')), '75');
       await tester.tap(find.byKey(const ValueKey('submit-add-member')));
       await tester.pumpAndSettle();
 
@@ -486,6 +511,10 @@ class _FakeCreateMemberRepository implements AdminRepository {
   String? lastPassword;
   String? lastPhone;
   DateTime? lastExpiryDate;
+  String? lastGoal;
+  double? lastHeightCm;
+  double? lastWeightKg;
+  WeightUnit? lastUnit;
 
   @override
   Future<CreatedMemberResult> createMember({
@@ -494,6 +523,10 @@ class _FakeCreateMemberRepository implements AdminRepository {
     required String password,
     String? phone,
     DateTime? expiryDate,
+    required String goal,
+    required double heightCm,
+    required double weightKg,
+    required WeightUnit preferredUnit,
   }) async {
     calls++;
     lastName = name;
@@ -501,6 +534,10 @@ class _FakeCreateMemberRepository implements AdminRepository {
     lastPassword = password;
     lastPhone = phone;
     lastExpiryDate = expiryDate;
+    lastGoal = goal;
+    lastHeightCm = heightCm;
+    lastWeightKg = weightKg;
+    lastUnit = preferredUnit;
 
     if (errorToThrow != null) throw errorToThrow!;
 

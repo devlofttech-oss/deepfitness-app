@@ -8,9 +8,26 @@ import 'package:material_ui/material_ui.dart';
 /// The video is a provider plus an id, never an upload: the document is
 /// explicit that class videos are linked, not hosted.
 class GroupClassDialog extends StatefulWidget {
-  const GroupClassDialog({super.key, this.existing});
+  const GroupClassDialog({
+    super.key,
+    this.existing,
+    this.knownCategories = const [],
+  });
 
   final GroupClass? existing;
+
+  /// Categories already used by other classes, offered as suggestions so
+  /// the members' category filter does not split on a spelling difference.
+  final List<String> knownCategories;
+
+  /// Levels offered in the dropdown. A level saved some other way is kept
+  /// and shown alongside these.
+  static const levels = [
+    'Beginner friendly',
+    'All levels',
+    'Intermediate',
+    'Advanced',
+  ];
 
   @override
   State<GroupClassDialog> createState() => _GroupClassDialogState();
@@ -30,6 +47,10 @@ class _GroupClassDialogState extends State<GroupClassDialog> {
   late final _instructor = TextEditingController(
     text: widget.existing?.instructor ?? '',
   );
+  late final _category = TextEditingController(
+    text: widget.existing?.category ?? '',
+  );
+  late String _level = widget.existing?.level.trim() ?? '';
   late String? _thumbnailUrl = widget.existing?.thumbnailUrl;
   late VideoProvider _provider =
       widget.existing?.videoProvider ?? VideoProvider.drive;
@@ -41,6 +62,7 @@ class _GroupClassDialogState extends State<GroupClassDialog> {
     _videoId.dispose();
     _duration.dispose();
     _instructor.dispose();
+    _category.dispose();
     super.dispose();
   }
 
@@ -72,6 +94,28 @@ class _GroupClassDialogState extends State<GroupClassDialog> {
                   labelText: 'Instructor',
                   helperText: 'Shown on the class. A session can name its own.',
                 ),
+              ),
+              const SizedBox(height: 12),
+              _CategoryField(
+                controller: _category,
+                suggestions: widget.knownCategories,
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                initialValue: _level,
+                decoration: const InputDecoration(
+                  labelText: 'Level (optional)',
+                  helperText: 'Shown on the video, e.g. "Beginner friendly".',
+                ),
+                items: [
+                  const DropdownMenuItem(value: '', child: Text('None')),
+                  for (final level in {
+                    ...GroupClassDialog.levels,
+                    if (_level.isNotEmpty) _level,
+                  })
+                    DropdownMenuItem(value: level, child: Text(level)),
+                ],
+                onChanged: (value) => setState(() => _level = value ?? ''),
               ),
               const SizedBox(height: 12),
               ImageField(
@@ -156,12 +200,80 @@ class _GroupClassDialogState extends State<GroupClassDialog> {
                 thumbnailUrl: _thumbnailUrl,
                 durationMins: int.tryParse(_duration.text) ?? 0,
                 instructor: _instructor.text.trim(),
+                category: _category.text.trim(),
+                level: _level,
               ),
             );
           },
           child: const Text('Save'),
         ),
       ],
+    );
+  }
+}
+
+/// Free-text category with the ones already in use offered as you type.
+class _CategoryField extends StatefulWidget {
+  const _CategoryField({required this.controller, required this.suggestions});
+
+  final TextEditingController controller;
+  final List<String> suggestions;
+
+  @override
+  State<_CategoryField> createState() => _CategoryFieldState();
+}
+
+class _CategoryFieldState extends State<_CategoryField> {
+  final _focus = FocusNode();
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final suggestions = widget.suggestions;
+    return RawAutocomplete<String>(
+      textEditingController: widget.controller,
+      focusNode: _focus,
+      optionsBuilder: (value) {
+        final query = value.text.trim().toLowerCase();
+        return suggestions.where(
+          (s) => s.toLowerCase().contains(query) && s.toLowerCase() != query,
+        );
+      },
+      fieldViewBuilder: (context, controller, focusNode, onSubmit) => TextField(
+        controller: controller,
+        focusNode: focusNode,
+        decoration: const InputDecoration(
+          labelText: 'Category (optional)',
+          hintText: 'Kettlebell flow',
+          helperText: 'Members filter videos by this. Reuse the same spelling.',
+        ),
+      ),
+      optionsViewBuilder: (context, onSelected, options) => Align(
+        alignment: Alignment.topLeft,
+        child: Material(
+          elevation: 4,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 200, maxWidth: 400),
+            child: ListView(
+              padding: EdgeInsets.zero,
+              shrinkWrap: true,
+              children: [
+                for (final option in options)
+                  ListTile(
+                    dense: true,
+                    title: Text(option),
+                    onTap: () => onSelected(option),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

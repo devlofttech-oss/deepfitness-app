@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:deepfitness/admin/domain/plan_assignment.dart';
 import 'package:deepfitness/core/models/assigned_plan.dart';
 import 'package:deepfitness/core/models/base_fields.dart';
@@ -249,6 +250,49 @@ void main() {
         ).length,
         kMaxAssignMembers,
       );
+    });
+  });
+
+  group('coach and dates on an assignment', () {
+    test('a block ends on its last day, the start counting as day one', () {
+      final monday = DateTime.utc(2026, 12, 7, 4);
+      expect(planEndsAt(monday, 1), DateTime.utc(2026, 12, 13, 4));
+      expect(planEndsAt(monday, 8), DateTime.utc(2027, 1, 31, 4));
+      // A plan saved with no weeks reads as one.
+      expect(planEndsAt(monday, 0), DateTime.utc(2026, 12, 13, 4));
+    });
+
+    test('the coach name and dates are written for each member', () {
+      final start = DateTime.utc(2026, 12, 7, 4);
+      final docs = assignmentDocuments(
+        plan: plan(['sq']),
+        library: [exercise('sq', 'Squat')],
+        memberIds: ['m1', 'm2'],
+        authorId: 'admin-1',
+        assignedByName: 'Coach Vinay',
+        startedAt: start,
+        endsAt: planEndsAt(start, 1),
+      );
+      for (final doc in docs) {
+        expect(doc['assignedBy'], 'admin-1');
+        expect(doc['assignedByName'], 'Coach Vinay');
+        expect((doc['startedAt']! as Timestamp).toDate().toUtc(), start);
+        expect(
+          (doc['endsAt']! as Timestamp).toDate().toUtc(),
+          DateTime.utc(2026, 12, 13, 4),
+        );
+      }
+    });
+
+    test('a blank coach name is left off', () {
+      final [doc] = assignmentDocuments(
+        plan: plan(['sq']),
+        library: [exercise('sq', 'Squat')],
+        memberIds: ['m1'],
+        authorId: 'admin-1',
+        assignedByName: '',
+      );
+      expect(doc.containsKey('assignedByName'), isFalse);
     });
   });
 }

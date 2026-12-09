@@ -86,6 +86,11 @@ class AdminExercisesList extends PagedAdminList<Exercise> {
   );
 }
 
+/// Trainers and admins, for the coach picker when assigning a plan.
+final adminStaffProvider = FutureProvider<List<Member>>(
+  (ref) => ref.watch(adminRepositoryProvider).staff(),
+);
+
 final adminPlansProvider =
     AsyncNotifierProvider<AdminPlansList, List<WorkoutPlan>>(
       AdminPlansList.new,

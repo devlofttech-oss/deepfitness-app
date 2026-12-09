@@ -6,6 +6,7 @@ import 'package:deepfitness/admin/presentation/changed_by.dart';
 import 'package:deepfitness/core/models/assigned_plan.dart';
 import 'package:deepfitness/core/models/completion_log.dart';
 import 'package:deepfitness/core/models/member.dart';
+import 'package:deepfitness/core/utils/units.dart';
 import 'package:deepfitness/core/widgets/df_network_image.dart';
 import 'package:deepfitness/features/workout_report/domain/report_range.dart';
 import 'package:deepfitness/features/workout_report/domain/workout_report.dart';
@@ -278,9 +279,22 @@ class _DetailsCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = AdminPalette.of(context);
     final name = member.name.isEmpty ? 'Unnamed member' : member.name;
+    final bmi = member.bmi;
     final rows = <(String, String)>[
       ('Email', member.email ?? '—'),
       ('Phone', member.phone ?? '—'),
+      (
+        'Goal',
+        member.goal.trim().isEmpty ? '—' : MemberGoal.labelFor(member.goal),
+      ),
+      ('Height', member.heightCm > 0 ? '${member.heightCm.round()} cm' : '—'),
+      (
+        'Weight',
+        member.currentWeight > 0
+            ? formatWeight(member.currentWeight, member.preferredUnit)
+            : '—',
+      ),
+      ('BMI', bmi == null ? '—' : bmi.toStringAsFixed(1)),
       ('Runs until', _date(member.expiryDate)),
       ('Joined', _date(member.joinedAt)),
     ];
@@ -309,10 +323,7 @@ class _DetailsCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      name,
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
+                    Text(name, style: Theme.of(context).textTheme.titleMedium),
                     const SizedBox(height: 6),
                     AdminStatusBadge(
                       label: member.isLapsed ? 'Lapsed' : 'Active',
@@ -341,17 +352,15 @@ class _DetailsCard extends StatelessWidget {
                     width: 112,
                     child: Text(
                       label,
-                      style: Theme.of(
-                        context,
-                      ).textTheme.bodySmall?.copyWith(color: palette.muted),
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: palette.muted),
                     ),
                   ),
                   Expanded(
                     child: Text(
                       value,
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: palette.text,
-                      ),
+                      style: Theme.of(context).textTheme.bodyMedium
+                          ?.copyWith(color: palette.text),
                     ),
                   ),
                 ],
@@ -365,9 +374,8 @@ class _DetailsCard extends StatelessWidget {
                   width: 112,
                   child: Text(
                     'Role',
-                    style: Theme.of(
-                      context,
-                    ).textTheme.bodySmall?.copyWith(color: palette.muted),
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: palette.muted),
                   ),
                 ),
                 if (onRole == null)
@@ -416,9 +424,8 @@ class _Plans extends ConsumerWidget {
       data: (list) => list.isEmpty
           ? Text(
               'No plans assigned.',
-              style: Theme.of(
-                context,
-              ).textTheme.bodyMedium?.copyWith(color: palette.muted),
+              style: Theme.of(context).textTheme.bodyMedium
+                  ?.copyWith(color: palette.muted),
             )
           : Column(
               children: [
@@ -428,17 +435,15 @@ class _Plans extends ConsumerWidget {
                     contentPadding: EdgeInsets.zero,
                     title: Text(
                       list[i].title,
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
+                      style: Theme.of(context).textTheme.bodyMedium
+                          ?.copyWith(fontWeight: FontWeight.w600),
                     ),
                     subtitle: Text(
                       '${list[i].status.name} · exercise '
                       '${(list[i].currentIndex + 1).clamp(1, list[i].exercises.length.clamp(1, 1 << 31))}'
                       ' of ${list[i].exercises.length}',
-                      style: Theme.of(
-                        context,
-                      ).textTheme.bodySmall?.copyWith(color: palette.muted),
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: palette.muted),
                     ),
                   ),
                 ],
@@ -478,9 +483,8 @@ class _Report extends ConsumerWidget {
             if (r.totalLogged == 0)
               Text(
                 'Nothing logged in the last 30 days.',
-                style: Theme.of(
-                  context,
-                ).textTheme.bodyMedium?.copyWith(color: palette.muted),
+                style: Theme.of(context).textTheme.bodyMedium
+                    ?.copyWith(color: palette.muted),
               )
             else ...[
               Wrap(
@@ -530,9 +534,8 @@ class _Report extends ConsumerWidget {
                 const SizedBox(height: 8),
                 Text(
                   '* Some logs have no rep count and add nothing to volume.',
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodySmall?.copyWith(color: palette.muted),
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: palette.muted),
                 ),
               ],
               if (r.truncated) ...[

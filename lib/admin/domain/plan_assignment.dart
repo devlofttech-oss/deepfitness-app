@@ -29,16 +29,30 @@ List<PlanExercise> snapshotExercises({
   ];
 }
 
+/// The last day of a block of [weeks] weeks that starts on [start]: the
+/// start day counts as day 1, so a one-week plan begun on a Monday ends on
+/// Sunday. Shown to the member as "ends 4 January"; nothing locks on it.
+DateTime planEndsAt(DateTime start, int weeks) =>
+    start.add(Duration(days: 7 * (weeks < 1 ? 1 : weeks) - 1));
+
 /// The `assigned_plans` documents for assigning [plan] to [memberIds].
 ///
 /// The snapshot is built once and shared, so every member gets the same
 /// exercises; each document is its own progress state. Duplicate ids are
 /// dropped so one member is not assigned the plan twice by one call.
+///
+/// [coachId] is the staff account the members see the plan from; the
+/// `onAssignedPlanCreated` trigger makes it the member's trainer. It falls
+/// back to [authorId] there when absent.
 List<Map<String, Object?>> assignmentDocuments({
   required WorkoutPlan plan,
   required List<Exercise> library,
   required List<String> memberIds,
   required String authorId,
+  String? assignedByName,
+  String? coachId,
+  DateTime? startedAt,
+  DateTime? endsAt,
 }) {
   final members = {
     for (final id in memberIds)
@@ -65,11 +79,18 @@ List<Map<String, Object?>> assignmentDocuments({
         'memberId': memberId,
         'planId': plan.id,
         'title': plan.title,
+        'weeks': plan.weeks,
         'exercises': snapshot,
         'currentIndex': 0,
         'status': AssignedPlanStatus.active.name,
         'assignedAt': FieldValue.serverTimestamp(),
         'assignedBy': authorId,
+        if (assignedByName != null && assignedByName.isNotEmpty)
+          'assignedByName': assignedByName,
+        if (coachId != null && coachId.trim().isNotEmpty)
+          'coachId': coachId.trim(),
+        if (startedAt != null) 'startedAt': Timestamp.fromDate(startedAt),
+        if (endsAt != null) 'endsAt': Timestamp.fromDate(endsAt),
         ...BaseFields.onCreate(createdBy: authorId),
       },
   ];
@@ -93,6 +114,7 @@ WorkoutPlan duplicatePlanFrom({
     base: const BaseFields(id: ''),
     title: 'Copy of ${plan.title}',
     description: plan.description,
+    weeks: plan.weeks,
     items: [
       for (final item in plan.items)
         PlanItem(
@@ -100,6 +122,12 @@ WorkoutPlan duplicatePlanFrom({
           sets: item.sets ?? byId[item.exerciseId]?.defaultSets,
           reps: item.reps ?? byId[item.exerciseId]?.defaultReps,
           note: item.note,
+          week: item.week,
+          day: item.day,
+          dayTitle: item.dayTitle,
+          targetWeightKg: item.targetWeightKg,
+          restSeconds: item.restSeconds,
+          setTargets: item.setTargets,
         ),
     ],
   );

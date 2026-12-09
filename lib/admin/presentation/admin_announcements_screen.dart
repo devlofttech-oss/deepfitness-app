@@ -79,9 +79,8 @@ class _AdminAnnouncementsScreenState
   Future<void> _send() async {
     final missing = _missing;
     if (missing != null) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(missing)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(missing)));
       return;
     }
 
@@ -183,16 +182,14 @@ class _AdminAnnouncementsScreenState
                         DropdownButton<AnnouncementAudience>(
                           value: _audience,
                           items: [
-                            for (final audience
-                                in AnnouncementAudience.values)
+                            for (final audience in AnnouncementAudience.values)
                               DropdownMenuItem(
                                 value: audience,
                                 child: Text(audience.label),
                               ),
                           ],
                           onChanged: (value) => setState(
-                            () => _audience =
-                                value ?? AnnouncementAudience.all,
+                            () => _audience = value ?? AnnouncementAudience.all,
                           ),
                         ),
                         const Spacer(),
@@ -258,10 +255,7 @@ class _AdminAnnouncementsScreenState
                               children: [
                                 for (var i = 0; i < list.length; i++) ...[
                                   if (i > 0)
-                                    Container(
-                                      height: 1,
-                                      color: palette.border,
-                                    ),
+                                    Container(height: 1, color: palette.border),
                                   ListTile(
                                     contentPadding: const EdgeInsets.symmetric(
                                       vertical: 4,
