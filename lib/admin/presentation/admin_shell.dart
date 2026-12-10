@@ -30,8 +30,13 @@ class AdminShell extends ConsumerStatefulWidget {
     (path: '/admin/events', icon: Icons.event_outlined, label: 'Events'),
     (
       path: '/admin/classes',
-      icon: Icons.self_improvement_outlined,
-      label: 'Classes',
+      icon: Icons.groups_outlined,
+      label: 'Group classes',
+    ),
+    (
+      path: '/admin/banner',
+      icon: Icons.image_outlined,
+      label: 'Home banner',
     ),
     (
       path: '/admin/announcements',

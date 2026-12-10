@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:deepfitness/admin/domain/plan_assignment.dart';
@@ -135,6 +138,36 @@ class AdminRepository extends BaseRepository {
     }
   }
 
+  /// Changes a member's sign-in email and/or password through
+  /// `updateMemberLogin` (admins only). Blank values keep the current one.
+  ///
+  /// The password goes to Firebase Auth, which keeps only a hash: nothing
+  /// stores it, so the caller shows it once and then it is gone. A new
+  /// password signs the member out everywhere and, with
+  /// [requirePasswordChange], asks them to choose their own next sign-in.
+  Future<void> updateMemberLogin({
+    required String uid,
+    String? email,
+    String? password,
+    bool requirePasswordChange = true,
+  }) async {
+    final newEmail = email?.trim() ?? '';
+    final newPassword = password ?? '';
+    try {
+      await _functions.httpsCallable('updateMemberLogin').call<Object?>({
+        'uid': uid,
+        if (newEmail.isNotEmpty) 'email': newEmail,
+        if (newPassword.isNotEmpty) 'password': newPassword,
+        'requirePasswordChange': requirePasswordChange,
+      });
+    } on FirebaseFunctionsException catch (error) {
+      throw failureFromFunctions(
+        error,
+        fallback: 'Could not update the login.',
+      );
+    }
+  }
+
   /// The member roll, newest first.
   Future<Page<Member>> members({
     int limit = 25,
@@ -239,6 +272,36 @@ class AdminRepository extends BaseRepository {
       limit: limit,
       startAfter: startAfter,
     );
+  }
+
+  /// Puts a compressed photo and/or an MP4 into the Cloudflare R2 folders
+  /// the animation pack already uses. Returns the public URLs to save on
+  /// the exercise.
+  Future<ExerciseMediaUpload> uploadExerciseMedia({
+    Uint8List? imageJpeg,
+    Uint8List? videoMp4,
+  }) async {
+    try {
+      final result = await _functions
+          .httpsCallable('uploadExerciseMedia')
+          .call<Object?>({
+            if (imageJpeg != null) 'imageBase64': base64Encode(imageJpeg),
+            if (videoMp4 != null) 'videoBase64': base64Encode(videoMp4),
+          });
+      final data = result.data;
+      final map = data is Map ? data : const <Object?, Object?>{};
+      final poster = (map['posterUrl'] ?? '').toString();
+      final video = (map['videoUrl'] ?? '').toString();
+      return ExerciseMediaUpload(
+        posterUrl: poster.isEmpty ? null : poster,
+        videoUrl: video.isEmpty ? null : video,
+      );
+    } on FirebaseFunctionsException catch (error) {
+      throw failureFromFunctions(
+        error,
+        fallback: 'Could not store that exercise file.',
+      );
+    }
   }
 
   Future<void> saveExercise(Exercise exercise, {required String authorId}) {
@@ -364,6 +427,60 @@ class AdminRepository extends BaseRepository {
         }
         await batch.commit();
       }
+    });
+  }
+
+  /// Writes a new exercise list onto a plan this member already has.
+  ///
+  /// [resetProgress] sends them back to the first exercise. An edit that
+  /// only changes sets or order keeps their place, clamped to the new list.
+  Future<void> updateAssignedPlan({
+    required AssignedPlan current,
+    required WorkoutPlan edited,
+    required List<Exercise> library,
+    bool resetProgress = false,
+  }) {
+    return guard(() async {
+      final exercises = exercisesForAssignmentUpdate(
+        edited: edited,
+        library: library,
+        previous: current.exercises,
+      );
+      if (exercises.isEmpty) {
+        throw const RepositoryFailure(
+          FailureKind.invalidInput,
+          'That plan has no exercises left to save.',
+        );
+      }
+      final index = resetProgress
+          ? 0
+          : current.currentIndex.clamp(0, exercises.length).toInt();
+      await firestore
+          .collection(Collections.assignedPlans)
+          .doc(current.id)
+          .update({
+            'title': edited.title.trim().isEmpty
+                ? current.title
+                : edited.title.trim(),
+            'weeks': edited.weeks < 1 ? 1 : edited.weeks,
+            'exercises': [
+              for (final exercise in exercises) exercise.toMap(),
+            ],
+            'currentIndex': index,
+            ...BaseFields.onUpdate(by: _by),
+          });
+    });
+  }
+
+  /// The picture on the member home card. Empty removes it and the app
+  /// shows the built-in card again. Merged so the rest of `config/app` stays.
+  Future<void> saveHomeBanner(String? url) {
+    return guard(() async {
+      final trimmed = url?.trim() ?? '';
+      await firestore.collection(Collections.config).doc('app').set({
+        'homeBannerUrl': trimmed.isEmpty ? FieldValue.delete() : trimmed,
+        ...BaseFields.onUpdate(by: _by),
+      }, SetOptions(merge: true));
     });
   }
 
@@ -887,6 +1004,14 @@ extension SentNotices on AdminRepository {
       ];
     });
   }
+}
+
+/// Public Cloudflare URLs for one admin exercise upload.
+class ExerciseMediaUpload {
+  const ExerciseMediaUpload({this.posterUrl, this.videoUrl});
+
+  final String? posterUrl;
+  final String? videoUrl;
 }
 
 /// Result returned when staff provisions a new member login.

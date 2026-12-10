@@ -30,6 +30,18 @@ class InfoRepository extends BaseRepository {
         );
   }
 
+  /// The picture on the member home card, or null when none is set.
+  Stream<String?> watchHomeBanner() {
+    return firestore.collection(Collections.config).doc('app').snapshots().map(
+      (snapshot) {
+        final url = snapshot.data()?['homeBannerUrl'];
+        if (url is! String) return null;
+        final trimmed = url.trim();
+        return trimmed.isEmpty ? null : trimmed;
+      },
+    );
+  }
+
   Stream<List<FaqItem>> watchFaqs() {
     return firestore
         .collection(Collections.config)

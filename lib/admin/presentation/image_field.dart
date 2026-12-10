@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:deepfitness/core/repositories/repository_failure.dart';
 import 'package:deepfitness/core/services/storage_service.dart';
 import 'package:deepfitness/core/widgets/df_network_image.dart';
 import 'package:material_ui/material_ui.dart';
@@ -20,7 +21,8 @@ class ImageField extends ConsumerStatefulWidget {
     required this.onUploaded,
   });
 
-  /// Storage folder, matching the rules: `exercises` or `events`.
+  /// Storage folder, matching the rules: `exercises`, `events`, `classes`,
+  /// or `banners`.
   final String folder;
 
   /// Document id, or anything stable for a record not yet saved.
@@ -69,6 +71,12 @@ class _ImageFieldState extends ConsumerState<ImageField> {
         _busy = false;
       });
       widget.onUploaded(url);
+    } on RepositoryFailure catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = error.message;
+      });
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -90,29 +98,32 @@ class _ImageFieldState extends ConsumerState<ImageField> {
           child: Container(
             height: 120,
             width: double.infinity,
+            clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
               color: Theme.of(context).colorScheme.surface,
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
                 color: Theme.of(context).colorScheme.surfaceContainerHigh,
               ),
-              image: preview != null
-                  ? DecorationImage(
-                      image: MemoryImage(preview),
-                      fit: BoxFit.cover,
-                    )
-                  : _url != null
-                  ? DecorationImage(
-                      image: dfAvatarImageProvider(_url!),
-                      fit: BoxFit.cover,
-                    )
-                  : null,
             ),
             child: _busy
                 ? const Center(child: CircularProgressIndicator())
-                : (preview == null && _url == null)
-                ? const Center(child: Icon(Icons.add_photo_alternate_outlined))
-                : null,
+                : preview != null
+                ? Image.memory(
+                    preview,
+                    width: double.infinity,
+                    height: 120,
+                    fit: BoxFit.cover,
+                  )
+                : _url != null
+                ? DfNetworkImage(
+                    url: _url,
+                    width: double.infinity,
+                    height: 120,
+                    fit: BoxFit.cover,
+                    borderRadius: BorderRadius.zero,
+                  )
+                : const Center(child: Icon(Icons.add_photo_alternate_outlined)),
           ),
         ),
         if (_error != null)

@@ -237,10 +237,18 @@ class AdminPlansScreen extends ConsumerWidget {
 /// Builds a plan: a title, then exercises grouped into weeks and days, in
 /// the order a member will work through them.
 class PlanBuilderDialog extends StatefulWidget {
-  const PlanBuilderDialog({super.key, this.existing, required this.library});
+  const PlanBuilderDialog({
+    super.key,
+    this.existing,
+    required this.library,
+    this.dialogTitle,
+  });
 
   final WorkoutPlan? existing;
   final List<Exercise> library;
+
+  /// Replaces the default "New plan" / "Edit plan" title.
+  final String? dialogTitle;
 
   @override
   State<PlanBuilderDialog> createState() => _PlanBuilderDialogState();
@@ -485,7 +493,10 @@ class _PlanBuilderDialogState extends State<PlanBuilderDialog> {
     final dayCount = {for (final d in _drafts) (d.week, d.day)}.length;
 
     return AlertDialog(
-      title: Text(widget.existing == null ? 'New plan' : 'Edit plan'),
+      title: Text(
+        widget.dialogTitle ??
+            (widget.existing == null ? 'New plan' : 'Edit plan'),
+      ),
       content: SizedBox(
         width: 1040,
         height: 600,

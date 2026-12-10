@@ -140,8 +140,9 @@ class _AdminClassesScreenState extends ConsumerState<AdminClassesScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         AdminHeader(
-          title: 'Classes',
-          subtitle: 'Manage class formats and scheduled batch sessions.',
+          title: 'Group classes',
+          subtitle:
+              'Add a class, its video, and the sessions members book.',
           action: Wrap(
             spacing: 10,
             runSpacing: 8,

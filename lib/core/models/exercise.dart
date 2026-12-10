@@ -49,9 +49,8 @@ class Exercise {
   final String muscleGroup;
   final List<String> photoUrls;
 
-  /// The looping demonstration, where the exercise came from the animation
-  /// pack. Hosted on the CDN rather than Firebase Storage, so the rules in
-  /// `storage.rules` do not govern it.
+  /// The looping demonstration. Hosted on Cloudflare R2 under
+  /// `exercises/video/`, not in Firebase Storage.
   final String? videoUrl;
 
   /// A still from [videoUrl], the frame worth showing before anything plays.

@@ -7,11 +7,13 @@ import 'package:deepfitness/core/models/event.dart';
 import 'package:deepfitness/core/models/member.dart';
 import 'package:deepfitness/core/services/connectivity_service.dart';
 import 'package:deepfitness/core/widgets/df_chrome.dart';
+import 'package:deepfitness/core/widgets/df_network_image.dart';
 import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:deepfitness/features/auth/presentation/renewal_screen.dart';
 import 'package:deepfitness/features/auth/presentation/sign_in_screen.dart';
 import 'package:deepfitness/features/events/presentation/events_controller.dart';
 import 'package:deepfitness/features/home/presentation/home_screen.dart';
+import 'package:deepfitness/features/info/application/info_providers.dart';
 import 'package:deepfitness/features/notifications/presentation/announcements_controller.dart';
 import 'package:deepfitness/features/splash/presentation/splash_screen.dart';
 import 'package:deepfitness/features/workout_plan/application/assigned_plan_controller.dart';
@@ -47,21 +49,22 @@ Finder _assetFinder(String assetName) => find.byWidgetPredicate(
 Finder _logoAssetFinder() => _assetFinder('assets/logo.png');
 
 void main() {
-  testWidgets('DfBrandBar uses assets/logo.png instead of a placeholder letter', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.dark,
-        home: const Scaffold(appBar: DfBrandBar()),
-      ),
-    );
-    await tester.pumpAndSettle();
+  testWidgets(
+    'DfBrandBar uses assets/logo.png instead of a placeholder letter',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.dark,
+          home: const Scaffold(appBar: DfBrandBar()),
+        ),
+      );
+      await tester.pumpAndSettle();
 
-    expect(_logoAssetFinder(), findsOneWidget);
-    expect(find.text('D'), findsNothing);
-    expect(find.text('DEEP FITNESS MYSORE'), findsOneWidget);
-  });
+      expect(_logoAssetFinder(), findsOneWidget);
+      expect(find.text('D'), findsNothing);
+      expect(find.text('DEEP FITNESS MYSORE'), findsOneWidget);
+    },
+  );
 
   testWidgets('DfBrandTitle renders assets/logo.png beside the screen title', (
     tester,
@@ -69,7 +72,9 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.dark,
-        home: Scaffold(appBar: AppBar(title: const DfBrandTitle('ALL WORKOUTS'))),
+        home: Scaffold(
+          appBar: AppBar(title: const DfBrandTitle('ALL WORKOUTS')),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -159,72 +164,76 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('AdminShell shows assets/logo.png in collapsed and extended rail', (
-    tester,
-  ) async {
-    Widget shell() => ProviderScope(
-      overrides: [
-        authControllerProvider.overrideWith(
-          () => _StubAuthController(
-            const AuthSession(stage: AuthStage.ready, role: UserRole.admin),
+  testWidgets(
+    'AdminShell shows assets/logo.png in collapsed and extended rail',
+    (tester) async {
+      Widget shell() => ProviderScope(
+        overrides: [
+          authControllerProvider.overrideWith(
+            () => _StubAuthController(
+              const AuthSession(stage: AuthStage.ready, role: UserRole.admin),
+            ),
+          ),
+          isOfflineProvider.overrideWith((ref) => Stream.value(false)),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.dark,
+          home: const AdminShell(
+            location: '/admin/members',
+            child: SizedBox.shrink(),
           ),
         ),
-        isOfflineProvider.overrideWith((ref) => Stream.value(false)),
-      ],
-      child: MaterialApp(
-        theme: AppTheme.dark,
-        home: const AdminShell(
-          location: '/admin/members',
-          child: SizedBox.shrink(),
+      );
+
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(shell());
+      await tester.pumpAndSettle();
+      expect(_logoAssetFinder(), findsOneWidget);
+      expect(find.byIcon(Icons.shield_outlined), findsNothing);
+      expect(find.text('DEEP FITNESS MYSORE'), findsOneWidget);
+      expect(find.text('STAFF PORTAL'), findsOneWidget);
+
+      tester.view.physicalSize = const Size(900, 800);
+      await tester.pumpWidget(shell());
+      await tester.pumpAndSettle();
+      expect(_logoAssetFinder(), findsOneWidget);
+      expect(find.byIcon(Icons.shield_outlined), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'ReportSummary embeds assets/logo.png for shared progress cards',
+    (tester) async {
+      final report = WorkoutReport(
+        range: ReportRange.week(DateTime(2026, 11, 11)),
+        completed: 3,
+        skipped: 0,
+        totalSets: 9,
+        currentStreak: 2,
+        longestStreak: 4,
+        daily: const [],
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.dark,
+          home: Scaffold(
+            body: SingleChildScrollView(child: ReportSummary(report: report)),
+          ),
         ),
-      ),
-    );
+      );
+      await tester.pumpAndSettle();
 
-    tester.view.physicalSize = const Size(1280, 800);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
-    await tester.pumpWidget(shell());
-    await tester.pumpAndSettle();
-    expect(_logoAssetFinder(), findsOneWidget);
-    expect(find.byIcon(Icons.shield_outlined), findsNothing);
-    expect(find.text('DEEP FITNESS MYSORE'), findsOneWidget);
-    expect(find.text('STAFF PORTAL'), findsOneWidget);
-
-    tester.view.physicalSize = const Size(900, 800);
-    await tester.pumpWidget(shell());
-    await tester.pumpAndSettle();
-    expect(_logoAssetFinder(), findsOneWidget);
-    expect(find.byIcon(Icons.shield_outlined), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('ReportSummary embeds assets/logo.png for shared progress cards', (
-    tester,
-  ) async {
-    final report = WorkoutReport(
-      range: ReportRange.week(DateTime(2026, 11, 11)),
-      completed: 3,
-      skipped: 0,
-      totalSets: 9,
-      currentStreak: 2,
-      longestStreak: 4,
-      daily: const [],
-    );
-
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.dark,
-        home: Scaffold(body: SingleChildScrollView(child: ReportSummary(report: report))),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(_logoAssetFinder(), findsOneWidget);
-    expect(find.text('DEEP FITNESS MYSORE'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
+      expect(_logoAssetFinder(), findsOneWidget);
+      expect(find.text('DEEP FITNESS MYSORE'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('HomeScreen displays poster hero and assets/logo.png', (
     tester,
@@ -257,7 +266,10 @@ void main() {
               logs: const [],
             ),
           ),
-          upcomingEventsProvider.overrideWith(_StubUpcomingEventsController.new),
+          upcomingEventsProvider.overrideWith(
+            _StubUpcomingEventsController.new,
+          ),
+          homeBannerProvider.overrideWith((ref) => Stream<String?>.value(null)),
         ],
         child: MaterialApp(theme: AppTheme.dark, home: const HomeScreen()),
       ),
@@ -266,9 +278,35 @@ void main() {
 
     expect(_logoAssetFinder(), findsOneWidget);
     expect(find.text('DEEP FITNESS MYSORE'), findsOneWidget);
-    expect(find.textContaining('BETTER HEALTH', findRichText: true), findsOneWidget);
+    expect(
+      find.textContaining('BETTER HEALTH', findRichText: true),
+      findsOneWidget,
+    );
     expect(find.textContaining('NAMASKARA'), findsNothing);
     expect(find.textContaining('Gokulam 3rd Stage'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('an uploaded home banner replaces the built-in poster', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          homeBannerProvider.overrideWith(
+            (ref) => Stream<String?>.value('https://example.com/banner.jpg'),
+          ),
+        ],
+        child: const MaterialApp(home: Scaffold(body: PosterHero())),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byType(DfNetworkImage), findsOneWidget);
+    expect(
+      find.textContaining('BETTER HEALTH', findRichText: true),
+      findsNothing,
+    );
     expect(tester.takeException(), isNull);
   });
 }

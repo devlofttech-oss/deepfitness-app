@@ -9,6 +9,7 @@ import 'package:deepfitness/core/utils/ist_time.dart';
 import 'package:deepfitness/core/utils/units.dart';
 import 'package:deepfitness/core/widgets/df_chrome.dart';
 import 'package:deepfitness/core/widgets/df_network_image.dart';
+import 'package:deepfitness/features/info/application/info_providers.dart';
 import 'package:deepfitness/core/widgets/v2/v2_kit.dart';
 import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:deepfitness/features/events/presentation/events_controller.dart';
@@ -78,10 +79,7 @@ class HomeScreen extends ConsumerWidget {
                       ],
                     ),
                   ),
-                  Icon(
-                    Icons.chevron_right_rounded,
-                    color: context.df.textDim,
-                  ),
+                  Icon(Icons.chevron_right_rounded, color: context.df.textDim),
                 ],
               ),
             ),
@@ -128,8 +126,6 @@ class _HomeHeader extends StatelessWidget {
     final firstName = rawName.isEmpty
         ? 'MEMBER'
         : rawName.split(RegExp(r'\s+')).first.toUpperCase();
-    final initial = rawName.isEmpty ? 'D' : rawName[0].toUpperCase();
-    final photoUrl = member?.photoUrl;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(
@@ -140,34 +136,11 @@ class _HomeHeader extends StatelessWidget {
       ),
       child: Row(
         children: [
-          GestureDetector(
-            onTap: () => context.go('/profile'),
-            child: Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [p.purple, p.purpleDeep],
-                ),
-                image: photoUrl != null && photoUrl.isNotEmpty
-                    ? DecorationImage(
-                        image: dfAvatarImageProvider(photoUrl, cacheSize: 120),
-                        fit: BoxFit.cover,
-                      )
-                    : null,
-              ),
-              child: photoUrl != null && photoUrl.isNotEmpty
-                  ? null
-                  : Center(
-                      child: Text(
-                        initial,
-                        style: DfText.number(17, color: p.onHero),
-                      ),
-                    ),
-            ),
+          const DfAppLogo(
+            size: 44,
+            radius: 12,
+            highQuality: true,
+            semanticLabel: 'Deep Fitness Mysore',
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -206,13 +179,35 @@ class _HomeHeader extends StatelessWidget {
 }
 
 /// Poster banner card displayed on Home.
-class PosterHero extends StatelessWidget {
+///
+/// An admin upload replaces the built-in card. No upload keeps it.
+class PosterHero extends ConsumerWidget {
   const PosterHero({super.key, this.height = 158});
 
   final double height;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final banner = ref.watch(homeBannerProvider).asData?.value;
+    if (banner != null) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(22),
+        child: SizedBox(
+          height: height,
+          width: double.infinity,
+          child: DfNetworkImage(
+            url: banner,
+            height: height,
+            width: double.infinity,
+            fit: BoxFit.cover,
+          ),
+        ),
+      );
+    }
+    return _builtInCard(context);
+  }
+
+  Widget _builtInCard(BuildContext context) {
     final p = context.df;
     return Container(
       height: height,
@@ -237,11 +232,6 @@ class PosterHero extends StatelessWidget {
             top: -60,
             color: Color(0x59FFC800),
           ),
-          const Positioned(
-            top: 14,
-            right: 14,
-            child: DfAppLogo(size: 30, radius: 8),
-          ),
           Padding(
             padding: const EdgeInsets.all(20),
             child: Column(
@@ -250,10 +240,8 @@ class PosterHero extends StatelessWidget {
               children: [
                 RichText(
                   text: TextSpan(
-                    style: DfText.h1(color: p.onHero).copyWith(
-                      fontSize: 35,
-                      height: 0.92,
-                    ),
+                    style: DfText.h1(color: p.onHero)
+                        .copyWith(fontSize: 35, height: 0.92),
                     children: [
                       const TextSpan(text: 'BETTER HEALTH\n'),
                       TextSpan(
@@ -379,10 +367,9 @@ class _TodayWorkoutSection extends ConsumerWidget {
     void start() {
       if (current.isComplete || lapsed) return openPlan();
       ref.read(selectedPlanIdProvider.notifier).select(current.id);
-      ref.read(activeWorkoutSessionProvider.notifier).ensureStarted(
-            planId: current.id,
-            dayLabel: 'Day $currentDay',
-          );
+      ref
+          .read(activeWorkoutSessionProvider.notifier)
+          .ensureStarted(planId: current.id, dayLabel: 'Day $currentDay');
       context.push('/plan/active');
     }
 
@@ -637,8 +624,9 @@ class _ClassPreviewRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.df;
-    final time =
-        session.startsAt != null ? formatIstTime12(session.startsAt!) : '';
+    final time = session.startsAt != null
+        ? formatIstTime12(session.startsAt!)
+        : '';
     final metaParts = [
       if (time.isNotEmpty) time,
       if (session.instructor.isNotEmpty) session.instructor,
@@ -799,7 +787,8 @@ class _EventsPreviewSection extends StatelessWidget {
                         children: [
                           Text(
                             next.title.toUpperCase(),
-                            style: DfText.h4(color: p.text).copyWith(fontSize: 16),
+                            style: DfText.h4(color: p.text)
+                                .copyWith(fontSize: 16),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -821,7 +810,9 @@ class _EventsPreviewSection extends StatelessWidget {
                       decoration: BoxDecoration(
                         color: going ? p.yellow : p.surfaceRaised,
                         borderRadius: BorderRadius.circular(7),
-                        border: going ? null : Border.all(color: p.borderStrong),
+                        border: going
+                            ? null
+                            : Border.all(color: p.borderStrong),
                       ),
                       child: Text(
                         going ? 'GOING' : 'RSVP',

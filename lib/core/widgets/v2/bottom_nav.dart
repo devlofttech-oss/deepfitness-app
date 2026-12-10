@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:deepfitness/app/v2_theme.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -49,10 +50,23 @@ NavTab navTabForLocation(String location) {
 }
 
 class DfBottomNav extends StatelessWidget {
-  const DfBottomNav({super.key, required this.current, this.onSelect});
+  const DfBottomNav({
+    super.key,
+    required this.current,
+    this.onSelect,
+    this.profilePhotoUrl,
+    this.profileName,
+  });
 
   final NavTab current;
   final ValueChanged<NavTab>? onSelect;
+
+  /// The member's photo, shown on the Profile tab in place of its icon.
+  /// Null or empty falls back to their initial, then the plain icon.
+  final String? profilePhotoUrl;
+
+  /// Used for the letter mark when [profilePhotoUrl] is missing.
+  final String? profileName;
 
   @override
   Widget build(BuildContext context) {
@@ -104,7 +118,16 @@ class DfBottomNav extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(tab.icon, size: 22, color: color),
+              if (tab == NavTab.profile)
+                _ProfileMark(
+                  url: profilePhotoUrl,
+                  name: profileName,
+                  active: active,
+                  ringColor: activeColor,
+                  iconColor: color,
+                )
+              else
+                Icon(tab.icon, size: 22, color: color),
               const SizedBox(height: 5),
               Text(
                 tab.label,
@@ -121,4 +144,85 @@ class DfBottomNav extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The signed-in member on the Profile tab: their photo, else the first
+/// letter of their name, else the plain person icon.
+class _ProfileMark extends StatelessWidget {
+  const _ProfileMark({
+    required this.url,
+    required this.name,
+    required this.active,
+    required this.ringColor,
+    required this.iconColor,
+  });
+
+  final String? url;
+  final String? name;
+  final bool active;
+  final Color ringColor;
+  final Color iconColor;
+
+  static const double _size = 26;
+
+  @override
+  Widget build(BuildContext context) {
+    final photo = url?.trim() ?? '';
+    final initial = _initial(name);
+    final mark = photo.isEmpty
+        ? _fallback(context, initial)
+        : ClipOval(
+            child: CachedNetworkImage(
+              imageUrl: photo,
+              width: _size,
+              height: _size,
+              fit: BoxFit.cover,
+              memCacheWidth: 96,
+              memCacheHeight: 96,
+              fadeInDuration: Duration.zero,
+              placeholder: (_, _) => ColoredBox(color: context.df.purple),
+              errorWidget: (_, _, _) => _fallback(context, initial),
+            ),
+          );
+
+    return Container(
+      width: _size,
+      height: _size,
+      foregroundDecoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: Border.all(
+          color: active ? ringColor : Colors.transparent,
+          width: 1.5,
+        ),
+      ),
+      child: mark,
+    );
+  }
+
+  Widget _fallback(BuildContext context, String initial) {
+    if (initial.isEmpty) {
+      return Icon(Icons.person_outline_rounded, size: 22, color: iconColor);
+    }
+    final p = context.df;
+    return ColoredBox(
+      color: p.purple,
+      child: Center(
+        child: Text(
+          initial,
+          style: TextStyle(
+            color: p.onHero,
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+            height: 1,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+String _initial(String? name) {
+  final trimmed = name?.trim() ?? '';
+  if (trimmed.isEmpty) return '';
+  return trimmed[0].toUpperCase();
 }

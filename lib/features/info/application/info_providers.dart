@@ -8,6 +8,12 @@ final gymInfoProvider = StreamProvider<GymInfo>((ref) {
   return ref.watch(infoRepositoryProvider).watchGymInfo();
 });
 
+/// Picture for the member home card (`config/app.homeBannerUrl`).
+/// Null means the built-in card.
+final homeBannerProvider = StreamProvider<String?>((ref) {
+  return ref.watch(infoRepositoryProvider).watchHomeBanner();
+});
+
 /// Live FAQ entries (`config/faq`) ordered by display priority.
 final faqsProvider = StreamProvider<List<FaqItem>>((ref) {
   return ref.watch(infoRepositoryProvider).watchFaqs();

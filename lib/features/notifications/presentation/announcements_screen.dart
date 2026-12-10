@@ -3,6 +3,7 @@ import 'package:deepfitness/core/models/announcement.dart';
 import 'package:deepfitness/core/models/app_notification.dart';
 import 'package:deepfitness/core/utils/ist_time.dart';
 import 'package:deepfitness/core/widgets/v2/v2_kit.dart';
+import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:deepfitness/features/notifications/data/announcement_repository.dart';
 import 'package:deepfitness/features/notifications/presentation/announcements_controller.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -29,7 +30,8 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
     final announcements = ref.watch(announcementsProvider);
 
     final personalAll = allMine.value ?? const <AppNotification>[];
-    final personalUnread = unreadMine.value ??
+    final personalUnread =
+        unreadMine.value ??
         personalAll.where((n) => n.isUnread).toList(growable: false);
     final broadcast = announcements.value ?? const <Announcement>[];
 
@@ -39,7 +41,8 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
     final rows = _segment == 0
         ? _mergeByTime(personalAll, broadcast)
         : [for (final n in personalUnread) _InboxRow.personal(n)];
-    final isLoading = rows.isEmpty &&
+    final isLoading =
+        rows.isEmpty &&
         (_segment == 0
             ? allMine.isLoading || announcements.isLoading
             : unreadMine.isLoading);
@@ -54,7 +57,15 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
           onPressed: () => context.push('/settings'),
         ),
       ),
-      bottomNav: const DfBottomNav(current: NavTab.home),
+      bottomNav: DfBottomNav(
+        current: NavTab.home,
+        profilePhotoUrl: ref.watch(
+          authControllerProvider.select((a) => a.value?.member?.photoUrl),
+        ),
+        profileName: ref.watch(
+          authControllerProvider.select((a) => a.value?.member?.name),
+        ),
+      ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -115,9 +126,9 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
 /// announcement.
 class _InboxRow {
   const _InboxRow.personal(AppNotification this.notification)
-      : announcement = null;
+    : announcement = null;
   const _InboxRow.broadcast(Announcement this.announcement)
-      : notification = null;
+    : notification = null;
 
   final AppNotification? notification;
   final Announcement? announcement;
@@ -177,7 +188,14 @@ class _NotificationRow extends ConsumerWidget {
     }
     final route = item.route;
     if (route == '/notices' || route == '/notifications') return;
-    const tabRoutes = {'/', '/plan', '/classes', '/reports', '/progress', '/profile'};
+    const tabRoutes = {
+      '/',
+      '/plan',
+      '/classes',
+      '/reports',
+      '/progress',
+      '/profile',
+    };
     if (tabRoutes.contains(route)) {
       context.go(route);
     } else {
@@ -203,9 +221,7 @@ class _NotificationRow extends ConsumerWidget {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(15),
             border: Border.all(
-              color: unread
-                  ? p.purple.withValues(alpha: 0.45)
-                  : p.borderFaint,
+              color: unread ? p.purple.withValues(alpha: 0.45) : p.borderFaint,
             ),
           ),
           child: Row(
@@ -306,9 +322,8 @@ class _AnnouncementRow extends StatelessWidget {
               children: [
                 Text(
                   announcement.title,
-                  style: DfText.label(
-                    color: p.textChipMuted,
-                  ).copyWith(fontWeight: FontWeight.w700),
+                  style: DfText.label(color: p.textChipMuted)
+                      .copyWith(fontWeight: FontWeight.w700),
                 ),
                 if (announcement.body.isNotEmpty) ...[
                   const SizedBox(height: 3),

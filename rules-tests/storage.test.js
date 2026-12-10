@@ -39,6 +39,15 @@ describe('class imagery (classes/)', () => {
     );
   });
 
+  test('an image over 2 MB is rejected', async () => {
+    const over = new Uint8Array(2 * 1024 * 1024 + 1);
+    await assertFails(
+      uploadBytes(ref(storageAs('admin'), 'exercises/ex-1/big.jpg'), over, {
+        contentType: 'image/jpeg',
+      }),
+    );
+  });
+
   test('only images are accepted, even from staff', async () => {
     await assertFails(
       uploadBytes(ref(storageAs('admin'), 'classes/yoga/notes.txt'), png, {
@@ -62,6 +71,41 @@ describe('class imagery (classes/)', () => {
   test('an unknown top-level path is still denied to staff', async () => {
     await assertFails(
       uploadBytes(ref(storageAs('admin'), 'anything/else.png'), png, image),
+    );
+  });
+});
+
+describe('home banner (banners/)', () => {
+  test('staff upload the home banner', async () => {
+    await assertSucceeds(
+      uploadBytes(ref(storageAs('admin'), 'banners/home/card.jpg'), png, image),
+    );
+    await assertSucceeds(
+      uploadBytes(ref(storageAs('trainer'), 'banners/home/card.jpg'), png, image),
+    );
+  });
+
+  test('a member cannot upload one', async () => {
+    await assertFails(
+      uploadBytes(ref(storageAs('member'), 'banners/home/card.jpg'), png, image),
+    );
+  });
+
+  test('an image over 2 MB is rejected', async () => {
+    const over = new Uint8Array(2 * 1024 * 1024 + 1);
+    await assertFails(
+      uploadBytes(ref(storageAs('admin'), 'banners/home/big.jpg'), over, {
+        contentType: 'image/jpeg',
+      }),
+    );
+  });
+
+  test('any signed-in member reads it', async () => {
+    await env.withSecurityRulesDisabled((context) =>
+      uploadBytes(ref(context.storage(), 'banners/home/card.jpg'), png, image),
+    );
+    await assertSucceeds(
+      getBytes(ref(storageAs('member'), 'banners/home/card.jpg')),
     );
   });
 });

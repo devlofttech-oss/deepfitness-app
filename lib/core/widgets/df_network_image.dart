@@ -8,11 +8,16 @@ import 'package:material_ui/material_ui.dart';
 /// The same cache policy as [DfNetworkImage]: the disk cache on a phone,
 /// so a photo already seen still paints offline; the browser's own cache
 /// on web, where the package keeps no disk cache of its own.
-ImageProvider<Object> dfAvatarImageProvider(
-  String url, {
-  int cacheSize = 96,
-}) => kIsWeb
-    ? ResizeImage.resizeIfNeeded(cacheSize, cacheSize, NetworkImage(url))
+ImageProvider<Object> dfAvatarImageProvider(String url, {int cacheSize = 96}) =>
+    kIsWeb
+    ? ResizeImage.resizeIfNeeded(
+        cacheSize,
+        cacheSize,
+        NetworkImage(
+          url,
+          webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
+        ),
+      )
     : CachedNetworkImageProvider(url);
 
 /// A network image with a coloured placeholder and an error icon.
@@ -71,6 +76,10 @@ class DfNetworkImage extends StatelessWidget {
         cacheWidth: cacheDim(width),
         cacheHeight: cacheDim(height),
         fit: fit,
+        // Exercise posters live on Cloudflare R2, which does not send a
+        // CORS header. The byte fetch then fails on the web admin. Falling
+        // back to an <img> still paints the picture.
+        webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
         semanticLabel: semanticLabel,
         loadingBuilder: (context, child, progress) =>
             progress == null ? child : loading,

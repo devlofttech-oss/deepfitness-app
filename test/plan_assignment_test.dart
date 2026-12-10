@@ -295,4 +295,118 @@ void main() {
       expect(doc.containsKey('assignedByName'), isFalse);
     });
   });
+
+  group('editing an assigned plan', () {
+    AssignedPlan assigned(List<PlanExercise> exercises) {
+      return AssignedPlan(
+        base: const BaseFields(id: 'assign-1'),
+        memberId: 'member-1',
+        planId: 'plan-1',
+        title: 'Leg day',
+        exercises: exercises,
+        currentIndex: 1,
+        status: AssignedPlanStatus.active,
+        weeks: 4,
+      );
+    }
+
+    PlanExercise copy(String id, String name) => PlanExercise(
+      exerciseId: id,
+      name: name,
+      sets: 3,
+      reps: 10,
+      note: 'Keep the copy',
+    );
+
+    test('the builder sees the member copy, still tied to the template id', () {
+      final template = templateFromAssignment(
+        assigned([
+          copy('a', 'Squat'),
+          PlanExercise(
+            exerciseId: 'b',
+            name: 'Lunge',
+            sets: 4,
+            reps: 8,
+            note: 'Slow',
+            week: 2,
+            day: 3,
+            dayTitle: 'Quads',
+          ),
+        ]),
+      );
+
+      expect(template.id, 'plan-1');
+      expect(template.title, 'Leg day');
+      expect(template.weeks, 4);
+      expect(template.items.map((item) => item.exerciseId), ['a', 'b']);
+      expect(template.items[1].sets, 4);
+      expect(template.items[1].reps, 8);
+      expect(template.items[1].note, 'Slow');
+      expect(template.items[1].week, 2);
+      expect(template.items[1].day, 3);
+      expect(template.items[1].dayTitle, 'Quads');
+    });
+
+    test(
+      'a renamed library exercise is snapshotted again, in the new order',
+      () {
+        final result = exercisesForAssignmentUpdate(
+          edited: WorkoutPlan(
+            base: const BaseFields(id: 'plan-1'),
+            title: 'Leg day',
+            items: const [
+              PlanItem(exerciseId: 'b', sets: 2, reps: 12),
+              PlanItem(exerciseId: 'a', sets: 5, reps: 5),
+            ],
+          ),
+          library: [
+            exercise('a', 'Back squat', sets: 3, reps: 8),
+            exercise('b', 'Walking lunge'),
+          ],
+          previous: [copy('a', 'Squat'), copy('b', 'Lunge')],
+        );
+
+        expect(result.map((item) => item.exerciseId), ['b', 'a']);
+        expect(result[0].name, 'Walking lunge');
+        expect(result[0].sets, 2);
+        expect(result[1].name, 'Back squat');
+        expect(result[1].sets, 5);
+        expect(result[1].reps, 5);
+      },
+    );
+
+    test('an exercise gone from the library keeps the copy the member has', () {
+      final kept = copy('gone', 'Old move');
+      final result = exercisesForAssignmentUpdate(
+        edited: WorkoutPlan(
+          base: const BaseFields(id: 'plan-1'),
+          title: 'Leg day',
+          items: const [
+            PlanItem(exerciseId: 'gone', sets: 9, reps: 9),
+            PlanItem(exerciseId: 'a'),
+          ],
+        ),
+        library: [exercise('a', 'Squat')],
+        previous: [kept],
+      );
+
+      expect(result.map((item) => item.name), ['Old move', 'Squat']);
+      expect(result.first.sets, 3);
+      expect(result.first.note, 'Keep the copy');
+    });
+
+    test('an exercise in neither the library nor the copy is left out', () {
+      final result = exercisesForAssignmentUpdate(
+        edited: WorkoutPlan(
+          base: const BaseFields(id: 'plan-1'),
+          title: 'Leg day',
+          items: const [PlanItem(exerciseId: 'missing')],
+        ),
+        library: const [],
+        previous: const [],
+      );
+
+      expect(result, isEmpty);
+    });
+  });
 }

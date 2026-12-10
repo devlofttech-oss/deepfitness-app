@@ -17,6 +17,7 @@ import {
   derivePlanLabel,
   isProvisionedAccount,
   nextMemberNumber,
+  parseLoginUpdate,
   parseMemberBodyProfile,
   sameStaffCard,
   staffCardFrom,
@@ -340,6 +341,82 @@ async function deleteAll(query: Query): Promise<number> {
     deleted += page.size;
   }
 }
+
+/**
+ * Lets an admin change a member's sign-in email and/or password.
+ *
+ * Passwords are never stored or returned: Firebase Auth keeps only a hash,
+ * so the admin sees the new password only while setting it. A new password
+ * signs the member out on every device, and by default asks them to choose
+ * their own at next sign-in (`mustChangePassword`).
+ */
+export const updateMemberLogin = onCall(async (request) => {
+  const adminUid = requireRole(request, "admin");
+  const parsed = parseLoginUpdate(request.data);
+  if (!parsed.ok) throw new HttpsError("invalid-argument", parsed.message);
+  const { uid, email, password, requirePasswordChange } = parsed.update;
+
+  if (uid === adminUid) {
+    throw new HttpsError(
+      "failed-precondition",
+      "Change your own sign-in from your account, not from the member list."
+    );
+  }
+
+  const ref = db.collection(Collections.members).doc(uid);
+  const snap = await ref.get();
+  const member = snap.data();
+  if (!snap.exists || !member || member.deletedAt != null) {
+    throw new HttpsError("not-found", "That member no longer exists.");
+  }
+  if (member.role !== "member") {
+    throw new HttpsError(
+      "failed-precondition",
+      "Only member logins can be changed here."
+    );
+  }
+
+  try {
+    await auth.updateUser(uid, {
+      ...(email ? { email } : {}),
+      ...(password ? { password } : {}),
+    });
+  } catch (error) {
+    const code = (error as { code?: string }).code;
+    if (code === "auth/email-already-exists") {
+      throw new HttpsError("already-exists", "Another account already uses that email.");
+    }
+    if (code === "auth/invalid-email") {
+      throw new HttpsError("invalid-argument", "Enter a valid email address.");
+    }
+    if (code === "auth/invalid-password") {
+      throw new HttpsError("invalid-argument", "Choose a password of at least six characters.");
+    }
+    if (code === "auth/user-not-found") {
+      throw new HttpsError("not-found", "This member has no sign-in account.");
+    }
+    throw error;
+  }
+
+  if (password) {
+    // Old sessions end: the member signs in again with the new password.
+    await auth.revokeRefreshTokens(uid);
+  }
+
+  await ref.update({
+    ...(email ? { email } : {}),
+    ...(password ? { mustChangePassword: requirePasswordChange } : {}),
+    updatedBy: adminUid,
+    ...onUpdate(),
+  });
+
+  // Which parts changed, never the values.
+  logger.info(`Login updated for ${uid} by ${adminUid}.`, {
+    email: Boolean(email),
+    password: Boolean(password),
+  });
+  return { updated: true, email: email ?? null };
+});
 
 /**
  * Deletes the caller's own account and personal data, at once.

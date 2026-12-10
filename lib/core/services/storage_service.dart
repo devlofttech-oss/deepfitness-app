@@ -13,6 +13,12 @@ final storageServiceProvider = Provider<StorageService>(
   (ref) => StorageService(ref.watch(firebaseStorageProvider)),
 );
 
+/// Largest compressed image the dashboard may store.
+///
+/// The storage rules use the same ceiling. A phone photo is resized first;
+/// this rejects only what is still over the limit after that.
+const int kMaxContentUploadBytes = 2 * 1024 * 1024;
+
 /// Cloud Storage uploads. Every image is resized here rather than at the
 /// call site, so no screen can skip the step.
 class StorageService {
@@ -20,10 +26,10 @@ class StorageService {
 
   final FirebaseStorage _storage;
 
-  /// Uploads an image for an exercise or an event.
+  /// Uploads an image for an exercise, an event, or a class.
   ///
-  /// Same resize as a profile photo: the storage rules cap these at ten
-  /// megabytes, and a photo straight off a phone can exceed that.
+  /// The bytes stored are a JPEG no wider than 1024 px, and never over
+  /// [kMaxContentUploadBytes]. The original file is not uploaded.
   Future<String> uploadContentImage({
     required String folder,
     required String id,
@@ -31,6 +37,12 @@ class StorageService {
   }) async {
     try {
       final resized = await resizeForUpload(bytes);
+      if (resized.lengthInBytes > kMaxContentUploadBytes) {
+        throw const RepositoryFailure(
+          FailureKind.invalidInput,
+          'That image is still over 2 MB after compression. Choose a smaller picture.',
+        );
+      }
       final ref = _storage.ref(
         '$folder/$id/${DateTime.now().millisecondsSinceEpoch}.jpg',
       );

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:deepfitness/admin/presentation/admin_announcements_screen.dart';
+import 'package:deepfitness/admin/presentation/admin_banner_screen.dart';
 import 'package:deepfitness/admin/presentation/admin_classes_screen.dart';
 import 'package:deepfitness/admin/presentation/admin_events_screen.dart';
 import 'package:deepfitness/admin/presentation/admin_exercises_screen.dart';
@@ -273,6 +274,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/admin/announcements',
             builder: (context, state) => const AdminAnnouncementsScreen(),
+          ),
+          GoRoute(
+            path: '/admin/banner',
+            builder: (context, state) => const AdminBannerScreen(),
           ),
         ],
       ),

@@ -42,12 +42,13 @@ final myNotificationsProvider = StreamProvider<List<AppNotification>>((ref) {
 });
 
 /// Unread inbox rows (`readAt == null`), newest first via the composite index.
-final unreadNotificationsStreamProvider =
-    StreamProvider<List<AppNotification>>((ref) {
-      final memberId = ref.watch(authControllerProvider).value?.member?.id;
-      if (memberId == null) return Stream.value(const []);
-      return ref.watch(announcementRepositoryProvider).watchUnread(memberId);
-    });
+final unreadNotificationsStreamProvider = StreamProvider<List<AppNotification>>(
+  (ref) {
+    final memberId = ref.watch(authControllerProvider).value?.member?.id;
+    if (memberId == null) return Stream.value(const []);
+    return ref.watch(announcementRepositoryProvider).watchUnread(memberId);
+  },
+);
 
 /// Unread count for the bell's badge, from the same unread query the
 /// notifications screen shows, so the two never disagree. Falls back to the
