@@ -145,6 +145,21 @@ void main() {
     await nav('  ');
     expect(find.byIcon(Icons.person_outline_rounded), findsOneWidget);
 
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: DfTheme.dark,
+        home: Scaffold(
+          bottomNavigationBar: DfBottomNav(
+            current: NavTab.profile,
+            onSelect: (_) {},
+            profileName: 'Arjun',
+          ),
+        ),
+      ),
+    );
+    expect(find.text('A'), findsOneWidget);
+    expect(find.byIcon(Icons.person_outline_rounded), findsNothing);
+
     await nav('https://example.test/me.jpg');
     expect(find.byIcon(Icons.person_outline_rounded), findsNothing);
     expect(find.byType(ClipOval), findsOneWidget);

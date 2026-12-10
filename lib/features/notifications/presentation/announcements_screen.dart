@@ -62,6 +62,9 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
         profilePhotoUrl: ref.watch(
           authControllerProvider.select((a) => a.value?.member?.photoUrl),
         ),
+        profileName: ref.watch(
+          authControllerProvider.select((a) => a.value?.member?.name),
+        ),
       ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

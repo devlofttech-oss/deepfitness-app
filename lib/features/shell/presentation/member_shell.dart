@@ -21,6 +21,9 @@ class MemberShell extends ConsumerWidget {
     final photoUrl = ref.watch(
       authControllerProvider.select((a) => a.value?.member?.photoUrl),
     );
+    final profileName = ref.watch(
+      authControllerProvider.select((a) => a.value?.member?.name),
+    );
     final current = navTabForLocation(location);
 
     return Scaffold(
@@ -30,6 +33,7 @@ class MemberShell extends ConsumerWidget {
         current: current,
         onSelect: (tab) => context.go(tab.route),
         profilePhotoUrl: photoUrl,
+        profileName: profileName,
       ),
     );
   }
