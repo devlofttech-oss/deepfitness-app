@@ -54,6 +54,12 @@ service firebase.storage {
       allow write: if isStaff() && isImageUnder(2);
     }
 
+    // The picture on the member home card.
+    match /banners/{allPaths=**} {
+      allow read:  if isSignedIn();
+      allow write: if isStaff() && isImageUnder(2);
+    }
+
     match /{allPaths=**} {
       allow read, write: if false;
     }

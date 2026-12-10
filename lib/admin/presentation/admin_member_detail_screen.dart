@@ -1,12 +1,16 @@
 import 'package:deepfitness/admin/application/admin_controllers.dart';
 import 'package:deepfitness/admin/data/admin_repository.dart';
+import 'package:deepfitness/admin/domain/plan_assignment.dart';
+import 'package:deepfitness/admin/presentation/admin_plans_screen.dart';
 import 'package:deepfitness/admin/presentation/admin_shell.dart';
 import 'package:deepfitness/admin/presentation/admin_ui.dart';
 import 'package:deepfitness/admin/presentation/changed_by.dart';
 import 'package:deepfitness/admin/presentation/edit_member_login_dialog.dart';
 import 'package:deepfitness/core/models/assigned_plan.dart';
 import 'package:deepfitness/core/models/completion_log.dart';
+import 'package:deepfitness/core/models/exercise.dart';
 import 'package:deepfitness/core/models/member.dart';
+import 'package:deepfitness/core/models/workout_plan.dart';
 import 'package:deepfitness/core/utils/units.dart';
 import 'package:deepfitness/core/widgets/df_network_image.dart';
 import 'package:deepfitness/features/auth/application/auth_controller.dart';
@@ -226,19 +230,7 @@ class AdminMemberDetailScreen extends ConsumerWidget {
                   final activityCards = Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      AdminSurfaceCard(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Assigned plans',
-                              style: Theme.of(context).textTheme.titleLarge,
-                            ),
-                            const SizedBox(height: 12),
-                            _Plans(uid: uid),
-                          ],
-                        ),
-                      ),
+                      AdminSurfaceCard(child: _Plans(uid: uid)),
                       const SizedBox(height: 20),
                       AdminSurfaceCard(
                         child: Column(
@@ -452,42 +444,303 @@ class _Plans extends ConsumerWidget {
 
   final String uid;
 
+  void _snack(BuildContext context, String message) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  /// The library the snapshot is built from. Null when it is not ready,
+  /// after telling the admin why.
+  List<Exercise>? _library(BuildContext context, WidgetRef ref) {
+    final state = ref.read(adminExercisesProvider);
+    final library = state.value;
+    if (library != null && library.isNotEmpty) return library;
+    _snack(
+      context,
+      state.isLoading
+          ? 'Exercise library is still loading.'
+          : 'The exercise library is empty, so this plan cannot be saved.',
+    );
+    return null;
+  }
+
+  Future<void> _assign(BuildContext context, WidgetRef ref) async {
+    final state = ref.read(adminPlansProvider);
+    if (state.isLoading && (state.value ?? const <WorkoutPlan>[]).isEmpty) {
+      _snack(context, 'Workout plans are still loading.');
+      return;
+    }
+    final picked = await showDialog<WorkoutPlan>(
+      context: context,
+      builder: (context) => const _PickPlanDialog(),
+    );
+    if (picked == null || !context.mounted) return;
+    final library = _library(context, ref);
+    if (library == null) return;
+
+    final saved = await ref
+        .read(adminActionProvider.notifier)
+        .run(
+          (repository) => repository.assignPlan(
+            plan: picked,
+            library: library,
+            memberIds: [uid],
+            authorId: ref.read(adminAuthorIdProvider),
+          ),
+          refresh: [_memberPlansProvider(uid)],
+        );
+    if (!context.mounted) return;
+    _snack(
+      context,
+      saved
+          ? 'Assigned. The member sees it on their home screen.'
+          : 'Could not assign that plan.',
+    );
+  }
+
+  Future<void> _edit(
+    BuildContext context,
+    WidgetRef ref,
+    AssignedPlan plan,
+  ) async {
+    final library = _library(context, ref);
+    if (library == null) return;
+    final draft = await showDialog<WorkoutPlan>(
+      context: context,
+      builder: (context) => PlanBuilderDialog(
+        existing: templateFromAssignment(plan),
+        library: library,
+        dialogTitle: "Edit this member's plan",
+      ),
+    );
+    if (draft == null || !context.mounted) return;
+
+    final saved = await ref
+        .read(adminActionProvider.notifier)
+        .run(
+          (repository) => repository.updateAssignedPlan(
+            current: plan,
+            edited: draft,
+            library: library,
+          ),
+          refresh: [_memberPlansProvider(uid)],
+        );
+    if (!context.mounted) return;
+    _snack(
+      context,
+      saved
+          ? 'Plan updated. Their place in it is kept.'
+          : 'Could not update that plan.',
+    );
+  }
+
+  Future<void> _updateFromTemplate(
+    BuildContext context,
+    WidgetRef ref,
+    AssignedPlan plan,
+  ) async {
+    final state = ref.read(adminPlansProvider);
+    final templates = state.value ?? const <WorkoutPlan>[];
+    if (state.isLoading && templates.isEmpty) {
+      _snack(context, 'Workout plans are still loading.');
+      return;
+    }
+    final match = templates
+        .where((item) => item.id == plan.planId && plan.planId.isNotEmpty)
+        .firstOrNull;
+    if (match == null) {
+      final more = ref.read(adminPlansProvider.notifier).hasMore;
+      _snack(
+        context,
+        more
+            ? 'That template is not in the plans loaded so far. Open Plans and load the rest, or use Edit.'
+            : "That template is gone. Use Edit to change this member's copy.",
+      );
+      return;
+    }
+    final library = _library(context, ref);
+    if (library == null || !context.mounted) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Update from template?'),
+        content: Text(
+          'Replace "${plan.title}" with the latest "${match.title}"? '
+          'This member starts again at the first exercise.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Update'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+
+    final saved = await ref
+        .read(adminActionProvider.notifier)
+        .run(
+          (repository) => repository.updateAssignedPlan(
+            current: plan,
+            edited: match,
+            library: library,
+            resetProgress: true,
+          ),
+          refresh: [_memberPlansProvider(uid)],
+        );
+    if (!context.mounted) return;
+    _snack(
+      context,
+      saved
+          ? 'Updated from the template. They start at the first exercise.'
+          : 'Could not update that plan.',
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final plans = ref.watch(_memberPlansProvider(uid));
+    // Loaded here so assign and edit have the library and templates ready.
+    ref.watch(adminExercisesProvider);
+    ref.watch(adminPlansProvider);
     final palette = AdminPalette.of(context);
 
-    return plans.when(
-      loading: () => const LinearProgressIndicator(),
-      error: (_, _) => const Text('Could not load the plans.'),
-      data: (list) => list.isEmpty
-          ? Text(
-              'No plans assigned.',
-              style: Theme.of(context).textTheme.bodyMedium
-                  ?.copyWith(color: palette.muted),
-            )
-          : Column(
-              children: [
-                for (var i = 0; i < list.length; i++) ...[
-                  if (i > 0) Container(height: 1, color: palette.border),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(
-                      list[i].title,
-                      style: Theme.of(context).textTheme.bodyMedium
-                          ?.copyWith(fontWeight: FontWeight.w600),
-                    ),
-                    subtitle: Text(
-                      '${list[i].status.name} · exercise '
-                      '${(list[i].currentIndex + 1).clamp(1, list[i].exercises.length.clamp(1, 1 << 31))}'
-                      ' of ${list[i].exercises.length}',
-                      style: Theme.of(context).textTheme.bodySmall
-                          ?.copyWith(color: palette.muted),
-                    ),
-                  ),
-                ],
-              ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Assigned plans',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
             ),
+            AdminActionButton(
+              label: 'Assign plan',
+              icon: Icons.playlist_add_outlined,
+              tone: AdminButtonTone.accent,
+              onPressed: () => _assign(context, ref),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        plans.when(
+          loading: () => const LinearProgressIndicator(),
+          error: (_, _) => const Text('Could not load the plans.'),
+          data: (list) => list.isEmpty
+              ? Text(
+                  'No plans assigned.',
+                  style: Theme.of(context).textTheme.bodyMedium
+                      ?.copyWith(color: palette.muted),
+                )
+              : Column(
+                  children: [
+                    for (var i = 0; i < list.length; i++) ...[
+                      if (i > 0) Container(height: 1, color: palette.border),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              list[i].title,
+                              style: Theme.of(context).textTheme.bodyMedium
+                                  ?.copyWith(fontWeight: FontWeight.w600),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '${list[i].status.name} · exercise '
+                              '${(list[i].currentIndex + 1).clamp(1, list[i].exercises.length.clamp(1, 1 << 31))}'
+                              ' of ${list[i].exercises.length}',
+                              style: Theme.of(context).textTheme.bodySmall
+                                  ?.copyWith(color: palette.muted),
+                            ),
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                AdminActionButton(
+                                  label: 'Edit',
+                                  icon: Icons.edit_outlined,
+                                  onPressed: () => _edit(context, ref, list[i]),
+                                ),
+                                AdminActionButton(
+                                  label: 'Update from template',
+                                  icon: Icons.update,
+                                  onPressed: () => _updateFromTemplate(
+                                    context,
+                                    ref,
+                                    list[i],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Picks one workout template to assign to the member already on screen.
+class _PickPlanDialog extends ConsumerWidget {
+  const _PickPlanDialog();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final plans = ref.watch(adminPlansProvider);
+
+    return AlertDialog(
+      title: const Text('Assign a plan'),
+      content: SizedBox(
+        width: 420,
+        height: 420,
+        child: plans.when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (_, _) => const Text('Could not load plans.'),
+          data: (list) => list.isEmpty
+              ? const Text('No plans yet. Create one under Plans first.')
+              : ListView.builder(
+                  itemCount: list.length + 1,
+                  itemBuilder: (context, index) {
+                    if (index == list.length) {
+                      return LoadMoreRow(
+                        hasMore: ref.read(adminPlansProvider.notifier).hasMore,
+                        onTap: () =>
+                            ref.read(adminPlansProvider.notifier).loadMore(),
+                      );
+                    }
+                    final plan = list[index];
+                    return ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(plan.title),
+                      subtitle: Text('${plan.exerciseRefs.length} exercises'),
+                      onTap: () => Navigator.of(context).pop(plan),
+                    );
+                  },
+                ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+      ],
     );
   }
 }

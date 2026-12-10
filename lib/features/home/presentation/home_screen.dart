@@ -8,6 +8,8 @@ import 'package:deepfitness/core/models/member_stats.dart';
 import 'package:deepfitness/core/utils/ist_time.dart';
 import 'package:deepfitness/core/utils/units.dart';
 import 'package:deepfitness/core/widgets/df_chrome.dart';
+import 'package:deepfitness/core/widgets/df_network_image.dart';
+import 'package:deepfitness/features/info/application/info_providers.dart';
 import 'package:deepfitness/core/widgets/v2/v2_kit.dart';
 import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:deepfitness/features/events/presentation/events_controller.dart';
@@ -177,13 +179,35 @@ class _HomeHeader extends StatelessWidget {
 }
 
 /// Poster banner card displayed on Home.
-class PosterHero extends StatelessWidget {
+///
+/// An admin upload replaces the built-in card. No upload keeps it.
+class PosterHero extends ConsumerWidget {
   const PosterHero({super.key, this.height = 158});
 
   final double height;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final banner = ref.watch(homeBannerProvider).asData?.value;
+    if (banner != null) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(22),
+        child: SizedBox(
+          height: height,
+          width: double.infinity,
+          child: DfNetworkImage(
+            url: banner,
+            height: height,
+            width: double.infinity,
+            fit: BoxFit.cover,
+          ),
+        ),
+      );
+    }
+    return _builtInCard(context);
+  }
+
+  Widget _builtInCard(BuildContext context) {
     final p = context.df;
     return Container(
       height: height,

@@ -75,6 +75,41 @@ describe('class imagery (classes/)', () => {
   });
 });
 
+describe('home banner (banners/)', () => {
+  test('staff upload the home banner', async () => {
+    await assertSucceeds(
+      uploadBytes(ref(storageAs('admin'), 'banners/home/card.jpg'), png, image),
+    );
+    await assertSucceeds(
+      uploadBytes(ref(storageAs('trainer'), 'banners/home/card.jpg'), png, image),
+    );
+  });
+
+  test('a member cannot upload one', async () => {
+    await assertFails(
+      uploadBytes(ref(storageAs('member'), 'banners/home/card.jpg'), png, image),
+    );
+  });
+
+  test('an image over 2 MB is rejected', async () => {
+    const over = new Uint8Array(2 * 1024 * 1024 + 1);
+    await assertFails(
+      uploadBytes(ref(storageAs('admin'), 'banners/home/big.jpg'), over, {
+        contentType: 'image/jpeg',
+      }),
+    );
+  });
+
+  test('any signed-in member reads it', async () => {
+    await env.withSecurityRulesDisabled((context) =>
+      uploadBytes(ref(context.storage(), 'banners/home/card.jpg'), png, image),
+    );
+    await assertSucceeds(
+      getBytes(ref(storageAs('member'), 'banners/home/card.jpg')),
+    );
+  });
+});
+
 describe('private progress photos (members/{uid}/progress/)', () => {
   test('owner can upload, read, and delete their own progress photo', async () => {
     const ownerRef = ref(storageAs('member', 'member-1'), 'members/member-1/progress/p1.png');

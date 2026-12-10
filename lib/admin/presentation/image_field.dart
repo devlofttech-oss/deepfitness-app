@@ -21,7 +21,8 @@ class ImageField extends ConsumerStatefulWidget {
     required this.onUploaded,
   });
 
-  /// Storage folder, matching the rules: `exercises` or `events`.
+  /// Storage folder, matching the rules: `exercises`, `events`, `classes`,
+  /// or `banners`.
   final String folder;
 
   /// Document id, or anything stable for a record not yet saved.

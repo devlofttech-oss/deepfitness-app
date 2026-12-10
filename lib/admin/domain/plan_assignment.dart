@@ -8,6 +8,54 @@ import 'package:deepfitness/core/models/workout_plan.dart';
 /// under Firestore's 500-write limit.
 const int kMaxAssignMembers = 100;
 
+/// The template shape of a plan already assigned, so the plan builder can
+/// edit that member's copy. The id stays the original template id.
+WorkoutPlan templateFromAssignment(AssignedPlan plan) {
+  return WorkoutPlan(
+    base: BaseFields(id: plan.planId),
+    title: plan.title,
+    weeks: plan.weeks,
+    items: [
+      for (final exercise in plan.exercises)
+        PlanItem(
+          exerciseId: exercise.exerciseId,
+          sets: exercise.sets,
+          reps: exercise.reps,
+          note: exercise.note,
+          week: exercise.week,
+          day: exercise.day,
+          dayTitle: exercise.dayTitle,
+          targetWeightKg: exercise.targetWeightKg,
+          restSeconds: exercise.restSeconds,
+          setTargets: exercise.setTargets,
+        ),
+    ],
+  );
+}
+
+/// Exercises to store when an assigned plan is edited.
+///
+/// Library exercises are snapshotted again so a renamed move picks up its
+/// new name. An exercise the builder still lists, but that has since left
+/// the library, keeps the copy the member already has.
+List<PlanExercise> exercisesForAssignmentUpdate({
+  required WorkoutPlan edited,
+  required List<Exercise> library,
+  required List<PlanExercise> previous,
+}) {
+  final byId = {for (final exercise in library) exercise.id: exercise};
+  final previousById = {
+    for (final exercise in previous) exercise.exerciseId: exercise,
+  };
+  return [
+    for (final item in edited.items)
+      if (byId[item.exerciseId] case final exercise?)
+        PlanExercise.snapshot(exercise, item: item)
+      else
+        ?previousById[item.exerciseId],
+  ];
+}
+
 /// Turns a plan template plus the library into the snapshot stored on an
 /// assignment.
 ///

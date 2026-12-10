@@ -430,6 +430,60 @@ class AdminRepository extends BaseRepository {
     });
   }
 
+  /// Writes a new exercise list onto a plan this member already has.
+  ///
+  /// [resetProgress] sends them back to the first exercise. An edit that
+  /// only changes sets or order keeps their place, clamped to the new list.
+  Future<void> updateAssignedPlan({
+    required AssignedPlan current,
+    required WorkoutPlan edited,
+    required List<Exercise> library,
+    bool resetProgress = false,
+  }) {
+    return guard(() async {
+      final exercises = exercisesForAssignmentUpdate(
+        edited: edited,
+        library: library,
+        previous: current.exercises,
+      );
+      if (exercises.isEmpty) {
+        throw const RepositoryFailure(
+          FailureKind.invalidInput,
+          'That plan has no exercises left to save.',
+        );
+      }
+      final index = resetProgress
+          ? 0
+          : current.currentIndex.clamp(0, exercises.length).toInt();
+      await firestore
+          .collection(Collections.assignedPlans)
+          .doc(current.id)
+          .update({
+            'title': edited.title.trim().isEmpty
+                ? current.title
+                : edited.title.trim(),
+            'weeks': edited.weeks < 1 ? 1 : edited.weeks,
+            'exercises': [
+              for (final exercise in exercises) exercise.toMap(),
+            ],
+            'currentIndex': index,
+            ...BaseFields.onUpdate(by: _by),
+          });
+    });
+  }
+
+  /// The picture on the member home card. Empty removes it and the app
+  /// shows the built-in card again. Merged so the rest of `config/app` stays.
+  Future<void> saveHomeBanner(String? url) {
+    return guard(() async {
+      final trimmed = url?.trim() ?? '';
+      await firestore.collection(Collections.config).doc('app').set({
+        'homeBannerUrl': trimmed.isEmpty ? FieldValue.delete() : trimmed,
+        ...BaseFields.onUpdate(by: _by),
+      }, SetOptions(merge: true));
+    });
+  }
+
   // ----------------------------------------------------------------- events
 
   /// Creates or edits an event.
