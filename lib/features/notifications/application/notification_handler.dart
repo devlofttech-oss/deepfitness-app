@@ -127,9 +127,7 @@ class NotificationHandler {
       'booking_promoted' ||
       'booking_confirmed' ||
       'session_cancelled' => '/classes',
-      'event_reminder' ||
-      'event_updated' ||
-      'event_filling_up' => '/events',
+      'event_reminder' || 'event_updated' || 'event_filling_up' => '/events',
       'membership_lapsed' => '/renew',
       'plan_assigned' || 'inactivity' => '/plan',
       'membership_expiry' => '/membership-card',

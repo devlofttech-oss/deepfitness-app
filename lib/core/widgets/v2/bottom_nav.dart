@@ -1,4 +1,5 @@
 import 'package:deepfitness/app/v2_theme.dart';
+import 'package:deepfitness/core/widgets/df_network_image.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -49,10 +50,19 @@ NavTab navTabForLocation(String location) {
 }
 
 class DfBottomNav extends StatelessWidget {
-  const DfBottomNav({super.key, required this.current, this.onSelect});
+  const DfBottomNav({
+    super.key,
+    required this.current,
+    this.onSelect,
+    this.profilePhotoUrl,
+  });
 
   final NavTab current;
   final ValueChanged<NavTab>? onSelect;
+
+  /// The member's photo, shown on the Profile tab in place of its icon.
+  /// Null or empty keeps the icon.
+  final String? profilePhotoUrl;
 
   @override
   Widget build(BuildContext context) {
@@ -104,7 +114,16 @@ class DfBottomNav extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(tab.icon, size: 22, color: color),
+              if (tab == NavTab.profile &&
+                  (profilePhotoUrl?.trim().isNotEmpty ?? false))
+                _ProfilePhoto(
+                  url: profilePhotoUrl!.trim(),
+                  active: active,
+                  ringColor: activeColor,
+                  fallback: Icon(tab.icon, size: 22, color: color),
+                )
+              else
+                Icon(tab.icon, size: 22, color: color),
               const SizedBox(height: 5),
               Text(
                 tab.label,
@@ -117,6 +136,45 @@ class DfBottomNav extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The member's photo in a small circle, ringed when the tab is active;
+/// [fallback] (the plain icon) if it fails to load.
+class _ProfilePhoto extends StatelessWidget {
+  const _ProfilePhoto({
+    required this.url,
+    required this.active,
+    required this.ringColor,
+    required this.fallback,
+  });
+
+  final String url;
+  final bool active;
+  final Color ringColor;
+  final Widget fallback;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 24,
+      height: 24,
+      padding: const EdgeInsets.all(1.5),
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: Border.all(
+          color: active ? ringColor : Colors.transparent,
+          width: 1.5,
+        ),
+      ),
+      child: ClipOval(
+        child: Image(
+          image: dfAvatarImageProvider(url, cacheSize: 72),
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) => fallback,
         ),
       ),
     );

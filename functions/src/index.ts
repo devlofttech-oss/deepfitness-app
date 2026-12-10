@@ -10,6 +10,7 @@ export {
   setUserRole,
   createMember,
   deleteOwnAccount,
+  updateMemberLogin,
 } from "./members";
 export { sendAnnouncement } from "./announcements";
 export {

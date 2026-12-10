@@ -8,6 +8,7 @@ import {
   isProvisionedAccount,
   leaderboardDisplayName,
   nextMemberNumber,
+  parseLoginUpdate,
   parseMemberBodyProfile,
   planMemberBackfill,
   planStaffDirectoryBackfill,
@@ -202,4 +203,32 @@ test("trainer link changes nothing when it would not be true or new", () => {
   assert.equal(trainerLinkFrom({ coachId: "coach-1" }, coach, { role: "trainer", deletedAt: null }), null);
   // No one to link to.
   assert.equal(trainerLinkFrom({}, coach, member), null);
+});
+
+test("login update accepts an email, a password, or both", () => {
+  assert.deepEqual(parseLoginUpdate({ uid: "m1", email: "  Meera@Example.COM " }), {
+    ok: true,
+    update: { uid: "m1", email: "meera@example.com", requirePasswordChange: false },
+  });
+  assert.deepEqual(parseLoginUpdate({ uid: "m1", password: "secret1" }), {
+    ok: true,
+    update: { uid: "m1", password: "secret1", requirePasswordChange: true },
+  });
+  assert.deepEqual(
+    parseLoginUpdate({ uid: "m1", email: "a@b.co", password: "secret1", requirePasswordChange: false }),
+    { ok: true, update: { uid: "m1", email: "a@b.co", password: "secret1", requirePasswordChange: false } }
+  );
+});
+
+test("login update refuses empty, bad or missing values", () => {
+  const msg = (raw: unknown) => {
+    const r = parseLoginUpdate(raw);
+    return r.ok ? null : r.message;
+  };
+  assert.equal(msg({ email: "a@b.co" }), "Pick a member.");
+  assert.equal(msg({ uid: "m1" }), "Change the email, the password, or both.");
+  assert.equal(msg({ uid: "m1", email: " ", password: "" }), "Change the email, the password, or both.");
+  assert.equal(msg({ uid: "m1", email: "not-an-email" }), "Enter a valid email address.");
+  assert.equal(msg({ uid: "m1", password: "12345" }), "Choose a password of at least six characters.");
+  assert.equal(msg({ uid: "m1", password: "x".repeat(129) }), "That password is too long.");
 });

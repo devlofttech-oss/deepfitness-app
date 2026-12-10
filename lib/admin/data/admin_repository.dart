@@ -135,6 +135,36 @@ class AdminRepository extends BaseRepository {
     }
   }
 
+  /// Changes a member's sign-in email and/or password through
+  /// `updateMemberLogin` (admins only). Blank values keep the current one.
+  ///
+  /// The password goes to Firebase Auth, which keeps only a hash: nothing
+  /// stores it, so the caller shows it once and then it is gone. A new
+  /// password signs the member out everywhere and, with
+  /// [requirePasswordChange], asks them to choose their own next sign-in.
+  Future<void> updateMemberLogin({
+    required String uid,
+    String? email,
+    String? password,
+    bool requirePasswordChange = true,
+  }) async {
+    final newEmail = email?.trim() ?? '';
+    final newPassword = password ?? '';
+    try {
+      await _functions.httpsCallable('updateMemberLogin').call<Object?>({
+        'uid': uid,
+        if (newEmail.isNotEmpty) 'email': newEmail,
+        if (newPassword.isNotEmpty) 'password': newPassword,
+        'requirePasswordChange': requirePasswordChange,
+      });
+    } on FirebaseFunctionsException catch (error) {
+      throw failureFromFunctions(
+        error,
+        fallback: 'Could not update the login.',
+      );
+    }
+  }
+
   /// The member roll, newest first.
   Future<Page<Member>> members({
     int limit = 25,

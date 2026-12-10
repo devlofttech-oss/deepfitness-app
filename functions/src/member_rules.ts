@@ -372,3 +372,62 @@ export function trainerLinkFrom(
   }
   return { trainerId: coachId, trainerName };
 }
+
+export interface LoginUpdate {
+  uid: string;
+  /** New sign-in email, trimmed and lower-cased; absent keeps the current. */
+  email?: string;
+  /** New password; absent keeps the current. Never stored or logged. */
+  password?: string;
+  /** Send the member to "choose your own password" at next sign-in. */
+  requirePasswordChange: boolean;
+}
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/**
+ * Validates an admin's `updateMemberLogin` request. At least one of email
+ * or password must change. Passwords follow `createMember`: six characters
+ * at least (Firebase's own floor), 128 at most.
+ */
+export function parseLoginUpdate(
+  raw: unknown
+): { ok: true; update: LoginUpdate } | { ok: false; message: string } {
+  const data = (raw ?? {}) as Record<string, unknown>;
+  const uid = typeof data.uid === "string" ? data.uid.trim() : "";
+  if (!uid) return { ok: false, message: "Pick a member." };
+
+  let email: string | undefined;
+  if (data.email != null && String(data.email).trim() !== "") {
+    email = String(data.email).trim().toLowerCase();
+    if (!EMAIL_PATTERN.test(email)) {
+      return { ok: false, message: "Enter a valid email address." };
+    }
+  }
+
+  let password: string | undefined;
+  if (data.password != null && String(data.password) !== "") {
+    password = String(data.password);
+    if (password.length < 6) {
+      return { ok: false, message: "Choose a password of at least six characters." };
+    }
+    if (password.length > 128) {
+      return { ok: false, message: "That password is too long." };
+    }
+  }
+
+  if (!email && !password) {
+    return { ok: false, message: "Change the email, the password, or both." };
+  }
+
+  return {
+    ok: true,
+    update: {
+      uid,
+      ...(email ? { email } : {}),
+      ...(password ? { password } : {}),
+      requirePasswordChange:
+        password != null && data.requirePasswordChange !== false,
+    },
+  };
+}

@@ -3,11 +3,13 @@ import 'package:deepfitness/admin/data/admin_repository.dart';
 import 'package:deepfitness/admin/presentation/admin_shell.dart';
 import 'package:deepfitness/admin/presentation/admin_ui.dart';
 import 'package:deepfitness/admin/presentation/changed_by.dart';
+import 'package:deepfitness/admin/presentation/edit_member_login_dialog.dart';
 import 'package:deepfitness/core/models/assigned_plan.dart';
 import 'package:deepfitness/core/models/completion_log.dart';
 import 'package:deepfitness/core/models/member.dart';
 import 'package:deepfitness/core/utils/units.dart';
 import 'package:deepfitness/core/widgets/df_network_image.dart';
+import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:deepfitness/features/workout_report/domain/report_range.dart';
 import 'package:deepfitness/features/workout_report/domain/workout_report.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -158,6 +160,22 @@ class AdminMemberDetailScreen extends ConsumerWidget {
     );
   }
 
+  Future<void> _editLogin(
+    BuildContext context,
+    WidgetRef ref,
+    Member member,
+  ) async {
+    final saved = await showEditMemberLoginDialog(
+      context,
+      uid: member.id,
+      name: member.name,
+      currentEmail: member.email ?? '',
+    );
+    if (!saved) return;
+    ref.invalidate(_memberProvider(uid));
+    ref.invalidate(adminMembersProvider);
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final member = ref.watch(_memberProvider(uid));
@@ -170,6 +188,11 @@ class AdminMemberDetailScreen extends ConsumerWidget {
           return const Center(child: Text('That member no longer exists.'));
         }
         final memberName = data.name.isEmpty ? 'Unnamed member' : data.name;
+        final session = ref.watch(authControllerProvider).value;
+        final canEditLogin =
+            session?.role == UserRole.admin &&
+            data.role == UserRole.member &&
+            session?.member?.id != data.id;
         return ListView(
           padding: const EdgeInsets.only(bottom: 32),
           children: [
@@ -195,6 +218,9 @@ class AdminMemberDetailScreen extends ConsumerWidget {
                     onMembership: () => _editMembership(context, ref, data),
                     onRole: ref.watch(isAdminProvider)
                         ? (role) => _changeRole(context, ref, data, role)
+                        : null,
+                    onLogin: canEditLogin
+                        ? () => _editLogin(context, ref, data)
                         : null,
                   );
                   final activityCards = Column(
@@ -267,6 +293,7 @@ class _DetailsCard extends StatelessWidget {
     required this.member,
     required this.onMembership,
     this.onRole,
+    this.onLogin,
   });
 
   final Member member;
@@ -274,6 +301,10 @@ class _DetailsCard extends StatelessWidget {
 
   /// Null hides the role picker: only an admin may change a role.
   final ValueChanged<UserRole>? onRole;
+
+  /// Null hides login editing: admins only, and only for a member account
+  /// that is not the signed-in admin.
+  final VoidCallback? onLogin;
 
   @override
   Widget build(BuildContext context) {
@@ -402,6 +433,14 @@ class _DetailsCard extends StatelessWidget {
             icon: const Icon(Icons.event_repeat_outlined, size: 18),
             label: const Text('Update membership'),
           ),
+          if (onLogin != null) ...[
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: onLogin,
+              icon: const Icon(Icons.key_outlined, size: 18),
+              label: const Text('Edit login'),
+            ),
+          ],
         ],
       ),
     );
