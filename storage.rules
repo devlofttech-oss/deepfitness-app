@@ -28,15 +28,16 @@ service firebase.storage {
     }
 
     // Exercise and event imagery, shown to every signed-in member and
-    // written only from the dashboard.
+    // written only from the dashboard. Two megabytes is the same cap the
+    // app enforces after it compresses the picture.
     match /exercises/{allPaths=**} {
       allow read:  if isSignedIn();
-      allow write: if isStaff() && isImageUnder(10);
+      allow write: if isStaff() && isImageUnder(2);
     }
 
     match /events/{allPaths=**} {
       allow read:  if isSignedIn();
-      allow write: if isStaff() && isImageUnder(10);
+      allow write: if isStaff() && isImageUnder(2);
     }
 
     // Progress photos are strictly private to the owning member; staff cannot
@@ -50,7 +51,7 @@ service firebase.storage {
 
     match /classes/{allPaths=**} {
       allow read:  if isSignedIn();
-      allow write: if isStaff() && isImageUnder(10);
+      allow write: if isStaff() && isImageUnder(2);
     }
 
     match /{allPaths=**} {

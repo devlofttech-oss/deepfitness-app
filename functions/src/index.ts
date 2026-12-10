@@ -13,6 +13,7 @@ export {
   updateMemberLogin,
 } from "./members";
 export { sendAnnouncement } from "./announcements";
+export { uploadExerciseMedia } from "./exercise_media";
 export {
   bookSession,
   cancelBooking,

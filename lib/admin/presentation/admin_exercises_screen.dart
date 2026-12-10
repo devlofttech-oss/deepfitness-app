@@ -4,7 +4,7 @@ import 'package:deepfitness/admin/data/admin_repository.dart';
 import 'package:deepfitness/admin/presentation/admin_shell.dart';
 import 'package:deepfitness/admin/presentation/admin_ui.dart';
 import 'package:deepfitness/admin/presentation/deleted_items_dialog.dart';
-import 'package:deepfitness/admin/presentation/image_field.dart';
+import 'package:deepfitness/admin/presentation/exercise_cloud_field.dart';
 import 'package:deepfitness/core/models/base_fields.dart';
 import 'package:deepfitness/core/models/exercise.dart';
 import 'package:deepfitness/core/models/muscle_group.dart';
@@ -329,6 +329,8 @@ class _ExerciseDialogState extends State<_ExerciseDialog> {
     text: '${widget.existing?.defaultReps ?? 10}',
   );
   late List<String> _photoUrls = [...?widget.existing?.photoUrls];
+  late String? _posterUrl = widget.existing?.posterUrl;
+  late String? _videoUrl = widget.existing?.videoUrl;
 
   @override
   void dispose() {
@@ -349,15 +351,14 @@ class _ExerciseDialogState extends State<_ExerciseDialog> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              ImageField(
-                folder: 'exercises',
-                id: widget.existing?.id ?? '',
-                initialUrl: _photoUrls.isEmpty
-                    ? widget.existing?.posterUrl
-                    : _photoUrls.first,
-                // One image is what the member's plan shows, so a new
-                // upload replaces rather than appends.
-                onUploaded: (url) => setState(() => _photoUrls = [url]),
+              ExerciseCloudField(
+                imageUrl: _photoUrls.isEmpty ? _posterUrl : _photoUrls.first,
+                hasVideo: _videoUrl != null && _videoUrl!.isNotEmpty,
+                onPoster: (url) => setState(() {
+                  _posterUrl = url;
+                  _photoUrls = [url];
+                }),
+                onVideo: (url) => setState(() => _videoUrl = url),
               ),
               const SizedBox(height: 12),
               TextField(
@@ -433,12 +434,8 @@ class _ExerciseDialogState extends State<_ExerciseDialog> {
                 description: _description.text.trim(),
                 muscleGroup: _muscleGroup,
                 photoUrls: _photoUrls,
-                // Carried straight through. The dashboard does not edit
-                // these — they come from the animation pack import — and a
-                // save writes the whole document, so dropping them here
-                // would silently clear the demonstration.
-                videoUrl: widget.existing?.videoUrl,
-                posterUrl: widget.existing?.posterUrl,
+                videoUrl: _videoUrl,
+                posterUrl: _posterUrl,
                 defaultSets: int.tryParse(_sets.text) ?? 3,
                 defaultReps: int.tryParse(_reps.text) ?? 10,
               ),

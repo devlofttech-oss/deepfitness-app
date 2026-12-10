@@ -39,6 +39,15 @@ describe('class imagery (classes/)', () => {
     );
   });
 
+  test('an image over 2 MB is rejected', async () => {
+    const over = new Uint8Array(2 * 1024 * 1024 + 1);
+    await assertFails(
+      uploadBytes(ref(storageAs('admin'), 'exercises/ex-1/big.jpg'), over, {
+        contentType: 'image/jpeg',
+      }),
+    );
+  });
+
   test('only images are accepted, even from staff', async () => {
     await assertFails(
       uploadBytes(ref(storageAs('admin'), 'classes/yoga/notes.txt'), png, {

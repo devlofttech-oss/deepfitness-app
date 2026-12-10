@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:deepfitness/admin/domain/plan_assignment.dart';
@@ -269,6 +272,36 @@ class AdminRepository extends BaseRepository {
       limit: limit,
       startAfter: startAfter,
     );
+  }
+
+  /// Puts a compressed photo and/or an MP4 into the Cloudflare R2 folders
+  /// the animation pack already uses. Returns the public URLs to save on
+  /// the exercise.
+  Future<ExerciseMediaUpload> uploadExerciseMedia({
+    Uint8List? imageJpeg,
+    Uint8List? videoMp4,
+  }) async {
+    try {
+      final result = await _functions
+          .httpsCallable('uploadExerciseMedia')
+          .call<Object?>({
+            if (imageJpeg != null) 'imageBase64': base64Encode(imageJpeg),
+            if (videoMp4 != null) 'videoBase64': base64Encode(videoMp4),
+          });
+      final data = result.data;
+      final map = data is Map ? data : const <Object?, Object?>{};
+      final poster = (map['posterUrl'] ?? '').toString();
+      final video = (map['videoUrl'] ?? '').toString();
+      return ExerciseMediaUpload(
+        posterUrl: poster.isEmpty ? null : poster,
+        videoUrl: video.isEmpty ? null : video,
+      );
+    } on FirebaseFunctionsException catch (error) {
+      throw failureFromFunctions(
+        error,
+        fallback: 'Could not store that exercise file.',
+      );
+    }
   }
 
   Future<void> saveExercise(Exercise exercise, {required String authorId}) {
@@ -917,6 +950,14 @@ extension SentNotices on AdminRepository {
       ];
     });
   }
+}
+
+/// Public Cloudflare URLs for one admin exercise upload.
+class ExerciseMediaUpload {
+  const ExerciseMediaUpload({this.posterUrl, this.videoUrl});
+
+  final String? posterUrl;
+  final String? videoUrl;
 }
 
 /// Result returned when staff provisions a new member login.
