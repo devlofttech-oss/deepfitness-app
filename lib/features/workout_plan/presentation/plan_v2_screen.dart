@@ -86,7 +86,13 @@ class _PlanV2ScreenState extends ConsumerState<PlanV2Screen> {
       semanticLabel: 'Plan history',
       onPressed: () => context.push('/plan/history'),
     );
-    const subtitle = 'Sequential unlock · finish one to open the next';
+    final schedule = plan?.schedule;
+    final subtitle = schedule != null
+        ? [
+            if ((plan?.category ?? '').isNotEmpty) plan!.category,
+            schedule.summaryLabel,
+          ].join(' · ')
+        : 'Sequential unlock · finish one to open the next';
 
     if (planAsync.isLoading && plan == null) {
       return DfScreen(
@@ -156,6 +162,10 @@ class _PlanV2ScreenState extends ConsumerState<PlanV2Screen> {
             const SizedBox(height: DfSpacing.gap),
           ],
           _PlanHeroPanel(plan: plan, totalWeeks: maxWeek),
+          if (plan.schedule != null) ...[
+            const SizedBox(height: 12),
+            _UpcomingScheduleCard(plan: plan),
+          ],
           if (maxWeek > 1) ...[
             const SizedBox(height: 14),
             SegmentedControl(
@@ -251,6 +261,18 @@ class _PlanV2ScreenState extends ConsumerState<PlanV2Screen> {
         onPressed: () => context.push('/renew'),
       );
     }
+    if (plan.isCompletedOn()) {
+      final tomorrow = DateTime.now().add(const Duration(days: 1));
+      final nextDates = plan.nextScheduledDates(from: tomorrow, limit: 1);
+      final label = nextDates.isEmpty
+          ? 'DONE TODAY · VIEW PLAN'
+          : 'DONE TODAY · NEXT ${formatIstDate(nextDates.first).toUpperCase()}';
+      return PrimaryButton(
+        label: label,
+        icon: Icons.check_circle_outline_rounded,
+        onPressed: () => context.push('/plan/complete'),
+      );
+    }
     if (plan.isComplete || currentGroup == null) {
       return PrimaryButton(
         label: 'VIEW WORKOUT SUMMARY',
@@ -298,6 +320,8 @@ class _PlanHeroPanel extends StatelessWidget {
     final multiWeek = totalWeeks > 1;
 
     final metaParts = [
+      if (plan.category.isNotEmpty) plan.category,
+      if (plan.schedule != null) plan.schedule!.summaryLabel,
       if (coach.isNotEmpty) 'Assigned by $coach',
       if (ends != null) 'ends ${formatIstDateLong(ends)}',
     ];
@@ -359,6 +383,90 @@ class _PlanHeroPanel extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           Text(meta, style: DfText.meta(color: p.onHeroMuted, size: 11.5)),
+        ],
+      ),
+    );
+  }
+}
+
+class _UpcomingScheduleCard extends StatelessWidget {
+  const _UpcomingScheduleCard({required this.plan});
+
+  final AssignedPlan plan;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.df;
+    final schedule = plan.schedule!;
+    final doneToday = plan.isCompletedOn();
+    final upcoming = plan.nextScheduledDates(limit: 5);
+
+    return DfCard(
+      leadingAccent: p.purple,
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.event_repeat_rounded, size: 17, color: p.yellow),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'UPCOMING SCHEDULED DATES',
+                  style: DfText.eyebrow(color: p.yellow),
+                ),
+              ),
+              Text(
+                schedule.summaryLabel,
+                style: DfText.meta(color: p.textMuted, size: 11.5),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (upcoming.isEmpty)
+            Text(
+              'Scheduled block ended on ${formatIstDateLong(schedule.endDate)}.',
+              style: DfText.body(color: p.textMuted),
+            )
+          else
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final date in upcoming)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: sameIstDay(date, DateTime.now())
+                          ? (doneToday
+                                ? p.teal.withValues(alpha: 0.16)
+                                : p.yellow.withValues(alpha: 0.18))
+                          : p.surfaceElevated,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: sameIstDay(date, DateTime.now())
+                            ? (doneToday ? p.teal : p.yellow)
+                            : p.border,
+                      ),
+                    ),
+                    child: Text(
+                      sameIstDay(date, DateTime.now())
+                          ? (doneToday ? 'Today · Done' : 'Today')
+                          : '${formatIstWeekday(date).substring(0, 3)}, ${formatIstDate(date)}',
+                      style: DfText.meta(
+                        color: sameIstDay(date, DateTime.now())
+                            ? (doneToday ? p.teal : p.yellow)
+                            : p.text,
+                        size: 12,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
         ],
       ),
     );

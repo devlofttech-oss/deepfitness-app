@@ -3,7 +3,10 @@ import 'package:deepfitness/admin/domain/plan_assignment.dart';
 import 'package:deepfitness/core/models/assigned_plan.dart';
 import 'package:deepfitness/core/models/base_fields.dart';
 import 'package:deepfitness/core/models/exercise.dart';
+import 'package:deepfitness/core/models/muscle_group.dart';
 import 'package:deepfitness/core/models/workout_plan.dart';
+import 'package:deepfitness/core/models/workout_schedule.dart';
+import 'package:deepfitness/core/utils/ist_time.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Exercise exercise(String id, String name, {int sets = 3, int reps = 10}) {
@@ -407,6 +410,96 @@ void main() {
       );
 
       expect(result, isEmpty);
+    });
+  });
+
+  group('WorkoutSchedule and scheduled assignments', () {
+    test('computes Daily, Every 3 days, Every 8 days and upcoming dates', () {
+      final start = fromIstWallClock(2026, 12, 11);
+      final daily = WorkoutSchedule(
+        frequency: ScheduleFrequency.daily,
+        intervalDays: 1,
+        durationDays: 30,
+        startDate: start,
+      );
+      expect(daily.isScheduledOn(start), isTrue);
+      expect(daily.isScheduledOn(start.add(const Duration(days: 29))), isTrue);
+      expect(daily.isScheduledOn(start.add(const Duration(days: 30))), isFalse);
+      expect(daily.nextScheduledDates(from: start, limit: 5).length, 5);
+
+      final every3 = WorkoutSchedule(
+        frequency: ScheduleFrequency.every3Days,
+        intervalDays: 3,
+        durationDays: 30,
+        startDate: start,
+      );
+      expect(every3.isScheduledOn(start), isTrue);
+      expect(every3.isScheduledOn(start.add(const Duration(days: 1))), isFalse);
+      expect(every3.isScheduledOn(start.add(const Duration(days: 3))), isTrue);
+      expect(
+        every3.nextScheduledDates(from: start, limit: 4).map(istDateKey),
+        ['2026-12-11', '2026-12-14', '2026-12-17', '2026-12-20'],
+      );
+
+      final every8 = WorkoutSchedule(
+        frequency: ScheduleFrequency.every8Days,
+        intervalDays: 8,
+        durationDays: 60,
+        startDate: start,
+      );
+      expect(
+        every8.nextScheduledDates(from: start, limit: 4).map(istDateKey),
+        ['2026-12-11', '2026-12-19', '2026-12-27', '2027-01-04'],
+      );
+    });
+
+    test('assignmentDocuments embeds schedule and category', () {
+      final start = fromIstWallClock(2026, 12, 11);
+      final schedule = WorkoutSchedule(
+        frequency: ScheduleFrequency.every3Days,
+        intervalDays: 3,
+        durationDays: 30,
+        startDate: start,
+      );
+      final docs = assignmentDocuments(
+        plan: WorkoutPlan(
+          base: const BaseFields(id: 'plan-1'),
+          title: 'Biceps Workout',
+          category: 'Biceps',
+          exerciseRefs: ['a'],
+        ),
+        library: [exercise('a', 'Barbell Curl')],
+        memberIds: ['m1'],
+        authorId: 'staff-1',
+        schedule: schedule,
+      );
+      expect(docs.single['category'], 'Biceps');
+      expect((docs.single['schedule'] as Map)['intervalDays'], 3);
+      expect((docs.single['schedule'] as Map)['durationDays'], 30);
+    });
+
+    test('scheduled AssignedPlan wraps currentIndex until endDate', () {
+      final start = fromIstWallClock(2026, 12, 11);
+      final assigned = AssignedPlan(
+        base: const BaseFields(id: 'ap-1'),
+        memberId: 'm1',
+        planId: 'p1',
+        title: 'Chest Daily',
+        exercises: const [PlanExercise(exerciseId: 'a', name: 'Bench Press')],
+        currentIndex: 0,
+        status: AssignedPlanStatus.active,
+        schedule: WorkoutSchedule(
+          frequency: ScheduleFrequency.daily,
+          intervalDays: 1,
+          durationDays: 30,
+          startDate: start,
+        ),
+      );
+      final updateDay1 = assigned.advanceUpdate(start);
+      expect(updateDay1['currentIndex'], 0);
+      expect(updateDay1['status'], AssignedPlanStatus.active.name);
+      expect(updateDay1['lastCompletedDateKey'], '2026-12-11');
+      expect(kDefaultWorkoutCategories, containsAll(['Biceps', 'Cardio', 'Abs']));
     });
   });
 }

@@ -6,6 +6,20 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+/// Parent route used when hardware Back is pressed on a non-Home shell route
+/// with no poppable history.
+String shellBackTarget(String location) {
+  if (location == '/classes/bookings' || location == '/on-demand') {
+    return '/classes';
+  }
+  if (location == '/personal-bests' ||
+      location == '/badges' ||
+      location == '/leaderboard') {
+    return '/reports';
+  }
+  return '/';
+}
+
 /// Shared five-tab frame for member destinations (`Home · Workouts · Classes ·
 /// Progress · Profile`), wrapping content in [OfflineBannerFrame] above the
 /// v2 bottom navigation bar.
@@ -26,14 +40,26 @@ class MemberShell extends ConsumerWidget {
     );
     final current = navTabForLocation(location);
 
-    return Scaffold(
-      backgroundColor: p.bg,
-      body: OfflineBannerFrame(child: child),
-      bottomNavigationBar: DfBottomNav(
-        current: current,
-        onSelect: (tab) => context.go(tab.route),
-        profilePhotoUrl: photoUrl,
-        profileName: profileName,
+    return PopScope(
+      canPop: location == '/',
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        final router = GoRouter.maybeOf(context);
+        if (router != null && router.canPop()) {
+          router.pop();
+          return;
+        }
+        router?.go(shellBackTarget(location));
+      },
+      child: Scaffold(
+        backgroundColor: p.bg,
+        body: OfflineBannerFrame(child: child),
+        bottomNavigationBar: DfBottomNav(
+          current: current,
+          onSelect: (tab) => context.go(tab.route),
+          profilePhotoUrl: photoUrl,
+          profileName: profileName,
+        ),
       ),
     );
   }

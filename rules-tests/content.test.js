@@ -36,7 +36,17 @@ beforeEach(async () => {
   await seed(env, async (db) => {
     await setDoc(doc(db, 'events/event-1'), {
       title: 'Open day',
-      startsAt: new Date('2027-03-01'),
+      startsAt: new Date(Date.now() + 12 * 3_600_000),
+      deletedAt: null,
+    });
+    await setDoc(doc(db, 'events/far-1'), {
+      title: 'Next month',
+      startsAt: new Date(Date.now() + 48 * 3_600_000),
+      deletedAt: null,
+    });
+    await setDoc(doc(db, 'events/imminent-1'), {
+      title: 'Starting in 10m',
+      startsAt: new Date(Date.now() + 10 * 60_000),
       deletedAt: null,
     });
     await setDoc(doc(db, 'announcements/note-1'), {
@@ -133,6 +143,33 @@ describe('RSVP lock at the start time', () => {
     });
   });
 
+  test('a member cannot RSVP more than 24 hours before start or within 15 minutes of start', async () => {
+    await assertFails(
+      setDoc(doc(asMember(env), 'event_rsvps/far-1_member-1'), {
+        eventId: 'far-1',
+        memberId: 'member-1',
+      }),
+    );
+    await assertFails(
+      setDoc(doc(asMember(env), 'event_rsvps/imminent-1_member-1'), {
+        eventId: 'imminent-1',
+        memberId: 'member-1',
+      }),
+    );
+  });
+
+  test('a member cannot withdraw an RSVP within 15 minutes of start', async () => {
+    await seed(env, (db) =>
+      setDoc(doc(db, 'event_rsvps/imminent-1_member-1'), {
+        eventId: 'imminent-1',
+        memberId: 'member-1',
+      }),
+    );
+    await assertFails(
+      deleteDoc(doc(asMember(env), 'event_rsvps/imminent-1_member-1')),
+    );
+  });
+
   test('a member cannot RSVP once the event has started', async () => {
     await assertFails(
       setDoc(doc(asMember(env, 'member-2'), 'event_rsvps/past-1_member-2'), {
@@ -175,14 +212,14 @@ describe('RSVP lock at the start time', () => {
     await seed(env, async (db) => {
       await setDoc(doc(db, 'events/capped-open'), {
         title: 'Kettlebell clinic',
-        startsAt: new Date('2027-03-01'),
+        startsAt: new Date(Date.now() + 12 * 3_600_000),
         capacity: 10,
         rsvpCount: 9,
         deletedAt: null,
       });
       await setDoc(doc(db, 'events/capped-full'), {
         title: 'Mobility lab',
-        startsAt: new Date('2027-03-01'),
+        startsAt: new Date(Date.now() + 12 * 3_600_000),
         capacity: 10,
         rsvpCount: 10,
         deletedAt: null,

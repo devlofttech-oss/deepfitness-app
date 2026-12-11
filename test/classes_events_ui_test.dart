@@ -194,14 +194,15 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // The live schedule opens first, as the designs show.
+      // Upcoming classes opens first, and tapping RSVP books when inside [24h, 15m].
+      expect(find.text('UPCOMING CLASSES'), findsOneWidget);
       expect(find.text('KETTLEBELL FLOW'), findsOneWidget);
       expect(
         find.text('Conditioning · Coach Asha · 5 places left'),
         findsOneWidget,
       );
       expect(find.text('My bookings'), findsOneWidget);
-      await tester.tap(find.text('BOOK'));
+      await tester.tap(find.text('RSVP'));
       await tester.pumpAndSettle();
       expect(bookingRepo.bookedSessionId, 's1');
 
@@ -393,7 +394,7 @@ void main() {
         base: const BaseFields(id: 'evt-1'),
         title: 'Kettlebell Throwdown',
         description: 'Teams of two, twelve minutes on the clock.',
-        startsAt: now.add(const Duration(days: 4)),
+        startsAt: now.add(const Duration(hours: 12)),
         venue: 'Deep Fitness Mysore',
         venueDetail: 'Main floor · Saraswathipuram',
         mapsUrl: 'https://maps.google.com/?q=Mysore',

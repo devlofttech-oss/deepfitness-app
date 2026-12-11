@@ -118,7 +118,7 @@ class ProfileScreen extends ConsumerWidget {
                   Text(goalText, style: DfText.h2(color: p.onHero)),
                   const SizedBox(height: 3),
                   Text(
-                    'Set at signup · tap edit profile to change',
+                    'Managed by Deep Fitness staff · tap to view profile',
                     style: DfText.meta(color: p.onHeroMuted, size: 11.5),
                   ),
                 ],
@@ -134,6 +134,8 @@ class ProfileScreen extends ConsumerWidget {
               phone: trainer?.phone,
               whatsapp: trainer?.whatsapp,
               photoUrl: trainer?.photoUrl,
+              specialty: trainer?.specialty,
+              bio: trainer?.bio,
             ),
           ],
           const SizedBox(height: DfSpacing.lg),
@@ -267,8 +269,8 @@ class _IdentityHeader extends StatelessWidget {
         ),
         const SizedBox(width: 8),
         IconSquareButton(
-          icon: Icons.edit_outlined,
-          semanticLabel: 'Edit profile',
+          icon: Icons.photo_camera_outlined,
+          semanticLabel: 'Update profile photo',
           borderColor: p.borderStrong,
           onPressed: () => context.push('/profile/edit'),
         ),
@@ -284,6 +286,8 @@ class _TrainerContactCard extends StatelessWidget {
     this.phone,
     this.whatsapp,
     this.photoUrl,
+    this.specialty,
+    this.bio,
   });
 
   final String name;
@@ -291,6 +295,8 @@ class _TrainerContactCard extends StatelessWidget {
   final String? phone;
   final String? whatsapp;
   final String? photoUrl;
+  final String? specialty;
+  final String? bio;
 
   @override
   Widget build(BuildContext context) {
@@ -299,6 +305,10 @@ class _TrainerContactCard extends StatelessWidget {
     final hasPhone = phone?.trim().isNotEmpty ?? false;
     final waSource = (whatsapp?.trim().isNotEmpty ?? false) ? whatsapp! : phone;
     final hasWa = waSource?.trim().isNotEmpty ?? false;
+    final subParts = [
+      if (specialty?.trim().isNotEmpty ?? false) specialty!.trim(),
+      if (bio?.trim().isNotEmpty ?? false) bio!.trim(),
+    ];
 
     return DfCard(
       padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
@@ -337,6 +347,15 @@ class _TrainerContactCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
+                if (subParts.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    subParts.join(' · '),
+                    style: DfText.meta(color: p.textMuted, size: 11.5),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
               ],
             ),
           ),

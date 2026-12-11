@@ -13,6 +13,7 @@ class DfTopBar extends StatelessWidget {
     this.subtitle,
     this.showBack = true,
     this.onBack,
+    this.fallbackRoute = '/',
     this.action,
     this.titleSize = 25,
   });
@@ -21,6 +22,7 @@ class DfTopBar extends StatelessWidget {
   final String? subtitle;
   final bool showBack;
   final VoidCallback? onBack;
+  final String fallbackRoute;
   final Widget? action;
   final double titleSize;
 
@@ -46,8 +48,10 @@ class DfTopBar extends StatelessWidget {
                     final router = GoRouter.maybeOf(context);
                     if (router != null && router.canPop()) {
                       router.pop();
+                    } else if (Navigator.of(context).canPop()) {
+                      Navigator.of(context).pop();
                     } else {
-                      Navigator.of(context).maybePop();
+                      router?.go(fallbackRoute);
                     }
                   },
             ),

@@ -1,12 +1,14 @@
 import 'package:deepfitness/app/v2_theme.dart';
 import 'package:deepfitness/core/models/booking.dart';
 import 'package:deepfitness/core/models/class_session.dart';
+import 'package:deepfitness/core/models/event.dart' show RsvpWindowStatus;
 import 'package:deepfitness/core/models/group_class.dart';
 import 'package:deepfitness/core/repositories/repository_failure.dart';
 import 'package:deepfitness/core/utils/ist_time.dart';
 import 'package:deepfitness/core/widgets/df_network_image.dart';
 import 'package:deepfitness/core/widgets/v2/v2_kit.dart';
 import 'package:deepfitness/features/auth/application/auth_controller.dart';
+import 'package:deepfitness/features/group_classes/domain/booking_decision.dart';
 import 'package:deepfitness/features/group_classes/domain/class_copy.dart';
 import 'package:deepfitness/features/group_classes/presentation/classes_controller.dart';
 import 'package:deepfitness/features/workout_plan/presentation/workout_ui_helpers.dart';
@@ -62,17 +64,26 @@ class _ClassesScreenState extends ConsumerState<ClassesScreen> {
   @override
   Widget build(BuildContext context) {
     final tab = ref.watch(classesTabProvider);
-    final sessionsCount =
-        ref.watch(upcomingSessionsProvider).asData?.value.length ?? 0;
+    final rawSessions =
+        ref.watch(upcomingSessionsProvider).asData?.value ?? const [];
+    final rawClasses =
+        ref.watch(watchClassesProvider).asData?.value ?? const [];
+    final hiddenClassIds = {
+      for (final c in rawClasses)
+        if (!c.published) c.id,
+    };
+    final sessionsCount = rawSessions
+        .where((s) => s.published && !hiddenClassIds.contains(s.classId))
+        .length;
 
     return DfScreen(
       header: DfTopBar(
         showBack: false,
         title: 'GROUP CLASSES',
         subtitle: tab == ClassesTab.videos
-            ? 'Watch any time · book a live slot'
+            ? 'Watch any time · RSVP for upcoming classes'
             : 'Deep Fitness Mysore · $sessionsCount '
-                  'session${sessionsCount == 1 ? '' : 's'}',
+                  'upcoming class${sessionsCount == 1 ? '' : 'es'}',
         action: IconSquareButton(
           icon: _showFilters ? Icons.close_rounded : Icons.tune_rounded,
           semanticLabel: 'Filter classes',
@@ -83,7 +94,7 @@ class _ClassesScreenState extends ConsumerState<ClassesScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SegmentedControl(
-            items: const ['ON DEMAND', 'LIVE SCHEDULE'],
+            items: const ['ON DEMAND', 'UPCOMING CLASSES'],
             selectedIndex: tab == ClassesTab.videos ? 0 : 1,
             onChanged: (idx) => ref
                 .read(classesTabProvider.notifier)
@@ -144,7 +155,9 @@ class _OnDemandBody extends ConsumerWidget {
         message: 'Could not load class library: $err',
       ),
       data: (allClasses) {
-        final videos = allClasses.where((c) => c.hasVideo).toList();
+        final videos = allClasses
+            .where((c) => c.published && c.hasVideo)
+            .toList();
         if (videos.isEmpty) {
           return DfCard(
             child: Column(
@@ -258,7 +271,14 @@ class _LiveScheduleBody extends ConsumerWidget {
         tone: BannerTone.warning,
         message: 'Could not load timetable: $err',
       ),
-      data: (allSessions) {
+      data: (rawSessions) {
+        final hiddenClassIds = {
+          for (final c in classes)
+            if (!c.published) c.id,
+        };
+        final allSessions = rawSessions
+            .where((s) => s.published && !hiddenClassIds.contains(s.classId))
+            .toList(growable: false);
         if (allSessions.isEmpty) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -279,10 +299,10 @@ class _LiveScheduleBody extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('NOTHING SCHEDULED', style: DfText.h4(color: p.text)),
+                    Text('NO UPCOMING CLASSES', style: DfText.h4(color: p.text)),
                     const SizedBox(height: 5),
                     Text(
-                      'New live sessions will appear here when published by the gym.',
+                      'New upcoming classes will appear here when published by the gym.',
                       style: DfText.body(color: p.textMuted),
                     ),
                   ],
@@ -632,6 +652,7 @@ class _ScheduleSessionTile extends ConsumerWidget {
     final isAttended = booking?.isAttendedAt(now) ?? false;
     final isBooked = booking?.status == BookingStatus.booked && !isPast;
     final isWaitlisted = booking?.status == BookingStatus.waitlisted && !isPast;
+    final rsvpWindow = classRsvpWindowStatus(startsAt, now);
 
     final meta = sessionRowMeta(
       session,
@@ -650,9 +671,13 @@ class _ScheduleSessionTile extends ConsumerWidget {
         ? ('BOOKED', false)
         : isWaitlisted
         ? ('WAITLIST ${booking!.position}', false)
+        : rsvpWindow == RsvpWindowStatus.notOpenYet
+        ? ('OPENS 24H BEFORE', false)
+        : rsvpWindow == RsvpWindowStatus.closed
+        ? ('RSVP CLOSED', false)
         : session.isFull
         ? ('JOIN QUEUE', false)
-        : ('BOOK', !isLapsed);
+        : ('RSVP', !isLapsed);
 
     return SkewCard(
       onTap: () => context.push('/classes/${session.classId}'),
@@ -718,7 +743,8 @@ class _ScheduleSessionTile extends ConsumerWidget {
                         !session.isCancelled &&
                         !isLapsed &&
                         !isBooked &&
-                        !isWaitlisted)
+                        !isWaitlisted &&
+                        rsvpWindow == RsvpWindowStatus.open)
                     ? () => _bookQuick(context, ref)
                     : null,
                 child: Container(

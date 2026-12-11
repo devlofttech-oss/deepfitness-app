@@ -58,14 +58,46 @@ void main() {
   group('rsvpWindowOpen', () {
     final starts = DateTime(2026, 12, 10, 18);
 
-    test('is open before the event starts', () {
+    test('is not open yet more than 24 hours before start', () {
       expect(
-        rsvpWindowOpen(starts, starts.subtract(const Duration(minutes: 1))),
+        rsvpWindowStatus(
+          starts,
+          starts.subtract(const Duration(hours: 24, minutes: 1)),
+        ),
+        RsvpWindowStatus.notOpenYet,
+      );
+      expect(
+        rsvpWindowOpen(
+          starts,
+          starts.subtract(const Duration(hours: 24, minutes: 1)),
+        ),
+        isFalse,
+      );
+    });
+
+    test('is open between 24 hours and 15 minutes before start', () {
+      expect(
+        rsvpWindowOpen(starts, starts.subtract(const Duration(hours: 24))),
+        isTrue,
+      );
+      expect(
+        rsvpWindowOpen(starts, starts.subtract(const Duration(hours: 12))),
+        isTrue,
+      );
+      expect(
+        rsvpWindowOpen(starts, starts.subtract(const Duration(minutes: 15))),
         isTrue,
       );
     });
 
-    test('is closed at and after the start', () {
+    test('is closed inside the final 15 minutes and after start', () {
+      expect(
+        rsvpWindowStatus(
+          starts,
+          starts.subtract(const Duration(minutes: 14, seconds: 59)),
+        ),
+        RsvpWindowStatus.closed,
+      );
       expect(rsvpWindowOpen(starts, starts), isFalse);
       expect(
         rsvpWindowOpen(starts, starts.add(const Duration(hours: 1))),
@@ -138,7 +170,51 @@ void main() {
 
   group('RSVP lock', () {
     test(
-      'an RSVP change after the start is refused before the network',
+      'an RSVP change more than 24h before start is refused before network',
+      () async {
+        final container = ProviderContainer(
+          overrides: [
+            authControllerProvider.overrideWith(
+              () => _StubAuthController(
+                const AuthSession(
+                  stage: AuthStage.ready,
+                  member: Member(
+                    base: BaseFields(id: 'member-1'),
+                    name: 'Asha',
+                    membershipStatus: MembershipStatus.active,
+                  ),
+                ),
+              ),
+            ),
+            eventRepositoryProvider.overrideWith(
+              (ref) => throw StateError('event repository must not be reached'),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        await container.read(authControllerProvider.future);
+
+        final starts = DateTime(2026, 12, 10, 18);
+        final ok = await container
+            .read(rsvpControllerProvider.notifier)
+            .toggle(
+              eventId: 'evt-1',
+              going: false,
+              startsAt: starts,
+              now: starts.subtract(const Duration(hours: 30)),
+            );
+
+        expect(ok, isFalse);
+        final error = container.read(rsvpControllerProvider).error;
+        expect(
+          (error as RepositoryFailure).message,
+          AppConstants.rsvpNotOpenYetMessage,
+        );
+      },
+    );
+
+    test(
+      'an RSVP change inside final 15m or after start is refused before network',
       () async {
         final container = ProviderContainer(
           overrides: [
@@ -170,7 +246,7 @@ void main() {
               eventId: 'evt-1',
               going: false,
               startsAt: starts,
-              now: starts.add(const Duration(minutes: 1)),
+              now: starts.subtract(const Duration(minutes: 10)),
             );
 
         expect(ok, isFalse);

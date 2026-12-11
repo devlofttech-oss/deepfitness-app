@@ -8,6 +8,7 @@ import 'package:deepfitness/admin/presentation/deleted_items_dialog.dart';
 import 'package:deepfitness/core/models/base_fields.dart';
 import 'package:deepfitness/core/models/exercise.dart';
 import 'package:deepfitness/core/models/member.dart';
+import 'package:deepfitness/core/models/muscle_group.dart';
 import 'package:deepfitness/core/models/workout_plan.dart';
 import 'package:deepfitness/core/repositories/base_repository.dart';
 import 'package:deepfitness/admin/presentation/changed_by.dart';
@@ -15,7 +16,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// Plan templates, and assigning one to a member.
+/// Workout templates, organized by category, and assigning them to members.
 class AdminPlansScreen extends ConsumerWidget {
   const AdminPlansScreen({super.key});
 
@@ -24,11 +25,24 @@ class AdminPlansScreen extends ConsumerWidget {
     WidgetRef ref, {
     WorkoutPlan? existing,
   }) async {
-    final library = ref.read(adminExercisesProvider).value ?? const [];
+    final libraryState = ref.read(adminExercisesProvider);
+    final library = libraryState.value;
+    if (library == null && libraryState.isLoading) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Exercise library is still loading.')),
+        );
+      }
+      return;
+    }
+    final groups = ref.read(muscleGroupsProvider).value ?? const <MuscleGroup>[];
     final draft = await showDialog<WorkoutPlan>(
       context: context,
-      builder: (context) =>
-          PlanBuilderDialog(existing: existing, library: library),
+      builder: (context) => PlanBuilderDialog(
+        existing: existing,
+        library: library ?? const [],
+        groups: groups,
+      ),
     );
     if (draft == null) return;
 
@@ -48,6 +62,13 @@ class AdminPlansScreen extends ConsumerWidget {
     WidgetRef ref,
     WorkoutPlan plan,
   ) async {
+    final libraryState = ref.read(adminExercisesProvider);
+    if (libraryState.isLoading && (libraryState.value ?? const []).isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Exercise library is still loading.')),
+      );
+      return;
+    }
     final picked = await showDialog<AssignChoice>(
       context: context,
       builder: (context) => const PickMembersDialog(),
@@ -126,18 +147,19 @@ class AdminPlansScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final plans = ref.watch(adminPlansProvider);
-    // Loaded here so the builder dialog has the library to hand.
+    // Loaded here so the builder dialog has the library and categories to hand.
     ref.watch(adminExercisesProvider);
     ref.watch(adminMembersProvider);
+    ref.watch(muscleGroupsProvider);
 
     final palette = AdminPalette.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         AdminHeader(
-          title: 'Workout plans',
+          title: 'Workouts & plans',
           subtitle:
-              'Create reusable workout templates and assign them to members.',
+              'Organize workouts by category and assign templates or schedules to members.',
           action: Wrap(
             spacing: 10,
             runSpacing: 8,
@@ -146,14 +168,14 @@ class AdminPlansScreen extends ConsumerWidget {
                 onPressed: () => showDeletedItems(
                   context,
                   collection: Collections.workoutPlans,
-                  title: 'plans',
+                  title: 'workouts & plans',
                   refresh: [adminPlansProvider],
                 ),
               ),
               FilledButton.icon(
                 onPressed: () => _build(context, ref),
                 icon: const Icon(Icons.add, size: 18),
-                label: const Text('New plan'),
+                label: const Text('New workout plan'),
               ),
             ],
           ),
@@ -194,7 +216,13 @@ class AdminPlansScreen extends ConsumerWidget {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Text('${plan.exerciseRefs.length} exercises'),
+                                Text(
+                                  [
+                                    if (plan.category.isNotEmpty) plan.category,
+                                    '${plan.exerciseRefs.length} exercises',
+                                    '${plan.weeks} week${plan.weeks == 1 ? '' : 's'}',
+                                  ].join(' · '),
+                                ),
                                 ChangedByLine(base: plan.base),
                               ],
                             ),
@@ -241,13 +269,15 @@ class PlanBuilderDialog extends StatefulWidget {
     super.key,
     this.existing,
     required this.library,
+    this.groups = const [],
     this.dialogTitle,
   });
 
   final WorkoutPlan? existing;
   final List<Exercise> library;
+  final List<MuscleGroup> groups;
 
-  /// Replaces the default "New plan" / "Edit plan" title.
+  /// Replaces the default "New workout plan" / "Edit workout plan" title.
   final String? dialogTitle;
 
   @override
@@ -349,6 +379,7 @@ class _ItemDraft {
 class _PlanBuilderDialogState extends State<PlanBuilderDialog> {
   late final _title = TextEditingController(text: widget.existing?.title ?? '');
   final _search = TextEditingController();
+  late String _category = widget.existing?.category.trim() ?? '';
   String? _group;
   late final Map<String, Exercise> _byId = {
     for (final exercise in widget.library) exercise.id: exercise,
@@ -419,7 +450,10 @@ class _PlanBuilderDialogState extends State<PlanBuilderDialog> {
   }
 
   void _remove(int index) {
-    setState(() => _drafts.removeAt(index).dispose());
+    setState(() {
+      _drafts.removeAt(index).dispose();
+      _addWeek = _addWeek.clamp(1, _lastWeek);
+    });
   }
 
   void _move(_ItemDraft draft, {int? week, int? day}) {
@@ -427,6 +461,7 @@ class _PlanBuilderDialogState extends State<PlanBuilderDialog> {
       draft.week = week ?? draft.week;
       draft.day = day ?? draft.day;
       _resort();
+      _addWeek = _addWeek.clamp(1, _lastWeek);
     });
   }
 
@@ -490,24 +525,57 @@ class _PlanBuilderDialogState extends State<PlanBuilderDialog> {
   Widget build(BuildContext context) {
     final muted = Theme.of(context).colorScheme.onSurfaceVariant;
     final lastWeek = _lastWeek;
+    final safeAddWeek = _addWeek.clamp(1, lastWeek);
     final dayCount = {for (final d in _drafts) (d.week, d.day)}.length;
 
     return AlertDialog(
       title: Text(
         widget.dialogTitle ??
-            (widget.existing == null ? 'New plan' : 'Edit plan'),
+            (widget.existing == null
+                ? 'New workout plan'
+                : 'Edit workout plan'),
       ),
       content: SizedBox(
         width: 1040,
         height: 600,
         child: Column(
           children: [
-            TextField(
-              controller: _title,
-              decoration: const InputDecoration(
-                labelText: 'Plan title',
-                hintText: 'Hypertrophy block',
-              ),
+            Row(
+              children: [
+                Expanded(
+                  flex: 2,
+                  child: TextField(
+                    controller: _title,
+                    decoration: const InputDecoration(
+                      labelText: 'Workout / plan title',
+                      hintText: 'Hypertrophy block',
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: DropdownButtonFormField<String>(
+                    initialValue: _category,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Category',
+                    ),
+                    items: [
+                      const DropdownMenuItem(
+                        value: '',
+                        child: Text('General / Uncategorized'),
+                      ),
+                      for (final name in muscleGroupChoices(
+                        widget.groups,
+                        widget.existing?.category ?? '',
+                      ))
+                        DropdownMenuItem(value: name, child: Text(name)),
+                    ],
+                    onChanged: (value) =>
+                        setState(() => _category = value ?? ''),
+                  ),
+                ),
+              ],
             ),
             const SizedBox(height: 12),
             Align(
@@ -537,7 +605,7 @@ class _PlanBuilderDialogState extends State<PlanBuilderDialog> {
                             Expanded(
                               child: DropdownButton<int>(
                                 isExpanded: true,
-                                value: _addWeek,
+                                value: safeAddWeek,
                                 items: [
                                   for (var w = 1; w <= lastWeek; w++)
                                     DropdownMenuItem(
@@ -766,6 +834,7 @@ class _PlanBuilderDialogState extends State<PlanBuilderDialog> {
                 base: BaseFields(id: widget.existing?.id ?? ''),
                 title: _title.text.trim(),
                 description: widget.existing?.description ?? '',
+                category: _category,
                 // The block is as long as its last week with exercises, so
                 // "Week 4 of 8" can never promise a week that is empty.
                 weeks: lastWeekOf(items),

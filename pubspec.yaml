@@ -84,7 +84,6 @@ flutter:
   assets:
     - assets/logo.png
     - assets/hero.png
-    - assets/home-banner.png
     - assets/body/
     - assets/body/male/
     - assets/body/female/

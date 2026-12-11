@@ -18,13 +18,36 @@ const Duration kDefaultEventLength = Duration(hours: 2);
 int clampReminderMinutes(int minutes) =>
     minutes.clamp(kMinReminderMinutes, kMaxReminderMinutes);
 
-/// Whether a member may still RSVP or withdraw: only before the event
-/// starts. Once it has begun the list is closed, even while it runs.
+/// Bounded RSVP window for events and upcoming classes:
+/// opens 24 hours before `startsAt` and closes 15 minutes before `startsAt`.
+const Duration kRsvpOpensBefore = Duration(hours: 24);
+const Duration kRsvpClosesBefore = Duration(minutes: 15);
+
+enum RsvpWindowStatus {
+  notOpenYet,
+  open,
+  closed;
+
+  bool get isOpen => this == RsvpWindowStatus.open;
+}
+
+/// Evaluates whether [now] falls within `[startsAt - 24h, startsAt - 15m]`.
+RsvpWindowStatus rsvpWindowStatus(DateTime? startsAt, DateTime now) {
+  if (startsAt == null) return RsvpWindowStatus.closed;
+  final opensAt = startsAt.subtract(kRsvpOpensBefore);
+  if (now.isBefore(opensAt)) return RsvpWindowStatus.notOpenYet;
+  final closesAt = startsAt.subtract(kRsvpClosesBefore);
+  if (now.isAfter(closesAt)) return RsvpWindowStatus.closed;
+  return RsvpWindowStatus.open;
+}
+
+/// Whether a member may still RSVP or withdraw: only between 24 hours and
+/// 15 minutes before [startsAt].
 ///
-/// The security rules make the same comparison against the server clock;
-/// this one disables the button before the round trip.
+/// The security rules (`event_rsvps`) and `bookSession`/`cancelBooking`
+/// callables enforce the exact same window against the server clock.
 bool rsvpWindowOpen(DateTime? startsAt, DateTime now) =>
-    startsAt != null && now.isBefore(startsAt);
+    rsvpWindowStatus(startsAt, now).isOpen;
 
 /// A gym event, public to every signed-in member.
 class Event {
@@ -116,6 +139,10 @@ class Event {
 
   /// Whether RSVPs are still open at [now] (and still under capacity if set).
   bool rsvpOpenAt(DateTime now) => rsvpWindowOpen(startsAt, now) && !isFull;
+
+  /// Current RSVP window state at [now].
+  RsvpWindowStatus rsvpStatusAt(DateTime now) =>
+      rsvpWindowStatus(startsAt, now);
 
   /// Started but not yet over. Always false for a point event.
   bool isInProgressAt(DateTime now) {

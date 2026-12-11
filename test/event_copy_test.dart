@@ -37,18 +37,35 @@ void main() {
     expect(eventCountdown(event(), DateTime.utc(2026, 12, 18, 6)), 'TOMORROW');
   });
 
-  test('the reminder note follows the event offset', () {
+  test('the reminder note follows the event offset within the open window', () {
+    final openNow = start.subtract(const Duration(hours: 6));
     expect(reminderOffset(1440), '24 hours');
     expect(reminderOffset(60), '1 hour');
     expect(reminderOffset(90), '90 minutes');
     expect(reminderOffset(2880), '2 days');
     expect(
-      reminderNote(event(reminder: 120), going: true),
+      reminderNote(event(reminder: 120), going: true, now: openNow),
       'You will get a reminder 2 hours before. Change that in notification settings.',
     );
     expect(
-      reminderNote(event(), going: false),
+      reminderNote(event(), going: false, now: openNow),
       startsWith('RSVP and you will get a reminder 24 hours before.'),
+    );
+    expect(
+      reminderNote(
+        event(),
+        going: false,
+        now: start.subtract(const Duration(hours: 30)),
+      ),
+      startsWith('RSVP opens 24h before start'),
+    );
+    expect(
+      reminderNote(
+        event(),
+        going: false,
+        now: start.subtract(const Duration(minutes: 10)),
+      ),
+      'RSVP closed 15 minutes before this event starts.',
     );
   });
 }

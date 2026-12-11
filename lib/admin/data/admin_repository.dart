@@ -9,11 +9,13 @@ import 'package:deepfitness/core/models/class_session.dart';
 import 'package:deepfitness/core/models/completion_log.dart';
 import 'package:deepfitness/core/models/event.dart';
 import 'package:deepfitness/core/models/group_class.dart';
+import 'package:deepfitness/core/models/gym_info.dart';
 import 'package:deepfitness/core/models/exercise.dart';
 import 'package:deepfitness/core/models/member.dart';
 import 'package:deepfitness/core/models/muscle_group.dart';
 import 'package:deepfitness/core/models/assigned_plan.dart';
 import 'package:deepfitness/core/models/workout_plan.dart';
+import 'package:deepfitness/core/models/workout_schedule.dart';
 import 'package:deepfitness/core/repositories/base_repository.dart';
 import 'package:deepfitness/core/repositories/functions_failure.dart';
 import 'package:deepfitness/core/repositories/repository_failure.dart';
@@ -238,6 +240,61 @@ class AdminRepository extends BaseRepository {
     });
   }
 
+  /// Updates member or trainer profile details (admin-only in rules).
+  Future<void> updateMemberProfile({
+    required String uid,
+    required String name,
+    String? phone,
+    double? heightCm,
+    double? currentWeight,
+    String? goal,
+    String? planLabel,
+    EmergencyContact? emergencyContact,
+    String? trainerId,
+    String? trainerName,
+    String? whatsapp,
+    String? bio,
+    String? specialty,
+    String? photoUrl,
+  }) {
+    final String? normalizedPhone;
+    try {
+      normalizedPhone = formatOptionalE164Phone(phone);
+    } on FormatException {
+      throw const RepositoryFailure(
+        FailureKind.invalidInput,
+        'Enter a valid mobile number (e.g. 9876543210 or +919876543210).',
+      );
+    }
+
+    return guard(() async {
+      await firestore.collection(Collections.members).doc(uid).update({
+        'name': name.trim(),
+        'phone': normalizedPhone,
+        if (heightCm != null) 'heightCm': heightCm,
+        if (currentWeight != null) 'currentWeight': currentWeight,
+        if (goal != null) 'goal': goal,
+        if (planLabel != null)
+          'planLabel': planLabel.trim().isEmpty ? null : planLabel.trim(),
+        if (emergencyContact != null)
+          'emergencyContact': emergencyContact.isEmpty
+              ? null
+              : emergencyContact.toMap(),
+        if (trainerId != null)
+          'trainerId': trainerId.isEmpty ? null : trainerId,
+        if (trainerName != null)
+          'trainerName': trainerName.trim().isEmpty ? null : trainerName.trim(),
+        if (whatsapp != null)
+          'whatsapp': whatsapp.trim().isEmpty ? null : whatsapp.trim(),
+        if (bio != null) 'bio': bio.trim().isEmpty ? null : bio.trim(),
+        if (specialty != null)
+          'specialty': specialty.trim().isEmpty ? null : specialty.trim(),
+        if (photoUrl != null) 'photoUrl': photoUrl,
+        ...BaseFields.onUpdate(by: _by),
+      });
+    });
+  }
+
   /// Changes a member's role.
   ///
   /// Goes through the `setUserRole` callable, never a document write: the
@@ -396,9 +453,12 @@ class AdminRepository extends BaseRepository {
     String? coachName,
     String? coachId,
     DateTime? now,
+    WorkoutSchedule? schedule,
+    String? category,
   }) {
     return guard(() async {
-      final startedAt = now ?? DateTime.now();
+      final startedAt = schedule?.startDate ?? now ?? DateTime.now();
+      final endsAt = schedule?.endDate ?? planEndsAt(startedAt, plan.weeks);
       final List<Map<String, Object?>> documents;
       try {
         documents = assignmentDocuments(
@@ -409,7 +469,9 @@ class AdminRepository extends BaseRepository {
           assignedByName: coachName?.trim(),
           coachId: coachId,
           startedAt: startedAt,
-          endsAt: planEndsAt(startedAt, plan.weeks),
+          endsAt: endsAt,
+          schedule: schedule,
+          category: category,
         );
       } on ArgumentError catch (error) {
         throw RepositoryFailure(
@@ -439,6 +501,9 @@ class AdminRepository extends BaseRepository {
     required WorkoutPlan edited,
     required List<Exercise> library,
     bool resetProgress = false,
+    WorkoutSchedule? schedule,
+    bool clearSchedule = false,
+    String? category,
   }) {
     return guard(() async {
       final exercises = exercisesForAssignmentUpdate(
@@ -455,6 +520,7 @@ class AdminRepository extends BaseRepository {
       final index = resetProgress
           ? 0
           : current.currentIndex.clamp(0, exercises.length).toInt();
+      final effectiveCategory = (category ?? edited.category).trim();
       await firestore
           .collection(Collections.assignedPlans)
           .doc(current.id)
@@ -462,11 +528,19 @@ class AdminRepository extends BaseRepository {
             'title': edited.title.trim().isEmpty
                 ? current.title
                 : edited.title.trim(),
+            if (effectiveCategory.isNotEmpty) 'category': effectiveCategory,
             'weeks': edited.weeks < 1 ? 1 : edited.weeks,
             'exercises': [
               for (final exercise in exercises) exercise.toMap(),
             ],
             'currentIndex': index,
+            if (schedule != null) ...{
+              'schedule': schedule.toMap(),
+              'startedAt': Timestamp.fromDate(schedule.startDate),
+              'endsAt': Timestamp.fromDate(schedule.endDate),
+            } else if (clearSchedule) ...{
+              'schedule': FieldValue.delete(),
+            },
             ...BaseFields.onUpdate(by: _by),
           });
     });
@@ -479,6 +553,16 @@ class AdminRepository extends BaseRepository {
       final trimmed = url?.trim() ?? '';
       await firestore.collection(Collections.config).doc('app').set({
         'homeBannerUrl': trimmed.isEmpty ? FieldValue.delete() : trimmed,
+        ...BaseFields.onUpdate(by: _by),
+      }, SetOptions(merge: true));
+    });
+  }
+
+  /// Updates gym profile, description, contact info, and opening hours in `config/gym`.
+  Future<void> saveGymInfo(GymInfo info) {
+    return guard(() async {
+      await firestore.collection(Collections.config).doc('gym').set({
+        ...info.toFirestore(),
         ...BaseFields.onUpdate(by: _by),
       }, SetOptions(merge: true));
     });
@@ -539,6 +623,7 @@ class AdminRepository extends BaseRepository {
         'instructor': groupClass.instructor,
         'category': groupClass.category,
         'level': groupClass.level,
+        'published': groupClass.published,
       };
 
       if (groupClass.id.isEmpty) {
@@ -635,12 +720,14 @@ class AdminRepository extends BaseRepository {
   }
 
   Future<void> saveClassSession({
+    String? id,
     required String classId,
     required String instructor,
     required DateTime startsAt,
     required int capacity,
     required String authorId,
     int reminderMinutesBefore = kDefaultClassReminderMinutes,
+    bool published = true,
   }) {
     return guard(() async {
       // The title is copied on so pushes can name the class; a class with
@@ -650,17 +737,29 @@ class AdminRepository extends BaseRepository {
           .doc(classId)
           .get();
       final parentData = parent.data();
-      await firestore.collection(Collections.classSessions).add({
-        'classId': classId,
+      final common = {
         'classTitle': (parentData?['title'] as String?) ?? '',
         'category': (parentData?['category'] as String?) ?? '',
         'level': (parentData?['level'] as String?) ?? '',
         'durationMins': readInt(parentData?['durationMins'], 0),
-        'status': 'scheduled',
         'instructor': instructor,
         'startsAt': Timestamp.fromDate(startsAt),
         'capacity': capacity,
         'reminderMinutesBefore': reminderMinutesBefore,
+        'published': published,
+      };
+      if (id != null && id.isNotEmpty) {
+        // Counters are never included on updates (firestore.rules enforces countersUntouched).
+        await firestore.collection(Collections.classSessions).doc(id).update({
+          ...common,
+          ...BaseFields.onUpdate(by: _by),
+        });
+        return;
+      }
+      await firestore.collection(Collections.classSessions).add({
+        'classId': classId,
+        ...common,
+        'status': 'scheduled',
         // Counters start at zero and only ever move inside a booking
         // transaction, so they are set here and never written again
         // from the dashboard.
@@ -782,16 +881,21 @@ class AdminRepository extends BaseRepository {
         );
   }
 
-  /// Creates a group, or renames one. Renaming does not touch exercises:
-  /// they keep the string they were saved with.
+  /// Creates a workout category / muscle group, or updates one.
   Future<void> saveMuscleGroup({
     String? id,
     required String name,
+    String description = '',
     int sortOrder = 0,
   }) {
     return guard(() async {
       final collection = firestore.collection(Collections.muscleGroups);
-      final data = {'name': name.trim(), 'sortOrder': sortOrder};
+      final cleanDesc = description.trim();
+      final data = <String, Object?>{
+        'name': name.trim(),
+        'sortOrder': sortOrder,
+        'description': cleanDesc,
+      };
       if (id == null || id.isEmpty) {
         await collection.add({...data, ...BaseFields.onCreate(createdBy: _by)});
       } else {
@@ -800,6 +904,36 @@ class AdminRepository extends BaseRepository {
           ...BaseFields.onUpdate(by: _by),
         });
       }
+    });
+  }
+
+  /// Adds any missing standard categories from [kDefaultWorkoutCategories].
+  Future<int> seedDefaultCategories(List<MuscleGroup> existing) {
+    return guard(() async {
+      final have = {
+        for (final g in existing) g.name.trim().toLowerCase(),
+      };
+      final missing = [
+        for (final name in kDefaultWorkoutCategories)
+          if (!have.contains(name.toLowerCase())) name,
+      ];
+      if (missing.isEmpty) return 0;
+      var order = existing.isEmpty
+          ? 0
+          : existing.map((g) => g.sortOrder).reduce((a, b) => a > b ? a : b) +
+                1;
+      final collection = firestore.collection(Collections.muscleGroups);
+      final batch = firestore.batch();
+      for (final name in missing) {
+        batch.set(collection.doc(), {
+          'name': name,
+          'sortOrder': order++,
+          'description': '',
+          ...BaseFields.onCreate(createdBy: _by),
+        });
+      }
+      await batch.commit();
+      return missing.length;
     });
   }
 

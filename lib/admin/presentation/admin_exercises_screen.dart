@@ -135,14 +135,15 @@ class _AdminExercisesView extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         AdminHeader(
-          title: 'Exercise library',
-          subtitle: 'Manage exercises, muscle groups, and demonstration media.',
+          title: 'Exercise & workout library',
+          subtitle:
+              'Manage exercises, workout categories, and demonstration media.',
           action: Wrap(
             spacing: 10,
             runSpacing: 8,
             children: [
               AdminActionButton(
-                label: 'Muscle groups',
+                label: 'Workout categories',
                 icon: Icons.category_outlined,
                 compact: false,
                 onPressed: () => showDialog<void>(
@@ -193,7 +194,7 @@ class _AdminExercisesView extends ConsumerWidget {
                       initialValue: selected,
                       isExpanded: true,
                       decoration: const InputDecoration(
-                        labelText: 'Muscle group',
+                        labelText: 'Category',
                         isDense: true,
                       ),
                       items: [
@@ -369,9 +370,9 @@ class _ExerciseDialogState extends State<_ExerciseDialog> {
                 initialValue: _muscleGroup,
                 isExpanded: true,
                 decoration: InputDecoration(
-                  labelText: 'Muscle group',
+                  labelText: 'Category / Muscle group',
                   helperText: widget.groups.isEmpty
-                      ? 'Add groups with the Muscle groups button.'
+                      ? 'Add categories with the Workout categories button.'
                       : null,
                 ),
                 items: [
@@ -461,10 +462,12 @@ class _MuscleGroupsDialog extends ConsumerStatefulWidget {
 
 class _MuscleGroupsDialogState extends ConsumerState<_MuscleGroupsDialog> {
   final _name = TextEditingController();
+  final _description = TextEditingController();
 
   @override
   void dispose() {
     _name.dispose();
+    _description.dispose();
     super.dispose();
   }
 
@@ -483,6 +486,7 @@ class _MuscleGroupsDialogState extends ConsumerState<_MuscleGroupsDialog> {
 
   Future<void> _add(List<MuscleGroup> groups) async {
     final name = _name.text.trim();
+    final description = _description.text.trim();
     if (name.isEmpty) return;
     if (groups.any((g) => g.name.toLowerCase() == name.toLowerCase())) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -494,23 +498,60 @@ class _MuscleGroupsDialogState extends ConsumerState<_MuscleGroupsDialog> {
         ? 0
         : groups.map((g) => g.sortOrder).reduce((a, b) => a > b ? a : b) + 1;
     _name.clear();
+    _description.clear();
     await _run(
-      (repository) => repository.saveMuscleGroup(name: name, sortOrder: next),
+      (repository) => repository.saveMuscleGroup(
+        name: name,
+        description: description,
+        sortOrder: next,
+      ),
+    );
+  }
+
+  Future<void> _seedDefaults(List<MuscleGroup> groups) async {
+    var added = 0;
+    final ok = await ref.read(adminActionProvider.notifier).run((repo) async {
+      added = await repo.seedDefaultCategories(groups);
+    });
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? 'Added $added default workout categor${added == 1 ? 'y' : 'ies'}.'
+              : 'Could not add default categories.',
+        ),
+      ),
     );
   }
 
   Future<void> _rename(MuscleGroup group) async {
     final controller = TextEditingController(text: group.name);
-    final name = await showDialog<String>(
+    final descController = TextEditingController(text: group.description);
+    final result = await showDialog<({String name, String description})>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Rename group'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(
-            helperText: 'Exercises already saved keep the old name.',
-          ),
+        title: const Text('Edit category'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: controller,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: 'Category name',
+                helperText: 'Exercises and plans saved earlier keep the old name.',
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: descController,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: 'Description (optional)',
+              ),
+            ),
+          ],
         ),
         actions: [
           TextButton(
@@ -518,18 +559,26 @@ class _MuscleGroupsDialogState extends ConsumerState<_MuscleGroupsDialog> {
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.of(context).pop(controller.text.trim()),
-            child: const Text('Rename'),
+            onPressed: () => Navigator.of(context).pop((
+              name: controller.text.trim(),
+              description: descController.text.trim(),
+            )),
+            child: const Text('Save'),
           ),
         ],
       ),
     );
     controller.dispose();
-    if (name == null || name.isEmpty || name == group.name) return;
+    descController.dispose();
+    if (result == null || result.name.isEmpty) return;
+    if (result.name == group.name && result.description == group.description) {
+      return;
+    }
     await _run(
       (repository) => repository.saveMuscleGroup(
         id: group.id,
-        name: name,
+        name: result.name,
+        description: result.description,
         sortOrder: group.sortOrder,
       ),
     );
@@ -538,15 +587,23 @@ class _MuscleGroupsDialogState extends ConsumerState<_MuscleGroupsDialog> {
   @override
   Widget build(BuildContext context) {
     final groups = ref.watch(muscleGroupsProvider);
+    final existing = groups.value ?? const <MuscleGroup>[];
+    final existingLower = {
+      for (final g in existing) g.name.trim().toLowerCase(),
+    };
+    final missingCount = kDefaultWorkoutCategories
+        .where((c) => !existingLower.contains(c.toLowerCase()))
+        .length;
 
     return AlertDialog(
-      title: const Text('Muscle groups'),
+      title: const Text('Workout categories'),
       content: SizedBox(
-        width: 420,
-        height: 440,
+        width: 500,
+        height: 460,
         child: groups.when(
           loading: () => const Center(child: CircularProgressIndicator()),
-          error: (_, _) => const Center(child: Text('Could not load groups.')),
+          error: (_, _) =>
+              const Center(child: Text('Could not load categories.')),
           data: (list) => Column(
             children: [
               Row(
@@ -554,7 +611,22 @@ class _MuscleGroupsDialogState extends ConsumerState<_MuscleGroupsDialog> {
                   Expanded(
                     child: TextField(
                       controller: _name,
-                      decoration: const InputDecoration(labelText: 'New group'),
+                      decoration: const InputDecoration(
+                        labelText: 'Category name',
+                        hintText: 'e.g. Chest, Cardio',
+                        isDense: true,
+                      ),
+                      onSubmitted: (_) => _add(list),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: _description,
+                      decoration: const InputDecoration(
+                        labelText: 'Description (optional)',
+                        isDense: true,
+                      ),
                       onSubmitted: (_) => _add(list),
                     ),
                   ),
@@ -565,12 +637,25 @@ class _MuscleGroupsDialogState extends ConsumerState<_MuscleGroupsDialog> {
                   ),
                 ],
               ),
+              if (missingCount > 0) ...[
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: OutlinedButton.icon(
+                    onPressed: () => _seedDefaults(list),
+                    icon: const Icon(Icons.auto_fix_high_outlined, size: 18),
+                    label: Text(
+                      'Add $missingCount default categories',
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: 12),
               Expanded(
                 child: list.isEmpty
                     ? Center(
                         child: Text(
-                          'No groups yet.',
+                          'No categories yet.',
                           style: TextStyle(
                             color: Theme.of(context)
                                 .colorScheme
@@ -583,11 +668,14 @@ class _MuscleGroupsDialogState extends ConsumerState<_MuscleGroupsDialog> {
                           for (final group in list)
                             ListTile(
                               title: Text(group.name),
+                              subtitle: group.description.isNotEmpty
+                                  ? Text(group.description)
+                                  : null,
                               trailing: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   IconButton(
-                                    tooltip: 'Rename',
+                                    tooltip: 'Edit',
                                     icon: const Icon(Icons.edit_outlined),
                                     onPressed: () => _rename(group),
                                   ),
@@ -613,10 +701,10 @@ class _MuscleGroupsDialogState extends ConsumerState<_MuscleGroupsDialog> {
                   onPressed: () => showDeletedItems(
                     context,
                     collection: Collections.muscleGroups,
-                    title: 'muscle groups',
+                    title: 'workout categories',
                   ),
                   icon: const Icon(Icons.restore_from_trash_outlined),
-                  label: const Text('Deleted groups'),
+                  label: const Text('Deleted categories'),
                 ),
               ),
             ],

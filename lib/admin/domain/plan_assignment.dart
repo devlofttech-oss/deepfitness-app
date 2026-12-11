@@ -3,6 +3,7 @@ import 'package:deepfitness/core/models/assigned_plan.dart';
 import 'package:deepfitness/core/models/base_fields.dart';
 import 'package:deepfitness/core/models/exercise.dart';
 import 'package:deepfitness/core/models/workout_plan.dart';
+import 'package:deepfitness/core/models/workout_schedule.dart';
 
 /// Most members one assign call writes: one batch, one write each, well
 /// under Firestore's 500-write limit.
@@ -14,6 +15,7 @@ WorkoutPlan templateFromAssignment(AssignedPlan plan) {
   return WorkoutPlan(
     base: BaseFields(id: plan.planId),
     title: plan.title,
+    category: plan.category,
     weeks: plan.weeks,
     items: [
       for (final exercise in plan.exercises)
@@ -101,6 +103,8 @@ List<Map<String, Object?>> assignmentDocuments({
   String? coachId,
   DateTime? startedAt,
   DateTime? endsAt,
+  WorkoutSchedule? schedule,
+  String? category,
 }) {
   final members = {
     for (final id in memberIds)
@@ -120,6 +124,9 @@ List<Map<String, Object?>> assignmentDocuments({
     plan: plan,
     library: library,
   ).map((exercise) => exercise.toMap()).toList(growable: false);
+  final effectiveCategory = (category ?? plan.category).trim();
+  final effectiveStart = schedule?.startDate ?? startedAt;
+  final effectiveEnd = schedule?.endDate ?? endsAt;
 
   return [
     for (final memberId in members)
@@ -127,6 +134,7 @@ List<Map<String, Object?>> assignmentDocuments({
         'memberId': memberId,
         'planId': plan.id,
         'title': plan.title,
+        if (effectiveCategory.isNotEmpty) 'category': effectiveCategory,
         'weeks': plan.weeks,
         'exercises': snapshot,
         'currentIndex': 0,
@@ -137,8 +145,10 @@ List<Map<String, Object?>> assignmentDocuments({
           'assignedByName': assignedByName,
         if (coachId != null && coachId.trim().isNotEmpty)
           'coachId': coachId.trim(),
-        if (startedAt != null) 'startedAt': Timestamp.fromDate(startedAt),
-        if (endsAt != null) 'endsAt': Timestamp.fromDate(endsAt),
+        if (effectiveStart != null)
+          'startedAt': Timestamp.fromDate(effectiveStart),
+        if (effectiveEnd != null) 'endsAt': Timestamp.fromDate(effectiveEnd),
+        if (schedule != null) 'schedule': schedule.toMap(),
         ...BaseFields.onCreate(createdBy: authorId),
       },
   ];
@@ -162,6 +172,7 @@ WorkoutPlan duplicatePlanFrom({
     base: const BaseFields(id: ''),
     title: 'Copy of ${plan.title}',
     description: plan.description,
+    category: plan.category,
     weeks: plan.weeks,
     items: [
       for (final item in plan.items)

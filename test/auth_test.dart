@@ -330,91 +330,91 @@ void main() {
     );
   });
 
-  group('Web admin-only login gate & Play Store popup', () {
-    test('isWebPortalRoleAllowed accepts only UserRole.admin', () {
+  group('Web staff-only login gate & Play Store popup', () {
+    test('isWebPortalRoleAllowed accepts UserRole.admin and UserRole.trainer', () {
       expect(isWebPortalRoleAllowed(UserRole.admin), isTrue);
+      expect(isWebPortalRoleAllowed(UserRole.trainer), isTrue);
       expect(isWebPortalRoleAllowed(UserRole.member), isFalse);
-      expect(isWebPortalRoleAllowed(UserRole.trainer), isFalse);
     });
 
     testWidgets(
-      'blocks non-admin login on web, signs out, and shows Play Store popup',
+      'blocks member login on web, signs out, and shows Play Store popup',
       (tester) async {
-        for (final role in [UserRole.member, UserRole.trainer]) {
-          final fakeAuth = _FakeRoleAuthService(role);
+        final fakeAuth = _FakeRoleAuthService(UserRole.member);
 
-          await tester.pumpWidget(
-            ProviderScope(
-              overrides: [
-                isWebPlatformProvider.overrideWithValue(true),
-                authServiceProvider.overrideWithValue(fakeAuth),
-              ],
-              child: MaterialApp(
-                theme: AppTheme.dark,
-                home: const SignInScreen(),
-              ),
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              isWebPlatformProvider.overrideWithValue(true),
+              authServiceProvider.overrideWithValue(fakeAuth),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.dark,
+              home: const SignInScreen(),
             ),
-          );
-          await tester.pumpAndSettle();
+          ),
+        );
+        await tester.pumpAndSettle();
 
-          await tester.enterText(
-            find.byKey(const ValueKey('sign-in-email')),
-            'user@deepfitness.app',
-          );
-          await tester.enterText(
-            find.byKey(const ValueKey('sign-in-password')),
-            'secret123',
-          );
-          await tester.tap(find.text('SIGN IN'));
-          await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey('sign-in-email')),
+          'user@deepfitness.app',
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey('sign-in-password')),
+          'secret123',
+        );
+        await tester.tap(find.text('SIGN IN'));
+        await tester.pumpAndSettle();
 
-          expect(fakeAuth.signInCalls, 1);
-          expect(fakeAuth.signOutCalls, 1);
-          expect(find.text('Admin Portal Only'), findsOneWidget);
-          expect(
-            find.textContaining('Google Play Store'),
-            findsOneWidget,
-          );
+        expect(fakeAuth.signInCalls, 1);
+        expect(fakeAuth.signOutCalls, 1);
+        expect(find.text('Staff Portal Only'), findsOneWidget);
+        expect(
+          find.textContaining('Google Play Store'),
+          findsOneWidget,
+        );
 
-          await tester.tap(find.text('OK'));
-          await tester.pumpAndSettle();
-          expect(find.text('Admin Portal Only'), findsNothing);
-          expect(tester.takeException(), isNull);
-        }
+        await tester.tap(find.text('OK'));
+        await tester.pumpAndSettle();
+        expect(find.text('Staff Portal Only'), findsNothing);
+        expect(tester.takeException(), isNull);
       },
     );
 
-    testWidgets('allows admin login on web without showing Play Store popup', (
+    testWidgets('allows admin and trainer login on web without Play Store popup', (
       tester,
     ) async {
-      final fakeAuth = _FakeRoleAuthService(UserRole.admin);
+      for (final role in [UserRole.admin, UserRole.trainer]) {
+        final fakeAuth = _FakeRoleAuthService(role);
 
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            isWebPlatformProvider.overrideWithValue(true),
-            authServiceProvider.overrideWithValue(fakeAuth),
-          ],
-          child: MaterialApp(theme: AppTheme.dark, home: const SignInScreen()),
-        ),
-      );
-      await tester.pumpAndSettle();
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              isWebPlatformProvider.overrideWithValue(true),
+              authServiceProvider.overrideWithValue(fakeAuth),
+            ],
+            child: MaterialApp(theme: AppTheme.dark, home: const SignInScreen()),
+          ),
+        );
+        await tester.pumpAndSettle();
 
-      await tester.enterText(
-        find.byKey(const ValueKey('sign-in-email')),
-        'admin@deepfitness.app',
-      );
-      await tester.enterText(
-        find.byKey(const ValueKey('sign-in-password')),
-        'secret123',
-      );
-      await tester.tap(find.text('SIGN IN'));
-      await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey('sign-in-email')),
+          'staff@deepfitness.app',
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey('sign-in-password')),
+          'secret123',
+        );
+        await tester.tap(find.text('SIGN IN'));
+        await tester.pumpAndSettle();
 
-      expect(fakeAuth.signInCalls, 1);
-      expect(fakeAuth.signOutCalls, 0);
-      expect(find.text('Admin Portal Only'), findsNothing);
-      expect(tester.takeException(), isNull);
+        expect(fakeAuth.signInCalls, 1);
+        expect(fakeAuth.signOutCalls, 0);
+        expect(find.text('Staff Portal Only'), findsNothing);
+        expect(tester.takeException(), isNull);
+      }
     });
 
     testWidgets('SplashScreen releases immediately on Web without 2.4s hold', (

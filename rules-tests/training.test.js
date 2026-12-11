@@ -88,6 +88,17 @@ describe('assigned plans', () => {
     );
   });
 
+  test('a member wraps recurring progress with lastCompletedDateKey', async () => {
+    await assertSucceeds(
+      updateDoc(doc(asMember(env), 'assigned_plans/plan-1'), {
+        currentIndex: 0,
+        status: 'active',
+        lastCompletedDateKey: '2026-12-11',
+        updatedAt: new Date(),
+      }),
+    );
+  });
+
   test('a member progress update that carries updatedBy is refused', async () => {
     await assertFails(
       updateDoc(doc(asMember(env), 'assigned_plans/plan-1'), {
@@ -184,6 +195,15 @@ describe('completion logs', () => {
   test('a member writes their own log', async () => {
     await assertSucceeds(
       setDoc(doc(asMember(env), 'completion_logs/plan-1_0'), log()),
+    );
+  });
+
+  test('a member writes a scheduled recurring log with scheduledDateKey', async () => {
+    await assertSucceeds(
+      setDoc(
+        doc(asMember(env), 'completion_logs/plan-1_2026-12-11_0'),
+        log({ scheduledDateKey: '2026-12-11' }),
+      ),
     );
   });
 

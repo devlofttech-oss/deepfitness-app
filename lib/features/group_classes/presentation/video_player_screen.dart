@@ -26,6 +26,7 @@ class VideoPlayerScreen extends ConsumerStatefulWidget {
 class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   bool _reporting = false;
   bool _togglingSave = false;
+  bool _fullscreenOpen = false;
 
   @override
   Widget build(BuildContext context) {
@@ -82,6 +83,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
         children: [
           _PlayerHeaderFrame(
             groupClass: gc,
+            suspended: _fullscreenOpen,
             onBack: () => context.pop(),
             onFullscreen: () => _openFullscreen(context, gc),
           ),
@@ -226,39 +228,46 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     }
   }
 
-  Future<void> _openFullscreen(BuildContext context, GroupClass gc) {
-    return showDialog<void>(
-      context: context,
-      builder: (ctx) => Dialog.fullscreen(
-        backgroundColor: Colors.black,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            Center(child: VideoPlayerView(groupClass: gc)),
-            Positioned(
-              top: 44,
-              right: 18,
-              child: IconSquareButton(
-                icon: Icons.close_rounded,
-                semanticLabel: 'Close full screen',
-                onPressed: () => Navigator.of(ctx).pop(),
+  Future<void> _openFullscreen(BuildContext context, GroupClass gc) async {
+    setState(() => _fullscreenOpen = true);
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => Dialog.fullscreen(
+          backgroundColor: Colors.black,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Center(child: VideoPlayerView(groupClass: gc)),
+              Positioned(
+                top: 44,
+                right: 18,
+                child: IconSquareButton(
+                  icon: Icons.close_rounded,
+                  semanticLabel: 'Close full screen',
+                  onPressed: () => Navigator.of(ctx).pop(),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
-      ),
-    );
+      );
+    } finally {
+      if (mounted) setState(() => _fullscreenOpen = false);
+    }
   }
 }
 
 class _PlayerHeaderFrame extends StatelessWidget {
   const _PlayerHeaderFrame({
     required this.groupClass,
+    required this.suspended,
     required this.onBack,
     required this.onFullscreen,
   });
 
   final GroupClass groupClass;
+  final bool suspended;
   final VoidCallback onBack;
   final VoidCallback onFullscreen;
 
@@ -271,7 +280,7 @@ class _PlayerHeaderFrame extends StatelessWidget {
         bottom: false,
         child: Stack(
           children: [
-            VideoPlayerView(groupClass: groupClass),
+            VideoPlayerView(groupClass: groupClass, suspended: suspended),
             Positioned(
               top: 10,
               left: 14,
@@ -305,7 +314,7 @@ class _PlayerHeaderFrame extends StatelessWidget {
   }
 }
 
-class _ResumeProgressCard extends StatelessWidget {
+class _ResumeProgressCard extends StatefulWidget {
   const _ResumeProgressCard({
     required this.fraction,
     required this.durationMins,
@@ -317,9 +326,17 @@ class _ResumeProgressCard extends StatelessWidget {
   final ValueChanged<double> onUpdateFraction;
 
   @override
+  State<_ResumeProgressCard> createState() => _ResumeProgressCardState();
+}
+
+class _ResumeProgressCardState extends State<_ResumeProgressCard> {
+  double? _draggingValue;
+
+  @override
   Widget build(BuildContext context) {
     final p = context.df;
-    final pct = (fraction * 100).round();
+    final effective = (_draggingValue ?? widget.fraction).clamp(0.0, 1.0);
+    final pct = (effective * 100).round();
     return DfCard(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
       child: Column(
@@ -334,23 +351,30 @@ class _ResumeProgressCard extends StatelessWidget {
                 ),
               ),
               TextButton(
-                onPressed: () => onUpdateFraction(fraction >= 0.98 ? 0.0 : 1.0),
+                onPressed: () {
+                  setState(() => _draggingValue = null);
+                  widget.onUpdateFraction(effective >= 0.98 ? 0.0 : 1.0);
+                },
                 child: Text(
-                  fraction >= 0.98 ? 'Reset' : 'Mark watched',
+                  effective >= 0.98 ? 'Reset' : 'Mark watched',
                   style: DfText.label(color: p.textLilac, size: 11.5),
                 ),
               ),
             ],
           ),
           Slider(
-            value: fraction.clamp(0.0, 1.0),
+            value: effective,
             activeColor: p.yellow,
             inactiveColor: p.borderFaint,
-            onChanged: onUpdateFraction,
+            onChanged: (v) => setState(() => _draggingValue = v),
+            onChangeEnd: (v) {
+              setState(() => _draggingValue = null);
+              widget.onUpdateFraction(v);
+            },
           ),
           Text(
-            durationMins > 0
-                ? 'Resume point syncs across your devices ($durationMins min class)'
+            widget.durationMins > 0
+                ? 'Resume point syncs across your devices (${widget.durationMins} min class)'
                 : 'Resume point syncs across your devices',
             style: DfText.meta(color: p.textDim, size: 11),
           ),

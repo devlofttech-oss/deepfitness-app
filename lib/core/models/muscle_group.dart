@@ -1,14 +1,27 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:deepfitness/core/models/base_fields.dart';
 
-/// A muscle group the exercise picker offers.
+/// Default workout & exercise categories seeded/manageable by admins.
+const List<String> kDefaultWorkoutCategories = [
+  'Biceps',
+  'Triceps',
+  'Chest',
+  'Back',
+  'Legs',
+  'Shoulders',
+  'Cardio',
+  'Abs',
+];
+
+/// A unified workout / exercise category stored in `muscle_groups`.
 ///
-/// Exercises keep `muscleGroup` as their own string, so renaming or
-/// deleting a group here never rewrites the library.
+/// Exercises and plans keep the category string they were saved with, so
+/// renaming or deleting a category here never rewrites historical records.
 class MuscleGroup {
   const MuscleGroup({
     required this.base,
     required this.name,
+    this.description = '',
     this.sortOrder = 0,
   });
 
@@ -20,12 +33,14 @@ class MuscleGroup {
     return MuscleGroup(
       base: BaseFields.fromMap(snapshot.id, data),
       name: (data['name'] as String?) ?? '',
+      description: (data['description'] as String?) ?? '',
       sortOrder: readInt(data['sortOrder'], 0),
     );
   }
 
   final BaseFields base;
   final String name;
+  final String description;
   final int sortOrder;
 
   String get id => base.id;

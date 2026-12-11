@@ -76,11 +76,14 @@ class RsvpController extends AsyncNotifier<void> {
       );
       return false;
     }
-    if (startsAt != null && !rsvpWindowOpen(startsAt, now ?? DateTime.now())) {
+    final windowStatus = rsvpWindowStatus(startsAt, now ?? DateTime.now());
+    if (startsAt != null && !windowStatus.isOpen) {
       state = AsyncError(
-        const RepositoryFailure(
+        RepositoryFailure(
           FailureKind.permissionDenied,
-          AppConstants.rsvpClosedMessage,
+          windowStatus == RsvpWindowStatus.notOpenYet
+              ? AppConstants.rsvpNotOpenYetMessage
+              : AppConstants.rsvpClosedMessage,
         ),
         StackTrace.current,
       );
@@ -96,6 +99,9 @@ class RsvpController extends AsyncNotifier<void> {
         await repository.rsvp(eventId: eventId, memberId: memberId);
       }
     });
+    if (!state.hasError) {
+      ref.invalidate(upcomingEventsProvider);
+    }
     return !state.hasError;
   }
 }

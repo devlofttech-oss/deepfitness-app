@@ -2,6 +2,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:deepfitness/core/models/base_fields.dart';
 import 'package:deepfitness/core/models/exercise.dart';
 import 'package:deepfitness/core/models/workout_plan.dart';
+import 'package:deepfitness/core/models/workout_schedule.dart';
+import 'package:deepfitness/core/utils/ist_time.dart';
 
 /// Where an assignment stands.
 enum AssignedPlanStatus {
@@ -248,6 +250,9 @@ class AssignedPlan {
     this.endsAt,
     this.assignedBy,
     this.assignedByName,
+    this.category = '',
+    this.schedule,
+    this.lastCompletedDateKey,
   });
 
   factory AssignedPlan.fromFirestore(
@@ -292,6 +297,9 @@ class AssignedPlan {
       endsAt: readTimestamp(data['endsAt']),
       assignedBy: data['assignedBy'] as String?,
       assignedByName: data['assignedByName'] as String?,
+      category: (data['category'] as String?) ?? '',
+      schedule: WorkoutSchedule.maybeFromMap(data['schedule']),
+      lastCompletedDateKey: data['lastCompletedDateKey'] as String?,
     );
   }
 
@@ -312,8 +320,25 @@ class AssignedPlan {
   final DateTime? endsAt;
   final String? assignedBy;
   final String? assignedByName;
+  final String category;
+  final WorkoutSchedule? schedule;
+  final String? lastCompletedDateKey;
 
   String get id => base.id;
+
+  bool get isScheduled => schedule != null;
+
+  bool isCompletedOn([DateTime? when]) =>
+      schedule != null && lastCompletedDateKey == istDateKey(when);
+
+  bool isScheduledToday([DateTime? when]) {
+    final activeSchedule = schedule;
+    if (activeSchedule == null) return !isComplete;
+    return activeSchedule.isScheduledOn(when ?? DateTime.now());
+  }
+
+  List<DateTime> nextScheduledDates({DateTime? from, int limit = 5}) =>
+      schedule?.nextScheduledDates(from: from, limit: limit) ?? const [];
 
   bool get isEmpty => exercises.isEmpty;
 
@@ -403,10 +428,33 @@ class AssignedPlan {
 
   /// The fields written when the unlock advances.
   ///
-  /// Only these three keys change, which is exactly what the security rule
-  /// on `assigned_plans` permits a member to write.
-  Map<String, Object?> advanceUpdate() {
+  /// Only keys permitted by `assigned_plans` `onlyProgressChanged()` are written.
+  /// For recurring scheduled workouts, finishing the final exercise of a day
+  /// wraps `currentIndex` back to 0 and stamps `lastCompletedDateKey` while
+  /// keeping `status` active until `schedule.endDate` has passed.
+  Map<String, Object?> advanceUpdate([DateTime? now]) {
     final next = currentIndex + 1;
+    final when = now ?? DateTime.now();
+    final activeSchedule = schedule;
+    if (activeSchedule != null) {
+      if (next >= exercises.length) {
+        final dateKey = istDateKey(when);
+        final finishedBlock = !activeSchedule.endDate.isAfter(istDayStart(when));
+        return {
+          'currentIndex': finishedBlock ? next : 0,
+          'status': finishedBlock
+              ? AssignedPlanStatus.completed.name
+              : AssignedPlanStatus.active.name,
+          'lastCompletedDateKey': dateKey,
+          'updatedAt': FieldValue.serverTimestamp(),
+        };
+      }
+      return {
+        'currentIndex': next,
+        'status': AssignedPlanStatus.active.name,
+        'updatedAt': FieldValue.serverTimestamp(),
+      };
+    }
     return {
       'currentIndex': next,
       'status': next >= exercises.length

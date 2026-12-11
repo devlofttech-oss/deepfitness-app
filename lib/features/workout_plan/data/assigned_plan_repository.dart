@@ -7,6 +7,7 @@ import 'package:deepfitness/core/repositories/base_repository.dart';
 import 'package:deepfitness/core/repositories/repository_failure.dart';
 import 'package:deepfitness/core/services/analytics_events.dart';
 import 'package:deepfitness/core/services/connectivity_service.dart';
+import 'package:deepfitness/core/utils/ist_time.dart';
 import 'package:deepfitness/features/auth/data/member_repository.dart';
 import 'package:deepfitness/features/workout_plan/domain/plan_progress.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -198,11 +199,14 @@ class AssignedPlanRepository extends BaseRepository {
         );
       }
 
+      final now = DateTime.now();
+      final scheduledDateKey = plan.isScheduled ? istDateKey(now) : null;
       final refusal = checkRecordable(
         live: plan,
         exerciseIndex: exerciseIndex,
         exerciseId: exercise.exerciseId,
         progressExists: false,
+        now: now,
       );
       if (refusal != null) throw refusal;
 
@@ -214,15 +218,19 @@ class AssignedPlanRepository extends BaseRepository {
       final planRef = firestore
           .collection(Collections.assignedPlans)
           .doc(plan.id);
+      final progressDocId = scheduledDateKey == null
+          ? '$exerciseIndex'
+          : '${scheduledDateKey}_$exerciseIndex';
       final progressRef = planRef
           .collection(Collections.progress)
-          .doc('$exerciseIndex');
+          .doc(progressDocId);
       final logRef = firestore
           .collection(Collections.completionLogs)
           .doc(
             CompletionLog.docId(
               assignedPlanId: plan.id,
               exerciseIndex: exerciseIndex,
+              scheduledDateKey: scheduledDateKey,
             ),
           );
 
@@ -253,6 +261,7 @@ class AssignedPlanRepository extends BaseRepository {
           week: recorded.week,
           day: recorded.day,
           workoutSessionId: workoutSessionId,
+          scheduledDateKey: scheduledDateKey,
           startedAt: startedAt,
         ),
       );
@@ -267,9 +276,10 @@ class AssignedPlanRepository extends BaseRepository {
           repsDone: effectiveRepsDone,
           skipReason: reason,
           skipNote: cleanNote,
+          scheduledDateKey: scheduledDateKey,
         ),
       );
-      batch.update(planRef, plan.advanceUpdate());
+      batch.update(planRef, plan.advanceUpdate(now));
 
       if (offline) {
         // Queued into Firestore local persistence; do not block the UI on

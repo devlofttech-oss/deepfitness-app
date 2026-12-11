@@ -69,14 +69,14 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
           children: [
             Icon(Icons.admin_panel_settings_outlined, color: context.df.yellow),
             const SizedBox(width: 10),
-            const Expanded(child: Text('Admin Portal Only')),
+            const Expanded(child: Text('Staff Portal Only')),
           ],
         ),
         content: const Text(
-          'Only Deep Fitness Mysore administrators can sign in on the web '
-          'portal. Please download and use the Deep Fitness Mysore Android '
-          'application from the Google Play Store to access your member '
-          'account.',
+          'Only Deep Fitness Mysore administrators and trainers can sign in on '
+          'the web portal. Please download and use the Deep Fitness Mysore '
+          'Android application from the Google Play Store to access your '
+          'member account.',
         ),
         actions: [
           PrimaryButton(
@@ -108,7 +108,8 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
       if (!mounted) return;
 
       if (ref.read(isWebPlatformProvider)) {
-        final role = await auth.currentRole();
+        var role = await auth.currentRole();
+        role ??= await auth.currentRole(refresh: true);
         if (!mounted) return;
         if (!isWebPortalRoleAllowed(role ?? UserRole.member)) {
           ref.read(webLoginDeniedProvider.notifier).show();
@@ -161,7 +162,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                       if (isWeb) ...[
                         const SizedBox(height: 10),
                         Text(
-                          'ADMINISTRATOR WEB PORTAL',
+                          'STAFF WEB PORTAL',
                           textAlign: TextAlign.center,
                           style: DfText.eyebrow(
                             color: p.textMuted,

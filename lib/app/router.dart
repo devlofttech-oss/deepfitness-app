@@ -4,6 +4,7 @@ import 'package:deepfitness/admin/presentation/admin_banner_screen.dart';
 import 'package:deepfitness/admin/presentation/admin_classes_screen.dart';
 import 'package:deepfitness/admin/presentation/admin_events_screen.dart';
 import 'package:deepfitness/admin/presentation/admin_exercises_screen.dart';
+import 'package:deepfitness/admin/presentation/admin_gym_screen.dart';
 import 'package:deepfitness/admin/presentation/admin_member_detail_screen.dart';
 import 'package:deepfitness/admin/presentation/admin_members_screen.dart';
 import 'package:deepfitness/admin/presentation/admin_plans_screen.dart';
@@ -58,14 +59,20 @@ const staffDeniedPath = '/staff-denied';
 /// A prefix check alone would also match `/admin-anything`.
 bool isAdminPath(String path) => path == '/admin' || path.startsWith('/admin/');
 
-/// Sends a non-admin role away from the dashboard.
+/// Sends a non-staff role away from the dashboard, and keeps admin-only
+/// routes (`Notices`) restricted to administrators.
 ///
-/// Returns [staffDeniedPath] for a dashboard path when [role] is not an
-/// admin, and null otherwise, including on the denied page itself.
+/// Returns [staffDeniedPath] for a dashboard path when [role] is not staff,
+/// `'/admin/members'` if a trainer opens an admin-only route, and null
+/// otherwise (including on the denied page itself).
 String? staffGate(String path, UserRole role) {
   if (path == staffDeniedPath) return null;
   if (isAdminPath(path) && !isWebPortalRoleAllowed(role)) {
     return staffDeniedPath;
+  }
+  if ((path == '/admin/announcements' || path == '/admin/gym') &&
+      role != UserRole.admin) {
+    return '/admin/members';
   }
   return null;
 }
@@ -73,6 +80,7 @@ String? staffGate(String path, UserRole role) {
 final appRouterProvider = Provider<GoRouter>((ref) {
   final session = ref.watch(authControllerProvider);
   final splashDone = ref.watch(splashGateProvider);
+  final isWeb = ref.watch(isWebPlatformProvider);
 
   return GoRouter(
     initialLocation: '/splash',
@@ -102,19 +110,27 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         case AuthStage.ready:
           final role = value?.role ?? UserRole.member;
 
-          // A member who opens a dashboard URL is told it is for staff,
-          // and stays signed in. This is convenience, not security: the
-          // Firestore rules are what actually stop them, because hiding
-          // a screen does nothing against the SDK and a token.
-          final denied = staffGate(path, role);
-          if (denied != null) return denied;
-          if (path == staffDeniedPath) {
-            return isWebPortalRoleAllowed(role) ? '/admin/members' : null;
-          }
+          if (!isWeb) {
+            // Mobile app always renders the Member experience, even when
+            // signed in with an admin or trainer account.
+            if (isAdminPath(path) || path == staffDeniedPath) {
+              return '/';
+            }
+          } else {
+            // A member who opens a dashboard URL is told it is for staff,
+            // and stays signed in. This is convenience, not security: the
+            // Firestore rules are what actually stop them, because hiding
+            // a screen does nothing against the SDK and a token.
+            final denied = staffGate(path, role);
+            if (denied != null) return denied;
+            if (path == staffDeniedPath) {
+              return isWebPortalRoleAllowed(role) ? '/admin/members' : null;
+            }
 
-          // Admins land on the dashboard.
-          if (isWebPortalRoleAllowed(role) && !isAdminPath(path)) {
-            return '/admin/members';
+            // Staff land on the web dashboard.
+            if (isWebPortalRoleAllowed(role) && !isAdminPath(path)) {
+              return '/admin/members';
+            }
           }
 
           if (value?.needsProfileCompletion == true) {
@@ -278,6 +294,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/admin/banner',
             builder: (context, state) => const AdminBannerScreen(),
+          ),
+          GoRoute(
+            path: '/admin/gym',
+            builder: (context, state) => const AdminGymScreen(),
           ),
         ],
       ),

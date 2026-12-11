@@ -3,6 +3,7 @@ import 'package:deepfitness/core/models/assigned_plan.dart';
 import 'package:deepfitness/core/models/booking.dart';
 import 'package:deepfitness/core/models/class_session.dart';
 import 'package:deepfitness/core/models/event.dart';
+import 'package:deepfitness/features/group_classes/domain/booking_decision.dart';
 import 'package:deepfitness/core/models/member.dart';
 import 'package:deepfitness/core/models/member_stats.dart';
 import 'package:deepfitness/core/utils/ist_time.dart';
@@ -341,20 +342,47 @@ class _TodayWorkoutSection extends ConsumerWidget {
         ? current.assignedByName!.trim()
         : (memberTrainerName ?? '').trim();
 
+    final schedule = current.schedule;
+    final doneToday = current.isCompletedOn();
+    final scheduledToday = current.isScheduledToday();
+    final upcomingDates = current.nextScheduledDates(limit: 4);
+
     final eyebrow = current.isComplete
         ? 'PLAN FINISHED · ${current.exercises.length} EXERCISES'
+        : schedule != null
+        ? [
+            if (doneToday)
+              'DONE TODAY'
+            else if (scheduledToday)
+              'SCHEDULED TODAY'
+            else if (upcomingDates.isNotEmpty)
+              'NEXT · ${formatIstDate(upcomingDates.first).toUpperCase()}'
+            else
+              'SCHEDULED',
+            '$exerciseCount EXERCISE${exerciseCount == 1 ? '' : 'S'}',
+            if (current.category.isNotEmpty) current.category.toUpperCase(),
+          ].join(' · ')
         : [
             'TODAY',
             '$exerciseCount EXERCISE${exerciseCount == 1 ? '' : 'S'}',
             if (minutes > 0) '$minutes MIN',
           ].join(' · ');
     final heading = dayTitle.isNotEmpty
-        ? 'DAY $currentDay · ${dayTitle.toUpperCase()}'
+        ? (schedule != null
+              ? current.title.toUpperCase()
+              : 'DAY $currentDay · ${dayTitle.toUpperCase()}')
         : current.title.toUpperCase();
-    final subline = [
-      if (current.weeks > 1) 'Week $currentWeek' else current.title,
-      if (coach.isNotEmpty) coach,
-    ].join(' · ');
+    final subline = schedule != null
+        ? [
+            schedule.summaryLabel,
+            if (upcomingDates.isNotEmpty)
+              'Next: ${upcomingDates.take(3).map(formatIstDate).join(', ')}',
+            if (coach.isNotEmpty) coach,
+          ].join(' · ')
+        : [
+            if (current.weeks > 1) 'Week $currentWeek' else current.title,
+            if (coach.isNotEmpty) coach,
+          ].join(' · ');
 
     void openPlan() {
       ref.read(selectedPlanIdProvider.notifier).select(current.id);
@@ -365,7 +393,7 @@ class _TodayWorkoutSection extends ConsumerWidget {
     // finished plan or a lapsed membership opens the plan instead, which
     // explains why there is nothing to start.
     void start() {
-      if (current.isComplete || lapsed) return openPlan();
+      if (current.isComplete || lapsed || doneToday) return openPlan();
       ref.read(selectedPlanIdProvider.notifier).select(current.id);
       ref
           .read(activeWorkoutSessionProvider.notifier)
@@ -581,14 +609,15 @@ class _TodaysClassesSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.df;
     final now = DateTime.now();
-    final todayList = sessions
+    final published = sessions.where((s) => s.published).toList(growable: false);
+    final todayList = published
         .where((s) => s.startsAt != null && sameIstDay(s.startsAt!, now))
         .take(3)
         .toList(growable: false);
     final shown = todayList.isNotEmpty
         ? todayList
-        : sessions.take(2).toList(growable: false);
-    final title = todayList.isNotEmpty ? "TODAY'S CLASSES" : 'UPCOMING CLASSES';
+        : published.take(2).toList(growable: false);
+    const title = 'UPCOMING CLASSES';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -601,7 +630,7 @@ class _TodaysClassesSection extends StatelessWidget {
         if (shown.isEmpty)
           DfCard(
             child: Text(
-              'No live classes scheduled just now.',
+              'No upcoming classes scheduled just now.',
               style: DfText.body(color: p.textMuted),
             ),
           )
@@ -631,10 +660,16 @@ class _ClassPreviewRow extends StatelessWidget {
       if (time.isNotEmpty) time,
       if (session.instructor.isNotEmpty) session.instructor,
     ];
+    final window = classRsvpWindowStatus(session.startsAt, DateTime.now());
     final rightText = switch (booking?.status) {
       BookingStatus.booked => 'BOOKED',
       BookingStatus.waitlisted => 'WAITLIST ${booking!.position}',
-      _ => session.isFull ? 'FULL' : '${session.placesLeft} LEFT',
+      _ => switch (window) {
+        RsvpWindowStatus.notOpenYet => 'OPENS 24H BEFORE',
+        RsvpWindowStatus.closed => 'RSVP CLOSED',
+        RsvpWindowStatus.open =>
+          session.isFull ? 'FULL' : '${session.placesLeft} LEFT',
+      },
     };
 
     return SkewCard(
@@ -672,7 +707,7 @@ class _ClassPreviewRow extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
                 Text(
-                  metaParts.isEmpty ? 'Live session' : metaParts.join(' · '),
+                  metaParts.isEmpty ? 'Upcoming class' : metaParts.join(' · '),
                   style: DfText.meta(color: p.textMuted, size: 11),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,

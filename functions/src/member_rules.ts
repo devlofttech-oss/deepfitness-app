@@ -181,6 +181,8 @@ export interface StaffCard {
   whatsapp: string | null;
   photoUrl: string | null;
   role: "trainer" | "admin";
+  bio: string | null;
+  specialty: string | null;
 }
 
 /** Card for a live trainer/admin `members/{uid}` doc; null for anyone else. */
@@ -190,6 +192,8 @@ export function staffCardFrom(
   if (!data || data.deletedAt != null) return null;
   const role = data.role;
   if (role !== "trainer" && role !== "admin") return null;
+  const bio = typeof data.bio === "string" ? data.bio.trim() : "";
+  const specialty = typeof data.specialty === "string" ? data.specialty.trim() : "";
   return {
     name: String(data.name ?? "").trim(),
     phone: typeof data.phone === "string" ? data.phone : null,
@@ -201,6 +205,8 @@ export function staffCardFrom(
           : null,
     photoUrl: typeof data.photoUrl === "string" ? data.photoUrl : null,
     role,
+    bio: bio || null,
+    specialty: specialty || null,
   };
 }
 
@@ -215,7 +221,9 @@ export function sameStaffCard(
     (a.phone ?? null) === b.phone &&
     (a.whatsapp ?? null) === b.whatsapp &&
     (a.photoUrl ?? null) === b.photoUrl &&
-    a.role === b.role
+    a.role === b.role &&
+    (a.bio ?? null) === b.bio &&
+    (a.specialty ?? null) === b.specialty
   );
 }
 

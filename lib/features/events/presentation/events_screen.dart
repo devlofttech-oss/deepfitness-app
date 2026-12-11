@@ -107,7 +107,14 @@ class _PosterEventCard extends StatelessWidget {
         event.venueDetail!.trim(),
     ].join(' · ');
 
-    final statusLabel = isGoing ? 'GOING' : (event.isFull ? 'FULL' : 'RSVP');
+    final windowStatus = event.rsvpStatusAt(DateTime.now());
+    final statusLabel = isGoing
+        ? 'GOING'
+        : switch (windowStatus) {
+            RsvpWindowStatus.notOpenYet => 'OPENS 24H BEFORE',
+            RsvpWindowStatus.closed => 'RSVP CLOSED',
+            RsvpWindowStatus.open => event.isFull ? 'FULL' : 'RSVP',
+          };
 
     return Material(
       color: p.surface,

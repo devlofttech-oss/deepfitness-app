@@ -1,5 +1,7 @@
 import 'package:deepfitness/core/models/booking.dart';
 import 'package:deepfitness/core/models/class_session.dart';
+import 'package:deepfitness/core/models/event.dart'
+    show RsvpWindowStatus, rsvpWindowStatus;
 
 /// The words the Classes screens show, kept apart from the widgets so each
 /// can be checked without building a screen.
@@ -54,6 +56,13 @@ String sessionStatusNote(ClassSession session, Booking? booking, DateTime now) {
     return position > 0
         ? 'you are ${_ordinal(position)} in queue'
         : 'on the waitlist';
+  }
+  final window = rsvpWindowStatus(starts, now);
+  if (window == RsvpWindowStatus.notOpenYet) {
+    return 'RSVP opens 24h before';
+  }
+  if (window == RsvpWindowStatus.closed) {
+    return 'RSVP closed';
   }
   final left = (session.capacity - session.bookedCount).clamp(
     0,

@@ -57,6 +57,20 @@ class MemberRepository extends BaseRepository {
     });
   }
 
+  /// Updates only the member's profile photo URL (the single profile field
+  /// members are allowed to edit after onboarding).
+  Future<void> updatePhotoUrl({
+    required String uid,
+    required String photoUrl,
+  }) {
+    return guard(() async {
+      await firestore.collection(Collections.members).doc(uid).update({
+        'photoUrl': photoUrl,
+        ...BaseFields.onUpdate(),
+      });
+    }, operation: 'update_profile_photo');
+  }
+
   /// Saves the profile fields a member may change about themselves.
   Future<void> updateProfile({
     required String uid,
