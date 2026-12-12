@@ -5,9 +5,7 @@ import 'package:deepfitness/core/models/class_session.dart';
 import 'package:deepfitness/core/models/event.dart';
 import 'package:deepfitness/features/group_classes/domain/booking_decision.dart';
 import 'package:deepfitness/core/models/member.dart';
-import 'package:deepfitness/core/models/member_stats.dart';
 import 'package:deepfitness/core/utils/ist_time.dart';
-import 'package:deepfitness/core/utils/units.dart';
 import 'package:deepfitness/core/widgets/df_chrome.dart';
 import 'package:deepfitness/core/widgets/df_network_image.dart';
 import 'package:deepfitness/features/info/application/info_providers.dart';
@@ -16,11 +14,8 @@ import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:deepfitness/features/events/presentation/events_controller.dart';
 import 'package:deepfitness/features/group_classes/presentation/classes_controller.dart';
 import 'package:deepfitness/features/notifications/presentation/announcements_controller.dart';
-import 'package:deepfitness/features/progress/application/progress_providers.dart';
 import 'package:deepfitness/features/workout_plan/application/active_workout_controller.dart';
 import 'package:deepfitness/features/workout_plan/application/assigned_plan_controller.dart';
-import 'package:deepfitness/features/workout_report/domain/workout_report.dart';
-import 'package:deepfitness/features/workout_report/presentation/report_controller.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -35,8 +30,6 @@ class HomeScreen extends ConsumerWidget {
     final unread = ref.watch(unreadNotificationsProvider);
     final activePlans = ref.watch(activePlansProvider);
     final latestPlan = ref.watch(latestPlanProvider);
-    final stats = ref.watch(memberStatsProvider).value;
-    final report = ref.watch(workoutReportProvider).value;
     final sessions = ref.watch(upcomingSessionsProvider).value ?? const [];
     final bookings = ref.watch(myBookingsProvider).value ?? const {};
     final events = ref.watch(upcomingEventsProvider).value ?? const [];
@@ -92,10 +85,6 @@ class HomeScreen extends ConsumerWidget {
             memberTrainerName: member?.trainerName,
             lapsed: member?.isLapsed ?? false,
           ),
-          const SizedBox(height: 15),
-          _QuickMetricsRow(member: member, stats: stats),
-          const SizedBox(height: 15),
-          _WeekStrip(report: report, plan: planToShow),
           const SizedBox(height: 15),
           _TodaysClassesSection(sessions: sessions, bookings: bookings),
           const SizedBox(height: 7),
@@ -173,7 +162,70 @@ class _HomeHeader extends StatelessWidget {
             badge: unread > 0,
             onPressed: () => context.push('/notifications'),
           ),
+          const SizedBox(width: 8),
+          _RoundedProfileButton(member: member),
         ],
+      ),
+    );
+  }
+}
+
+class _RoundedProfileButton extends StatelessWidget {
+  const _RoundedProfileButton({required this.member});
+
+  final Member? member;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.df;
+    final photoUrl = (member?.photoUrl ?? '').trim();
+    final name = (member?.name ?? '').trim();
+    final initial = name.isNotEmpty ? name[0].toUpperCase() : '';
+
+    return Semantics(
+      label: 'Profile',
+      button: true,
+      child: SizedBox(
+        width: 44,
+        height: 44,
+        child: Material(
+          color: p.surfaceRaised,
+          shape: CircleBorder(side: BorderSide(color: p.borderFaint)),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: () => context.go('/profile'),
+            child: photoUrl.isNotEmpty
+                ? DfNetworkImage(
+                    url: photoUrl,
+                    width: 44,
+                    height: 44,
+                    fit: BoxFit.cover,
+                  )
+                : initial.isNotEmpty
+                ? ColoredBox(
+                    color: p.purple,
+                    child: Center(
+                      child: Text(
+                        initial,
+                        style: TextStyle(
+                          color: p.onHero,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          height: 1,
+                        ),
+                      ),
+                    ),
+                  )
+                : Center(
+                    child: Icon(
+                      Icons.person_outline_rounded,
+                      size: 20,
+                      color: p.textSoft,
+                    ),
+                  ),
+          ),
+        ),
       ),
     );
   }
@@ -444,154 +496,6 @@ class _TodayWorkoutSection extends ConsumerWidget {
             height: 44,
             icon: Icons.arrow_forward_rounded,
             onPressed: start,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _QuickMetricsRow extends StatelessWidget {
-  const _QuickMetricsRow({required this.member, required this.stats});
-
-  final Member? member;
-  final MemberStats? stats;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.df;
-    final bmi = member?.bmi;
-    final unit = member?.preferredUnit ?? WeightUnit.kg;
-    final weight = member?.currentWeight ?? 0;
-
-    return Row(
-      children: [
-        Expanded(
-          child: StatTile(
-            value: bmi == null ? '--' : bmi.toStringAsFixed(1),
-            label: 'BMI · ${bmiCategoryLabel(bmi)}',
-            valueColor: p.isDark ? p.yellow : p.purple,
-            onTap: () => context.go('/profile'),
-          ),
-        ),
-        const SizedBox(width: 9),
-        Expanded(
-          child: StatTile(
-            value: '${stats?.currentStreak ?? 0}',
-            label: 'DAY STREAK',
-            onTap: () => context.push('/badges'),
-          ),
-        ),
-        const SizedBox(width: 9),
-        Expanded(
-          child: StatTile(
-            value: weight > 0 ? formatWeightNumber(weight, unit) : '--',
-            label: 'WEIGHT (${weightUnitLabel(unit).toUpperCase()})',
-            onTap: () => context.push('/weight-log'),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _WeekStrip extends StatelessWidget {
-  const _WeekStrip({required this.report, required this.plan});
-
-  final WorkoutReport? report;
-  final AssignedPlan? plan;
-
-  static const _labels = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.df;
-    final todayIst = istToday();
-    final monday = todayIst.subtract(Duration(days: todayIst.weekday - 1));
-    final activeMap = <int, bool>{};
-    for (final entry in report?.daily ?? const <DailyActivity>[]) {
-      final d = toIst(entry.day);
-      final key = d.year * 10000 + d.month * 100 + d.day;
-      if (entry.hasActivity) activeMap[key] = true;
-    }
-
-    // Workout days scheduled in the plan's current week. A legacy flat plan
-    // has a single day, which says nothing about a weekly target, so it
-    // falls back to five.
-    final current = plan;
-    final daysThisWeek = current == null
-        ? 0
-        : current.dayGroups.where((g) => g.week == current.currentWeek).length;
-    final targetDays = daysThisWeek >= 2 ? daysThisWeek.clamp(1, 7) : 5;
-    final doneDays = List<bool>.generate(7, (i) {
-      final day = monday.add(Duration(days: i));
-      final key = day.year * 10000 + day.month * 100 + day.day;
-      return activeMap[key] ?? false;
-    });
-    final doneCount = doneDays.where((d) => d).length;
-
-    return DfCard(
-      radius: 18,
-      padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 14),
-      onTap: () => context.go('/reports'),
-      child: Column(
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              Expanded(
-                child: Text(
-                  'THIS WEEK',
-                  style: DfText.h4(color: p.text).copyWith(fontSize: 16),
-                ),
-              ),
-              Text(
-                '$doneCount of $targetDays done',
-                style: DfText.label(
-                  color: p.isDark ? p.yellow : p.purple,
-                  size: 11.5,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              for (var i = 0; i < 7; i++)
-                Expanded(
-                  child: Column(
-                    children: [
-                      Text(
-                        _labels[i],
-                        style: DfText.eyebrow(
-                          color: p.textMuted,
-                          size: 9.5,
-                        ).copyWith(letterSpacing: 0.8),
-                      ),
-                      const SizedBox(height: 6),
-                      Container(
-                        width: 28,
-                        height: 28,
-                        decoration: BoxDecoration(
-                          color: doneDays[i] ? p.yellow : p.iconTileBg,
-                          borderRadius: BorderRadius.circular(9),
-                          border: Border.all(
-                            color: doneDays[i] ? p.yellow : p.border,
-                          ),
-                        ),
-                        child: doneDays[i]
-                            ? Icon(
-                                Icons.check_rounded,
-                                size: 15,
-                                color: p.buttonFg,
-                              )
-                            : null,
-                      ),
-                    ],
-                  ),
-                ),
-            ],
           ),
         ],
       ),
