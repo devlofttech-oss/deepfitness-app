@@ -443,13 +443,13 @@ class _UpcomingScheduleCard extends StatelessWidget {
                     decoration: BoxDecoration(
                       color: sameIstDay(date, DateTime.now())
                           ? (doneToday
-                                ? p.teal.withValues(alpha: 0.16)
+                                ? p.success.withValues(alpha: 0.16)
                                 : p.yellow.withValues(alpha: 0.18))
-                          : p.surfaceElevated,
+                          : p.surfaceRaised,
                       borderRadius: BorderRadius.circular(8),
                       border: Border.all(
                         color: sameIstDay(date, DateTime.now())
-                            ? (doneToday ? p.teal : p.yellow)
+                            ? (doneToday ? p.success : p.yellow)
                             : p.border,
                       ),
                     ),
@@ -459,7 +459,7 @@ class _UpcomingScheduleCard extends StatelessWidget {
                           : '${formatIstWeekday(date).substring(0, 3)}, ${formatIstDate(date)}',
                       style: DfText.meta(
                         color: sameIstDay(date, DateTime.now())
-                            ? (doneToday ? p.teal : p.yellow)
+                            ? (doneToday ? p.success : p.yellow)
                             : p.text,
                         size: 12,
                       ),

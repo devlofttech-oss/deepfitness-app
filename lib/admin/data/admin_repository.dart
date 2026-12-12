@@ -271,9 +271,9 @@ class AdminRepository extends BaseRepository {
       await firestore.collection(Collections.members).doc(uid).update({
         'name': name.trim(),
         'phone': normalizedPhone,
-        if (heightCm != null) 'heightCm': heightCm,
-        if (currentWeight != null) 'currentWeight': currentWeight,
-        if (goal != null) 'goal': goal,
+        'heightCm': ?heightCm,
+        'currentWeight': ?currentWeight,
+        'goal': ?goal,
         if (planLabel != null)
           'planLabel': planLabel.trim().isEmpty ? null : planLabel.trim(),
         if (emergencyContact != null)
@@ -289,7 +289,7 @@ class AdminRepository extends BaseRepository {
         if (bio != null) 'bio': bio.trim().isEmpty ? null : bio.trim(),
         if (specialty != null)
           'specialty': specialty.trim().isEmpty ? null : specialty.trim(),
-        if (photoUrl != null) 'photoUrl': photoUrl,
+        'photoUrl': ?photoUrl,
         ...BaseFields.onUpdate(by: _by),
       });
     });

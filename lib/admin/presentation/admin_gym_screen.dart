@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:deepfitness/admin/application/admin_controllers.dart';
 import 'package:deepfitness/admin/data/admin_repository.dart';
+import 'package:deepfitness/admin/presentation/admin_shell.dart';
 import 'package:deepfitness/admin/presentation/admin_ui.dart';
 import 'package:deepfitness/core/models/gym_info.dart';
 import 'package:deepfitness/core/models/member.dart';
@@ -1006,9 +1007,9 @@ class _AddTrainerDialogState extends ConsumerState<_AddTrainerDialog> {
         weightKg: 70,
         preferredUnit: WeightUnit.kg,
       );
-      await repo.setRole(uid: created.member.id, role: UserRole.trainer);
+      await repo.setRole(uid: created.id, role: UserRole.trainer);
       await repo.updateMemberProfile(
-        uid: created.member.id,
+        uid: created.id,
         name: _name.text.trim(),
         phone: _phone.text.trim(),
         whatsapp: _whatsapp.text.trim(),
