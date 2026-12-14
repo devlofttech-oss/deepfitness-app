@@ -8,7 +8,6 @@ import 'package:deepfitness/core/models/class_session.dart';
 import 'package:deepfitness/core/models/event.dart';
 import 'package:deepfitness/core/models/member.dart';
 import 'package:deepfitness/core/models/member_stats.dart';
-import 'package:deepfitness/core/utils/ist_time.dart';
 import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:deepfitness/features/events/presentation/events_controller.dart';
 import 'package:deepfitness/features/group_classes/presentation/classes_controller.dart';
