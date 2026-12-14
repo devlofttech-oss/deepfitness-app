@@ -47,6 +47,8 @@ class HomeScreen extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const PosterHero(),
+          const SizedBox(height: 18),
+          const _SpecializationsSection(),
           if (member?.isLapsed ?? false) ...[
             const SizedBox(height: 12),
             DfCard(
@@ -95,6 +97,186 @@ class HomeScreen extends ConsumerWidget {
       ),
     );
   }
+}
+
+class _SpecializationsSection extends StatelessWidget {
+  const _SpecializationsSection();
+
+  static const _row1 = [
+    _SpecializationItem('Weight Training', icon: Icons.fitness_center_rounded),
+    _SpecializationItem('Cardio', icon: Icons.monitor_heart_outlined),
+    _SpecializationItem('Cross Fit', customType: _CustomSpecIcon.kettlebell),
+    _SpecializationItem('HIIT', icon: Icons.bolt_rounded),
+    _SpecializationItem('Group Workout', icon: Icons.groups_outlined),
+  ];
+
+  static const _row2 = [
+    _SpecializationItem('Dance Fitness', icon: Icons.music_note_rounded),
+    _SpecializationItem('Kids Dance Floor', icon: Icons.auto_awesome_outlined),
+    _SpecializationItem('Full Body Stretching', icon: Icons.spa_outlined),
+    _SpecializationItem('Trekking', customType: _CustomSpecIcon.trekking),
+    _SpecializationItem('Food & Nutrition', icon: Icons.restaurant_rounded),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.df;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Specializations',
+          style: DfText.h3(color: p.text).copyWith(
+            fontSize: 19,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 14),
+        _buildRow(context, _row1),
+        const SizedBox(height: 14),
+        _buildRow(context, _row2),
+      ],
+    );
+  }
+
+  Widget _buildRow(BuildContext context, List<_SpecializationItem> items) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (int i = 0; i < items.length; i++) ...[
+          if (i > 0) const SizedBox(width: 10),
+          Expanded(child: _SpecializationTile(item: items[i])),
+        ],
+      ],
+    );
+  }
+}
+
+enum _CustomSpecIcon { kettlebell, trekking }
+
+class _SpecializationItem {
+  const _SpecializationItem(this.label, {this.icon, this.customType});
+
+  final String label;
+  final IconData? icon;
+  final _CustomSpecIcon? customType;
+}
+
+class _SpecializationTile extends StatelessWidget {
+  const _SpecializationTile({required this.item});
+
+  final _SpecializationItem item;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.df;
+    final tileBg = p.isDark ? const Color(0xFF21133B) : p.iconTileBg;
+    final tileBorder = p.isDark ? const Color(0xFF2D1B4E) : p.border;
+    final iconColor = p.isDark ? const Color(0xFFF5B800) : p.purple;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        AspectRatio(
+          aspectRatio: 1,
+          child: Container(
+            decoration: BoxDecoration(
+              color: tileBg,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: tileBorder, width: 1),
+            ),
+            child: Center(
+              child: item.icon != null
+                  ? Icon(item.icon, color: iconColor, size: 26)
+                  : CustomPaint(
+                      size: const Size(26, 26),
+                      painter: _SpecIconPainter(
+                        type: item.customType!,
+                        color: iconColor,
+                      ),
+                    ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 7),
+        Text(
+          item.label,
+          textAlign: TextAlign.center,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: DfText.meta(color: p.textSoft, size: 10.5).copyWith(
+            height: 1.25,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SpecIconPainter extends CustomPainter {
+  const _SpecIconPainter({required this.type, required this.color});
+
+  final _CustomSpecIcon type;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.1
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    final w = size.width;
+    final h = size.height;
+
+    if (type == _CustomSpecIcon.kettlebell) {
+      // Top handle
+      canvas.drawArc(
+        Rect.fromCenter(
+          center: Offset(w * 0.5, h * 0.27),
+          width: w * 0.36,
+          height: h * 0.28,
+        ),
+        3.14159,
+        3.14159,
+        false,
+        paint,
+      );
+      // Bell body
+      canvas.drawOval(
+        Rect.fromCenter(
+          center: Offset(w * 0.5, h * 0.62),
+          width: w * 0.58,
+          height: h * 0.52,
+        ),
+        paint,
+      );
+    } else if (type == _CustomSpecIcon.trekking) {
+      // Mountain peak
+      final mountain = Path()
+        ..moveTo(w * 0.14, h * 0.80)
+        ..lineTo(w * 0.46, h * 0.32)
+        ..lineTo(w * 0.62, h * 0.56)
+        ..lineTo(w * 0.72, h * 0.44)
+        ..lineTo(w * 0.88, h * 0.80)
+        ..close();
+      canvas.drawPath(mountain, paint);
+      // Flag pole & flag on peak
+      canvas.drawLine(Offset(w * 0.46, h * 0.32), Offset(w * 0.46, h * 0.14), paint);
+      final flag = Path()
+        ..moveTo(w * 0.46, h * 0.14)
+        ..lineTo(w * 0.64, h * 0.20)
+        ..lineTo(w * 0.46, h * 0.26);
+      canvas.drawPath(flag, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SpecIconPainter oldDelegate) =>
+      oldDelegate.type != type || oldDelegate.color != color;
 }
 
 class _HomeHeader extends StatelessWidget {
