@@ -58,14 +58,9 @@ class ProfileScreen extends ConsumerWidget {
     final trainer = staffAsync.asData?.value;
 
     return DfScreen(
-      header: DfTopBar(
+      header: const DfTopBar(
         showBack: false,
         title: 'PROFILE',
-        action: IconSquareButton(
-          icon: Icons.settings_outlined,
-          semanticLabel: 'Settings',
-          onPressed: () => context.push('/settings'),
-        ),
       ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -269,8 +264,8 @@ class _IdentityHeader extends StatelessWidget {
         ),
         const SizedBox(width: 8),
         IconSquareButton(
-          icon: Icons.photo_camera_outlined,
-          semanticLabel: 'Update profile photo',
+          icon: Icons.edit_outlined,
+          semanticLabel: 'Edit profile',
           borderColor: p.borderStrong,
           onPressed: () => context.push('/profile/edit'),
         ),

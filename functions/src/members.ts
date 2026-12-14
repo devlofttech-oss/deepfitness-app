@@ -1,8 +1,10 @@
-import { FieldValue, type Query } from "firebase-admin/firestore";
+import { timingSafeEqual } from "node:crypto";
+import { FieldValue, Timestamp, type Query } from "firebase-admin/firestore";
 import { logger } from "firebase-functions";
 import * as functionsV1 from "firebase-functions/v1";
+import { defineSecret } from "firebase-functions/params";
 import { onDocumentWritten } from "firebase-functions/v2/firestore";
-import { HttpsError, onCall } from "firebase-functions/v2/https";
+import { HttpsError, onCall, onRequest } from "firebase-functions/v2/https";
 
 import {
   DELETE_BATCH,
@@ -162,24 +164,34 @@ export const setUserRole = onCall(async (request) => {
   return { uid, role };
 });
 
-/**
- * Creates a member account and returns the invite text. Admin only: no
- * member, and no trainer, can create an account.
- *
- * The invite marker is written before the Auth user, under a uid chosen
- * here, so onMemberCreate can tell this account from a self sign-up.
- */
-export const createMember = onCall(async (request) => {
-  const trainerId = requireRole(request, "admin");
+const erpSyncSecret = defineSecret("ERP_SYNC_SECRET");
 
-  const name = String(request.data?.name ?? "").trim();
-  const email = request.data?.email
-    ? String(request.data.email).trim()
-    : undefined;
-  const phone = request.data?.phone
-    ? String(request.data.phone).trim()
-    : undefined;
-  const password = String(request.data?.password ?? "");
+interface ProvisionMemberInput {
+  actorId: string;
+  actorName: string;
+  name: string;
+  email?: string;
+  phone?: string;
+  password: string;
+  goal: unknown;
+  heightCm: unknown;
+  weight: unknown;
+  preferredUnit: unknown;
+  planLabel?: unknown;
+  expiryDate?: Date | null;
+  gender?: string | null;
+  age?: number | null;
+  photoUrl?: string | null;
+  emergencyContact?: { name: string; relationship: string; phone: string } | null;
+  erpGymId?: string | null;
+  erpMemberId?: string | null;
+}
+
+async function provisionMemberAccount(input: ProvisionMemberInput) {
+  const name = input.name.trim();
+  const email = input.email?.trim() || undefined;
+  const phone = input.phone?.trim() || undefined;
+  const password = input.password;
 
   if (!name) {
     throw new HttpsError("invalid-argument", "A name is required.");
@@ -198,10 +210,10 @@ export const createMember = onCall(async (request) => {
   }
 
   const body = parseMemberBodyProfile({
-    goal: request.data?.goal,
-    heightCm: request.data?.heightCm,
-    weight: request.data?.weight,
-    preferredUnit: request.data?.preferredUnit,
+    goal: input.goal,
+    heightCm: input.heightCm,
+    weight: input.weight,
+    preferredUnit: input.preferredUnit,
   });
   if (!body.ok) {
     throw new HttpsError("invalid-argument", body.message);
@@ -209,7 +221,10 @@ export const createMember = onCall(async (request) => {
 
   const uid = db.collection(Collections.members).doc().id;
   const inviteRef = db.collection(Collections.memberInvites).doc(uid);
-  await inviteRef.set({ createdBy: trainerId, createdAt: FieldValue.serverTimestamp() });
+  await inviteRef.set({
+    createdBy: input.actorId,
+    createdAt: FieldValue.serverTimestamp(),
+  });
 
   let user;
   try {
@@ -237,12 +252,6 @@ export const createMember = onCall(async (request) => {
 
   await auth.setCustomUserClaims(user.uid, { role: "member" });
 
-  const trainerDoc = await db
-    .collection(Collections.members)
-    .doc(trainerId)
-    .get();
-  const trainerName = String(trainerDoc.data()?.name ?? "your trainer");
-
   const countersRef = db.collection(Collections.config).doc("counters");
   const memberNumber = await db.runTransaction(async (tx) => {
     const snap = await tx.get(countersRef);
@@ -252,26 +261,28 @@ export const createMember = onCall(async (request) => {
   });
 
   const referralCode = buildReferralCode(name, memberNumber);
-  const planLabel = derivePlanLabel(request.data?.planLabel, null, null);
+  const planLabel = derivePlanLabel(input.planLabel, null, null);
   const { goal, heightCm, weightKg, preferredUnit } = body.profile;
-  const member = {
+  const member: Record<string, unknown> = {
     name,
     email: email ?? "",
     phone: phone ?? null,
     role: "member" as const,
     membershipStatus: "active" as const,
     joinedAt: FieldValue.serverTimestamp(),
+    ...(input.expiryDate ? { expiryDate: Timestamp.fromDate(input.expiryDate) } : {}),
+    ...(input.photoUrl ? { photoUrl: input.photoUrl } : {}),
     memberNumber,
     planLabel,
     referralCode,
     goal,
-    gender: request.data?.gender ? String(request.data.gender) : null,
-    age: request.data?.age == null ? null : Number(request.data.age),
+    gender: input.gender ? String(input.gender) : null,
+    age: input.age == null ? null : Number(input.age),
     heightCm,
     currentWeight: weightKg,
-    trainerId,
-    trainerName,
-    emergencyContact: null,
+    trainerId: input.actorId,
+    trainerName: input.actorName,
+    emergencyContact: input.emergencyContact ?? null,
     notificationsEnabled: true,
     notificationPrefs: { reminders: true, announcements: true, leaderboard: true },
     preferredUnit,
@@ -285,7 +296,9 @@ export const createMember = onCall(async (request) => {
     // app makes the member replace it at first sign-in. Phone-only
     // accounts sign in by code and have no password to replace.
     mustChangePassword: Boolean(email),
-    ...onCreate(trainerId),
+    ...(input.erpGymId ? { erpGymId: input.erpGymId } : {}),
+    ...(input.erpMemberId ? { erpMemberId: input.erpMemberId } : {}),
+    ...onCreate(input.actorId),
   };
 
   await db.collection(Collections.members).doc(user.uid).set(member, { merge: true });
@@ -295,7 +308,7 @@ export const createMember = onCall(async (request) => {
     weight: weightKg,
     notes: "Joining weight",
     measuredAt: FieldValue.serverTimestamp(),
-    ...onCreate(trainerId),
+    ...onCreate(input.actorId),
   });
 
   const signInWith = email ?? phone;
@@ -308,7 +321,7 @@ export const createMember = onCall(async (request) => {
     "",
     "Your height, weight, and goal are already on your profile.",
     "Change your password after your first sign-in.",
-    `See you at the gym — ${trainerName}`,
+    `See you at the gym — ${input.actorName}`,
   ].join("\n");
 
   return {
@@ -320,14 +333,145 @@ export const createMember = onCall(async (request) => {
       name,
       email: email ?? "",
       phone: phone ?? null,
-      goal: member.goal,
-      heightCm: member.heightCm,
+      goal,
+      heightCm,
       weight: weightKg,
-      trainerName,
+      trainerName: input.actorName,
     },
     inviteText,
   };
+}
+
+/**
+ * Creates a member account and returns the invite text. Admin only: no
+ * member, and no trainer, can create an account.
+ *
+ * The invite marker is written before the Auth user, under a uid chosen
+ * here, so onMemberCreate can tell this account from a self sign-up.
+ */
+export const createMember = onCall(async (request) => {
+  const trainerId = requireRole(request, "admin");
+  const trainerDoc = await db
+    .collection(Collections.members)
+    .doc(trainerId)
+    .get();
+  const trainerName = String(trainerDoc.data()?.name ?? "your trainer");
+
+  return provisionMemberAccount({
+    actorId: trainerId,
+    actorName: trainerName,
+    name: String(request.data?.name ?? ""),
+    email: request.data?.email ? String(request.data.email) : undefined,
+    phone: request.data?.phone ? String(request.data.phone) : undefined,
+    password: String(request.data?.password ?? ""),
+    goal: request.data?.goal,
+    heightCm: request.data?.heightCm,
+    weight: request.data?.weight,
+    preferredUnit: request.data?.preferredUnit,
+    planLabel: request.data?.planLabel,
+    gender: request.data?.gender ? String(request.data.gender) : null,
+    age: request.data?.age == null ? null : Number(request.data.age),
+  });
 });
+
+function normalizeOptionalE164(raw: unknown): string | undefined {
+  const trimmed = typeof raw === "string" ? raw.trim() : "";
+  if (!trimmed) return undefined;
+  const cleaned = trimmed.replace(/[\s\-()]/g, "");
+  if (/^\+[1-9]\d{6,14}$/.test(cleaned)) return cleaned;
+  if (/^\d{10}$/.test(cleaned)) return `+91${cleaned}`;
+  if (/^0\d{10}$/.test(cleaned)) return `+91${cleaned.slice(1)}`;
+  throw new HttpsError(
+    "invalid-argument",
+    "Enter a valid 10-digit mobile number or +country format."
+  );
+}
+
+function parseOptionalExpiryDate(raw: unknown): Date | null {
+  if (typeof raw !== "string" || !raw.trim()) return null;
+  const parsed = new Date(raw.trim());
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+function secretsMatch(provided: string, expected: string): boolean {
+  const a = Buffer.from(provided);
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/**
+ * Provisions a Deep Fitness app member account when an admin creates a member
+ * in the ERP portal. Protected by `ERP_SYNC_SECRET` via `x-erp-sync-secret`.
+ */
+export const syncErpMember = onRequest(
+  { secrets: [erpSyncSecret] },
+  async (req, res) => {
+    if (req.method !== "POST") {
+      res.status(405).json({ error: "Method not allowed" });
+      return;
+    }
+
+    const expected = erpSyncSecret.value();
+    const provided = req.header("x-erp-sync-secret") ?? "";
+    if (!expected || !provided || !secretsMatch(provided, expected)) {
+      res.status(401).json({ error: "Unauthorized" });
+      return;
+    }
+
+    const body =
+      req.body && typeof req.body === "object"
+        ? (req.body as Record<string, unknown>)
+        : {};
+
+    try {
+      const phone = normalizeOptionalE164(body.phone);
+      const expiryDate = parseOptionalExpiryDate(body.expiryDate);
+      const rawEmergency =
+        typeof body.emergencyContact === "string" && body.emergencyContact.trim()
+          ? {
+              name: body.emergencyContact.trim(),
+              relationship: "",
+              phone: "",
+            }
+          : null;
+
+      const result = await provisionMemberAccount({
+        actorId: String(body.actorId ?? "erp-admin"),
+        actorName: String(body.actorName ?? "Deep Fitness Admin"),
+        name: String(body.name ?? ""),
+        email: body.email ? String(body.email) : undefined,
+        phone,
+        password: String(body.password ?? ""),
+        goal: body.goal,
+        heightCm: body.heightCm,
+        weight: body.weight,
+        preferredUnit: body.preferredUnit ?? "kg",
+        planLabel: body.planLabel,
+        expiryDate,
+        gender: body.gender ? String(body.gender) : null,
+        photoUrl: body.photoUrl ? String(body.photoUrl) : null,
+        emergencyContact: rawEmergency,
+        erpGymId: body.erpGymId ? String(body.erpGymId) : null,
+        erpMemberId: body.erpMemberId ? String(body.erpMemberId) : null,
+      });
+
+      res.status(200).json({ ok: true, ...result });
+    } catch (err) {
+      if (err instanceof HttpsError) {
+        const status =
+          err.code === "already-exists"
+            ? 409
+            : err.code === "invalid-argument"
+              ? 400
+              : 500;
+        res.status(status).json({ error: err.message, code: err.code });
+        return;
+      }
+      logger.error("syncErpMember failed", err);
+      res.status(500).json({ error: "Could not sync member to app." });
+    }
+  }
+);
 
 /** Deletes everything a query matches, a batch at a time. */
 async function deleteAll(query: Query): Promise<number> {

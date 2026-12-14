@@ -19,6 +19,7 @@ import 'package:deepfitness/features/workout_plan/application/assigned_plan_cont
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 /// Member Home dashboard matching `phase1.png`, wired to live Firestore state.
 class HomeScreen extends ConsumerWidget {
@@ -163,72 +164,100 @@ class _HomeHeader extends StatelessWidget {
             onPressed: () => context.push('/notifications'),
           ),
           const SizedBox(width: 8),
-          _RoundedProfileButton(member: member),
+          IconSquareButton(
+            icon: Icons.qr_code_2_rounded,
+            semanticLabel: 'Check-in QR code',
+            onPressed: member == null
+                ? null
+                : () => _showCheckinQrDialog(context, member!),
+          ),
         ],
       ),
     );
   }
 }
 
-class _RoundedProfileButton extends StatelessWidget {
-  const _RoundedProfileButton({required this.member});
+void _showCheckinQrDialog(BuildContext context, Member member) {
+  final p = context.df;
+  final erpId = member.erpMemberId?.trim() ?? '';
+  final qrData = erpId.isNotEmpty ? erpId : member.id;
+  final idLabel = member.memberNumber != null
+      ? 'ID ${member.memberNumber}'
+      : qrData;
 
-  final Member? member;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.df;
-    final photoUrl = (member?.photoUrl ?? '').trim();
-    final name = (member?.name ?? '').trim();
-    final initial = name.isNotEmpty ? name[0].toUpperCase() : '';
-
-    return Semantics(
-      label: 'Profile',
-      button: true,
-      child: SizedBox(
-        width: 44,
-        height: 44,
-        child: Material(
-          color: p.surfaceRaised,
-          shape: CircleBorder(side: BorderSide(color: p.borderFaint)),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            customBorder: const CircleBorder(),
-            onTap: () => context.go('/profile'),
-            child: photoUrl.isNotEmpty
-                ? DfNetworkImage(
-                    url: photoUrl,
-                    width: 44,
-                    height: 44,
-                    fit: BoxFit.cover,
-                  )
-                : initial.isNotEmpty
-                ? ColoredBox(
-                    color: p.purple,
-                    child: Center(
-                      child: Text(
-                        initial,
-                        style: TextStyle(
-                          color: p.onHero,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          height: 1,
-                        ),
-                      ),
-                    ),
-                  )
-                : Center(
-                    child: Icon(
-                      Icons.person_outline_rounded,
-                      size: 20,
-                      color: p.textSoft,
-                    ),
-                  ),
-          ),
+  showDialog<void>(
+    context: context,
+    builder: (dialogContext) => Dialog(
+      backgroundColor: p.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(24),
+        side: BorderSide(color: p.borderStrong),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(22, 22, 22, 18),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'GYM CHECK-IN QR',
+              style: DfText.eyebrow(
+                color: p.isDark ? p.yellow : p.purple,
+                size: 11,
+              ).copyWith(letterSpacing: 1.6),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              member.name.trim().isEmpty
+                  ? 'MEMBER'
+                  : member.name.trim().toUpperCase(),
+              style: DfText.h3(color: p.text),
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: QrImageView(
+                data: qrData,
+                version: QrVersions.auto,
+                size: 200,
+                backgroundColor: Colors.white,
+                eyeStyle: const QrEyeStyle(
+                  eyeShape: QrEyeShape.square,
+                  color: Color(0xFF1E1B4B),
+                ),
+                dataModuleStyle: const QrDataModuleStyle(
+                  dataModuleShape: QrDataModuleShape.square,
+                  color: Color(0xFF1E1B4B),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              idLabel,
+              style: DfText.meta(color: p.textMuted, size: 12),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Show this QR at the reception scanner to check in.',
+              style: DfText.meta(color: p.textDim, size: 11.5),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 16),
+            PrimaryButton(
+              label: 'DONE',
+              onPressed: () => Navigator.of(dialogContext).pop(),
+            ),
+          ],
         ),
       ),
-    );
-  }
+    ),
+  );
 }
 
 /// Poster banner card displayed on Home.

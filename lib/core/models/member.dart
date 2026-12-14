@@ -225,6 +225,7 @@ class Member {
     this.whatsapp,
     this.bio,
     this.specialty,
+    this.erpMemberId,
   });
 
   /// Builds a member from a Firestore document.
@@ -287,6 +288,7 @@ class Member {
       whatsapp: data['whatsapp'] as String?,
       bio: data['bio'] as String?,
       specialty: data['specialty'] as String?,
+      erpMemberId: data['erpMemberId'] as String?,
     );
   }
 
@@ -333,6 +335,7 @@ class Member {
   final String? whatsapp;
   final String? bio;
   final String? specialty;
+  final String? erpMemberId;
 
   String get id => base.id;
 
