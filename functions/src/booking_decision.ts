@@ -111,6 +111,27 @@ export function memberCanBook(
   return expiry.toMillis() > nowMs;
 }
 
+/** RSVP window boundaries relative to class `startsAt`. */
+export const RSVP_OPEN_BEFORE_MS = 24 * 60 * 60 * 1000;
+export const RSVP_CLOSE_BEFORE_MS = 15 * 60 * 1000;
+
+export type RsvpWindowState = "open" | "not_open_yet" | "closed";
+
+/**
+ * Evaluates whether [nowMs] lies inside `[startsAt - 24h, startsAt - 15m]`.
+ *
+ * Mirrored in `lib/core/models/event.dart` (`rsvpWindowStatus`).
+ */
+export function rsvpWindowState(
+  startsAtMs: number | null | undefined,
+  nowMs: number
+): RsvpWindowState {
+  if (startsAtMs == null || !Number.isFinite(startsAtMs)) return "closed";
+  if (nowMs < startsAtMs - RSVP_OPEN_BEFORE_MS) return "not_open_yet";
+  if (nowMs > startsAtMs - RSVP_CLOSE_BEFORE_MS) return "closed";
+  return "open";
+}
+
 /** Staff-only callables call this before any read. */
 export function assertBookingStaff(role: unknown): void {
   if (role !== "trainer" && role !== "admin") {

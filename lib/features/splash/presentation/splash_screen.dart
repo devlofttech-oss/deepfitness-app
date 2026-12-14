@@ -227,57 +227,40 @@ class _HeroSplash extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.surface,
+      backgroundColor: const Color(0xFF09050E),
       body: _Exit(
         fade: outro,
         scale: scale,
         child: FadeTransition(
           opacity: fade,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              Image.asset(
-                'assets/hero.png',
-                fit: BoxFit.cover,
-                alignment: Alignment.topCenter,
-                filterQuality: FilterQuality.medium,
-              ),
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      AppColors.surface.withValues(alpha: .55),
-                      AppColors.surface.withValues(alpha: .10),
-                      AppColors.surface.withValues(alpha: .92),
-                    ],
-                    stops: const [0, .45, 1],
+          child: SafeArea(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Center(
+                  child: Image.asset(
+                    'assets/hero.png',
+                    fit: BoxFit.contain,
+                    alignment: Alignment.center,
+                    filterQuality: FilterQuality.medium,
                   ),
                 ),
-              ),
-              SafeArea(
-                child: Align(
-                  alignment: Alignment.bottomCenter,
-                  child: Padding(
-                    padding: const EdgeInsets.only(bottom: Insets.xl),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const DfAppLogo(size: 40, highQuality: true),
-                        const SizedBox(width: Insets.md),
-                        Text(
-                          'DEEP FITNESS MYSORE',
-                          style: Theme.of(
-                            context,
-                          ).textTheme.headlineSmall?.copyWith(letterSpacing: 1.0),
-                        ),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        const Color(0xFF09050E).withValues(alpha: .28),
+                        Colors.transparent,
+                        const Color(0xFF09050E).withValues(alpha: .35),
                       ],
+                      stops: const [0, .45, 1],
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

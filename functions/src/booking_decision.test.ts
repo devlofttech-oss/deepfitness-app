@@ -10,6 +10,9 @@ import {
   isSessionCancelled,
   memberCanBook,
   renumber,
+  RSVP_CLOSE_BEFORE_MS,
+  RSVP_OPEN_BEFORE_MS,
+  rsvpWindowState,
   sessionCounters,
 } from "./booking_decision";
 
@@ -106,4 +109,26 @@ test("the booking lapse rule", () => {
     memberCanBook({ membershipStatus: "active", expiryDate: at(now + 86_400_000) }, now),
     true
   );
+});
+
+test("the bounded RSVP window opens at -24h and closes at -15m", () => {
+  const startsAt = Date.UTC(2026, 11, 10, 12, 0, 0);
+  assert.equal(rsvpWindowState(null, startsAt), "closed");
+  assert.equal(
+    rsvpWindowState(startsAt, startsAt - RSVP_OPEN_BEFORE_MS - 1),
+    "not_open_yet"
+  );
+  assert.equal(
+    rsvpWindowState(startsAt, startsAt - RSVP_OPEN_BEFORE_MS),
+    "open"
+  );
+  assert.equal(
+    rsvpWindowState(startsAt, startsAt - RSVP_CLOSE_BEFORE_MS),
+    "open"
+  );
+  assert.equal(
+    rsvpWindowState(startsAt, startsAt - RSVP_CLOSE_BEFORE_MS + 1),
+    "closed"
+  );
+  assert.equal(rsvpWindowState(startsAt, startsAt + 60_000), "closed");
 });

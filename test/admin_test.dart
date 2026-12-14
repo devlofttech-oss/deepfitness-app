@@ -32,9 +32,14 @@ void main() {
       expect(staffGate(staffDeniedPath, UserRole.trainer), isNull);
     });
 
-    test('only admins pass; trainers and members are denied', () {
-      expect(staffGate('/admin/members', UserRole.trainer), staffDeniedPath);
+    test('admins and trainers pass; notices stays admin-only', () {
+      expect(staffGate('/admin/members', UserRole.trainer), isNull);
       expect(staffGate('/admin/members', UserRole.admin), isNull);
+      expect(
+        staffGate('/admin/announcements', UserRole.trainer),
+        '/admin/members',
+      );
+      expect(staffGate('/admin/announcements', UserRole.admin), isNull);
     });
 
     test('member paths are not the gate\'s business', () {

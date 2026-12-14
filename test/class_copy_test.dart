@@ -62,6 +62,22 @@ void main() {
       sessionStatusNote(session(status: SessionStatus.cancelled), null, now),
       'cancelled',
     );
+    expect(
+      sessionStatusNote(
+        session(startsAt: now.add(const Duration(hours: 30))),
+        null,
+        now,
+      ),
+      'RSVP opens 24h before',
+    );
+    expect(
+      sessionStatusNote(
+        session(startsAt: now.add(const Duration(minutes: 10))),
+        null,
+        now,
+      ),
+      'RSVP closed',
+    );
   });
 
   test('a finished class reads attended only when the member was booked', () {

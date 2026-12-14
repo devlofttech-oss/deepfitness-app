@@ -160,9 +160,9 @@ void main() {
 
       expect(find.text('ARJUN'), findsOneWidget);
       expect(find.text('DAY 3 · LEGS & CORE'), findsOneWidget);
-      expect(find.text('23.4'), findsOneWidget);
-      expect(find.text('12'), findsOneWidget);
-      expect(find.text('69.2'), findsOneWidget);
+      expect(find.text('23.4'), findsNothing);
+      expect(find.text('69.2'), findsNothing);
+      expect(find.text('THIS WEEK'), findsNothing);
       expect(find.text('KETTLEBELL FLOW'), findsOneWidget);
       expect(find.text('4 LEFT'), findsOneWidget);
       expect(find.text('KETTLEBELL THROWDOWN'), findsOneWidget);

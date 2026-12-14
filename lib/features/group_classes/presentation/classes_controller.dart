@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:deepfitness/core/constants/app_constants.dart';
 import 'package:deepfitness/core/models/booking.dart';
 import 'package:deepfitness/core/models/class_session.dart';
+import 'package:deepfitness/core/models/event.dart' show RsvpWindowStatus;
 import 'package:deepfitness/core/models/group_class.dart';
 import 'package:deepfitness/core/repositories/base_repository.dart';
 import 'package:deepfitness/core/repositories/repository_failure.dart';
@@ -86,7 +87,11 @@ class BookingController extends AsyncNotifier<void> {
 
   /// Books a place. Returns the decision so the caller can tell the member
   /// whether they got in or joined the queue, or null if it failed.
-  Future<BookingDecision?> book(String sessionId) async {
+  Future<BookingDecision?> book(
+    String sessionId, {
+    DateTime? startsAt,
+    DateTime? now,
+  }) async {
     final session = ref.read(authControllerProvider).value;
     final memberId = session?.member?.id;
     if (memberId == null) return null;
@@ -99,6 +104,21 @@ class BookingController extends AsyncNotifier<void> {
         StackTrace.current,
       );
       return null;
+    }
+    if (startsAt != null) {
+      final window = classRsvpWindowStatus(startsAt, now ?? DateTime.now());
+      if (!window.isOpen) {
+        state = AsyncError(
+          RepositoryFailure(
+            FailureKind.permissionDenied,
+            window == RsvpWindowStatus.notOpenYet
+                ? AppConstants.rsvpNotOpenYetMessage
+                : AppConstants.rsvpClosedMessage,
+          ),
+          StackTrace.current,
+        );
+        return null;
+      }
     }
 
     state = const AsyncLoading();
@@ -114,9 +134,28 @@ class BookingController extends AsyncNotifier<void> {
     }
   }
 
-  Future<bool> cancel(String sessionId) async {
+  Future<bool> cancel(
+    String sessionId, {
+    DateTime? startsAt,
+    DateTime? now,
+  }) async {
     final memberId = ref.read(authControllerProvider).value?.member?.id;
     if (memberId == null) return false;
+    if (startsAt != null) {
+      final window = classRsvpWindowStatus(startsAt, now ?? DateTime.now());
+      if (!window.isOpen) {
+        state = AsyncError(
+          RepositoryFailure(
+            FailureKind.permissionDenied,
+            window == RsvpWindowStatus.notOpenYet
+                ? AppConstants.rsvpNotOpenYetMessage
+                : AppConstants.rsvpClosedMessage,
+          ),
+          StackTrace.current,
+        );
+        return false;
+      }
+    }
 
     state = const AsyncLoading();
     state = await AsyncValue.guard(

@@ -19,31 +19,65 @@ class AdminShell extends ConsumerStatefulWidget {
   final Widget child;
   final String location;
 
-  static const _destinations = <({String path, IconData icon, String label})>[
-    (path: '/admin/members', icon: Icons.people_outline, label: 'Members'),
+  static const _destinations =
+      <({String path, IconData icon, String label, bool adminOnly})>[
+    (
+      path: '/admin/members',
+      icon: Icons.people_outline,
+      label: 'Members',
+      adminOnly: false,
+    ),
     (
       path: '/admin/exercises',
       icon: Icons.fitness_center_outlined,
       label: 'Exercises',
+      adminOnly: false,
     ),
-    (path: '/admin/plans', icon: Icons.list_alt_outlined, label: 'Plans'),
-    (path: '/admin/events', icon: Icons.event_outlined, label: 'Events'),
+    (
+      path: '/admin/plans',
+      icon: Icons.list_alt_outlined,
+      label: 'Workouts',
+      adminOnly: false,
+    ),
+    (
+      path: '/admin/events',
+      icon: Icons.event_outlined,
+      label: 'Events',
+      adminOnly: false,
+    ),
     (
       path: '/admin/classes',
       icon: Icons.groups_outlined,
-      label: 'Group classes',
+      label: 'Upcoming classes',
+      adminOnly: false,
     ),
     (
       path: '/admin/banner',
       icon: Icons.image_outlined,
       label: 'Home banner',
+      adminOnly: false,
+    ),
+    (
+      path: '/admin/gym',
+      icon: Icons.storefront_outlined,
+      label: 'Gym & Trainers',
+      adminOnly: true,
     ),
     (
       path: '/admin/announcements',
       icon: Icons.campaign_outlined,
       label: 'Notices',
+      adminOnly: true,
     ),
   ];
+
+  static List<({String path, IconData icon, String label, bool adminOnly})>
+      destinationsFor(UserRole role) {
+    if (role == UserRole.admin) return _destinations;
+    return _destinations
+        .where((destination) => !destination.adminOnly)
+        .toList(growable: false);
+  }
 
   /// Desktop-tuned button and control proportions layered onto [base].
   static ThemeData dashboardTheme(ThemeData base) {
@@ -126,8 +160,9 @@ class _AdminShellState extends ConsumerState<AdminShell> {
   /// Manual override for sidebar collapse; null follows the viewport width.
   bool? _collapsedOverride;
 
-  int get _selectedIndex {
-    final index = AdminShell._destinations.indexWhere(
+  int _selectedIndexFor(UserRole role) {
+    final items = AdminShell.destinationsFor(role);
+    final index = items.indexWhere(
       (destination) => widget.location.startsWith(destination.path),
     );
     return index < 0 ? 0 : index;
@@ -211,7 +246,7 @@ class _AdminShellState extends ConsumerState<AdminShell> {
     final sidebar = _AdminSidebar(
       collapsed: collapsed,
       isDrawerLayout: isDrawerLayout,
-      selectedIndex: _selectedIndex,
+      selectedIndex: _selectedIndexFor(role),
       role: role,
       sessionName: staffName,
       sessionEmail: staffEmail,
@@ -353,20 +388,25 @@ class _AdminSidebar extends ConsumerWidget {
               else
                 const SizedBox(height: 14),
               Expanded(
-                child: ListView(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: isCompact ? 10 : 12,
-                  ),
-                  children: [
-                    for (var i = 0; i < AdminShell._destinations.length; i++)
-                      _SidebarNavItem(
-                        icon: AdminShell._destinations[i].icon,
-                        label: AdminShell._destinations[i].label,
-                        selected: i == selectedIndex,
-                        collapsed: isCompact,
-                        onTap: () => onSelect(AdminShell._destinations[i].path),
+                child: Builder(
+                  builder: (context) {
+                    final items = AdminShell.destinationsFor(role);
+                    return ListView(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: isCompact ? 10 : 12,
                       ),
-                  ],
+                      children: [
+                        for (var i = 0; i < items.length; i++)
+                          _SidebarNavItem(
+                            icon: items[i].icon,
+                            label: items[i].label,
+                            selected: i == selectedIndex,
+                            collapsed: isCompact,
+                            onTap: () => onSelect(items[i].path),
+                          ),
+                      ],
+                    );
+                  },
                 ),
               ),
               Container(

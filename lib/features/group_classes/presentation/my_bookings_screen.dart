@@ -331,28 +331,40 @@ class _BookingCard extends ConsumerWidget {
         ],
         if (!isPast) ...[
           const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: SecondaryButton(
-                  label: waitlisted ? 'Leave waitlist' : 'Cancel booking',
-                  height: 40,
-                  onPressed: () => _confirmCancel(context, ref),
-                ),
-              ),
-              if (booking.classId.isNotEmpty) ...[
-                const SizedBox(width: 9),
-                Expanded(
-                  child: SecondaryButton(
-                    label: 'Details',
-                    height: 40,
-                    tone: SecondaryTone.purple,
-                    onPressed: () =>
-                        context.push('/classes/${booking.classId}'),
+          Builder(
+            builder: (context) {
+              final rsvpOpen =
+                  startsAt == null ||
+                  !startsAt.difference(now).isNegative &&
+                      startsAt.difference(now) > const Duration(minutes: 15);
+              return Row(
+                children: [
+                  Expanded(
+                    child: SecondaryButton(
+                      label: !rsvpOpen
+                          ? 'Cancellation closed'
+                          : (waitlisted ? 'Leave waitlist' : 'Cancel booking'),
+                      height: 40,
+                      onPressed: rsvpOpen
+                          ? () => _confirmCancel(context, ref)
+                          : null,
+                    ),
                   ),
-                ),
-              ],
-            ],
+                  if (booking.classId.isNotEmpty) ...[
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: SecondaryButton(
+                        label: 'Details',
+                        height: 40,
+                        tone: SecondaryTone.purple,
+                        onPressed: () =>
+                            context.push('/classes/${booking.classId}'),
+                      ),
+                    ),
+                  ],
+                ],
+              );
+            },
           ),
         ],
       ],
@@ -383,9 +395,17 @@ class _BookingCard extends ConsumerWidget {
       ),
     );
     if (confirm != true || !context.mounted) return;
-    await ref
+    final ok = await ref
         .read(bookingControllerProvider.notifier)
         .cancel(booking.sessionId);
+    if (!context.mounted) return;
+    if (!ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Cancellations close 15 minutes before class starts.'),
+        ),
+      );
+    }
   }
 }
 

@@ -57,7 +57,19 @@ String reminderOffset(int minutes) {
 }
 
 /// The reminder note on the detail page, true to the event's own offset.
-String reminderNote(Event event, {required bool going}) {
+String reminderNote(Event event, {required bool going, DateTime? now}) {
+  final current = now ?? DateTime.now();
+  final status = event.rsvpStatusAt(current);
+  final startsAt = event.startsAt;
+  if (status == RsvpWindowStatus.notOpenYet && startsAt != null) {
+    final opensAt = startsAt.subtract(kRsvpOpensBefore);
+    return 'RSVP opens 24h before start (${formatIst(opensAt)} IST).';
+  }
+  if (status == RsvpWindowStatus.closed) {
+    return going
+        ? 'You are registered. RSVPs and cancellations close 15 minutes before start.'
+        : 'RSVP closed 15 minutes before this event starts.';
+  }
   final when = reminderOffset(event.reminderMinutesBefore);
   return going
       ? 'You will get a reminder $when before. Change that in notification settings.'

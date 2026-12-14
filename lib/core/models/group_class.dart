@@ -6,12 +6,14 @@ import 'package:deepfitness/core/models/base_fields.dart';
 enum VideoProvider {
   drive,
   youtube,
-  vimeo;
+  vimeo,
+  direct;
 
   String get label => switch (this) {
     VideoProvider.drive => 'Google Drive',
     VideoProvider.youtube => 'YouTube',
     VideoProvider.vimeo => 'Vimeo',
+    VideoProvider.direct => 'Direct MP4 / URL',
   };
 
   static VideoProvider fromName(Object? value) {
@@ -22,7 +24,7 @@ enum VideoProvider {
   }
 }
 
-/// An on-demand class video.
+/// An upcoming / on-demand group class.
 class GroupClass {
   const GroupClass({
     required this.base,
@@ -35,6 +37,7 @@ class GroupClass {
     this.instructor = '',
     this.category = '',
     this.level = '',
+    this.published = true,
   });
 
   factory GroupClass.fromFirestore(
@@ -50,10 +53,17 @@ class GroupClass {
   factory GroupClass.fromMap(String id, Map<String, dynamic> data) {
     final videoId = (data['videoId'] as String?) ?? '';
     final rawProvider = data['videoProvider'];
-    final videoProvider =
-        rawProvider == null && videoId.contains('drive.google.com')
+    final lower = videoId.toLowerCase();
+    final videoProvider = rawProvider != null
+        ? VideoProvider.fromName(rawProvider)
+        : lower.contains('drive.google.com')
         ? VideoProvider.drive
-        : VideoProvider.fromName(rawProvider);
+        : (lower.endsWith('.mp4') ||
+              lower.endsWith('.webm') ||
+              lower.endsWith('.mov') ||
+              lower.contains('.mp4?'))
+        ? VideoProvider.direct
+        : VideoProvider.youtube;
 
     return GroupClass(
       base: BaseFields.fromMap(id, data),
@@ -66,6 +76,7 @@ class GroupClass {
       instructor: (data['instructor'] as String?) ?? '',
       category: (data['category'] as String?) ?? '',
       level: (data['level'] as String?) ?? '',
+      published: data['published'] != false,
     );
   }
 
@@ -87,6 +98,9 @@ class GroupClass {
   /// Optional difficulty / audience label such as `Beginner friendly`.
   final String level;
 
+  /// Whether this class is published to members (`true` by default).
+  final bool published;
+
   String get id => base.id;
 
   bool get hasVideo => videoId.isNotEmpty;
@@ -98,6 +112,9 @@ class GroupClass {
   /// ids and non-file Drive URLs (such as folders) trimmed as-is.
   static String extractVideoId(VideoProvider provider, String input) {
     final value = input.trim();
+    if (provider == VideoProvider.direct) {
+      return value;
+    }
     if (value.isEmpty || (!value.contains('/') && !value.contains('?'))) {
       return value;
     }
@@ -145,6 +162,7 @@ class GroupClass {
       _isHttpUrl(videoId)
           ? videoId
           : 'https://player.vimeo.com/video/$videoId?playsinline=1',
+    VideoProvider.direct => videoId,
   };
 
   /// Direct shareable link for opening the class in the provider app/browser.
@@ -159,6 +177,7 @@ class GroupClass {
           : 'https://www.youtube.com/watch?v=$videoId',
     VideoProvider.vimeo =>
       _isHttpUrl(videoId) ? videoId : 'https://vimeo.com/$videoId',
+    VideoProvider.direct => videoId,
   };
 }
 

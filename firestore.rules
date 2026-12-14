@@ -72,18 +72,31 @@ service cloud.firestore {
         : incoming().diff(resource.data).affectedKeys();
     }
 
-    // Allow-list of fields a member may edit on their own document. Every
-    // staff-owned or server-allocated field (membership, role, memberNumber,
-    // planLabel, referralCode, trainerId, audit trail) is excluded by default.
+    // Allow-list of fields a member may edit on their own document. Identity
+    // and body profile fields (`name`, `phone`, `email`, `emergencyContact`)
+    // are staff-owned; members may only change their photo and app settings.
+    // First-time onboarding (`profileCompletedAt == null`) is allowed once to
+    // record initial goal/height/weight.
     function memberEditableFields() {
       return changed().hasOnly([
-        'name', 'phone', 'email', 'photoUrl',
-        'goal', 'heightCm', 'currentWeight', 'emergencyContact',
+        'photoUrl',
         'preferredUnit', 'themeMode', 'notificationPrefs',
         'notificationsEnabled', 'showOnLeaderboard',
-        'mustChangePassword', 'profileCompletedAt',
-        'fcmTokens', 'updatedAt'
-      ].toSet());
+        'mustChangePassword', 'fcmTokens', 'updatedAt'
+      ].toSet())
+      || (
+        resource != null
+        && resource.data.get('profileCompletedAt', null) == null
+        && incoming().get('profileCompletedAt', null) != null
+        && changed().hasOnly([
+          'photoUrl',
+          'goal', 'heightCm', 'currentWeight',
+          'preferredUnit', 'themeMode', 'notificationPrefs',
+          'notificationsEnabled', 'showOnLeaderboard',
+          'mustChangePassword', 'profileCompletedAt',
+          'fcmTokens', 'updatedAt'
+        ].toSet())
+      );
     }
 
     // A member may clear the first-sign-in password flag, never set it: an
@@ -168,7 +181,12 @@ service cloud.firestore {
     // they cannot reassign it, retitle it or swap the exercise snapshot.
     match /assigned_plans/{planId} {
       function onlyProgressChanged() {
-        return changed().hasOnly(['currentIndex', 'status', 'updatedAt'].toSet());
+        return changed().hasOnly([
+          'currentIndex',
+          'status',
+          'lastCompletedDateKey',
+          'updatedAt'
+        ].toSet());
       }
 
       allow read:   if isStaff() || isSelf(resource.data.memberId);
@@ -200,7 +218,11 @@ service cloud.firestore {
                       && isSelf(incoming().memberId)
                       && isSelf(get(assignedPlanPath(planId)).data.memberId)
                       && incoming().exerciseIndex is int
-                      && index == string(incoming().exerciseIndex)
+                      && (index == string(incoming().exerciseIndex)
+                          || ('scheduledDateKey' in incoming()
+                              && incoming().scheduledDateKey is string
+                              && index == incoming().scheduledDateKey
+                                  + '_' + string(incoming().exerciseIndex)))
                       && incoming().exerciseIndex
                            == get(assignedPlanPath(planId)).data.currentIndex;
 
@@ -224,7 +246,8 @@ service cloud.firestore {
                          'exerciseId', 'exerciseIndex', 'planTitle',
                          'setsDone', 'repsDone', 'skipped', 'skipReason',
                          'skipNote', 'planSize', 'sets', 'volumeKg', 'week',
-                         'day', 'workoutSessionId', 'startedAt', 'completedAt',
+                         'day', 'workoutSessionId', 'scheduledDateKey',
+                         'startedAt', 'completedAt',
                          'createdAt', 'updatedAt', 'createdBy', 'deletedAt'])
                     && incoming().completedAt == request.time
                     && incoming().get('createdBy', request.auth.uid)
@@ -242,22 +265,26 @@ service cloud.firestore {
     }
 
     // One RSVP per member per event, and only their own. A member can make
-    // or withdraw one only before the event starts; staff can remove one
-    // at any time. No client updates, so reminderSentAt is function-only.
+    // or withdraw one only between 24 hours and 15 minutes before the event
+    // starts; staff can remove one at any time. No client updates, so
+    // reminderSentAt is function-only.
     match /event_rsvps/{id} {
+      function eventRsvpWindowOpen(eventId) {
+        return request.time >= get(eventPath(eventId)).data.startsAt - duration.value(24, 'h')
+            && request.time <= get(eventPath(eventId)).data.startsAt - duration.value(15, 'm');
+      }
+
       allow read:   if isStaff() || isSelf(resource.data.memberId);
       allow create: if isSelf(incoming().memberId)
                     && isActiveMember(request.auth.uid)
-                    && get(eventPath(incoming().eventId)).data.startsAt
-                         > request.time
+                    && eventRsvpWindowOpen(incoming().eventId)
                     && (get(eventPath(incoming().eventId)).data.get('capacity', 0) <= 0
                         || get(eventPath(incoming().eventId)).data.get('rsvpCount', 0)
                              < get(eventPath(incoming().eventId)).data.capacity);
       allow delete: if isStaff()
                     || (isSelf(resource.data.memberId)
                         && isActiveMember(request.auth.uid)
-                        && get(eventPath(resource.data.eventId)).data.startsAt
-                             > request.time);
+                        && eventRsvpWindowOpen(resource.data.eventId));
       allow update: if false;
     }
 

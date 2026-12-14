@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:deepfitness/core/models/base_fields.dart';
 import 'package:deepfitness/core/models/member.dart';
 import 'package:deepfitness/core/repositories/repository_failure.dart';
 import 'package:deepfitness/core/services/auth_service.dart';
@@ -15,8 +16,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// Only administrator accounts are permitted on the web portal.
-bool isWebPortalRoleAllowed(UserRole role) => role == UserRole.admin;
+/// Staff accounts (administrators and trainers) are permitted on the web portal.
+bool isWebPortalRoleAllowed(UserRole role) => role.isStaff;
 
 /// Overridable platform flag so tests can exercise web-only access rules.
 final isWebPlatformProvider = Provider<bool>((ref) => kIsWeb);
@@ -131,9 +132,12 @@ class AuthController extends AsyncNotifier<AuthSession> {
       return const AuthSession.signedOut();
     }
 
-    final UserRole? role;
+    UserRole? role;
     try {
       role = await ref.read(authServiceProvider).currentRole();
+      // Force-refresh once when the cached token has no role claim yet (for
+      // example right after create-staff or setUserRole ran).
+      role ??= await ref.read(authServiceProvider).currentRole(refresh: true);
     } on RepositoryFailure {
       // Inside build: providers that watch this controller cannot be
       // invalidated from here, and rebuild with the new session anyway.
@@ -157,15 +161,20 @@ class AuthController extends AsyncNotifier<AuthSession> {
       return const AuthSession.signedOut();
     }
 
-    final member = await ref.read(memberRepositoryProvider).find(user.uid);
+    var member = await ref.read(memberRepositoryProvider).find(user.uid);
     if (member == null) {
-      ref.read(accountNotSetUpProvider.notifier).show();
-      await _clearSessionAndCache(
-        userId: user.uid,
-        signOutAuth: true,
-        invalidateProviders: false,
-      );
-      return const AuthSession.signedOut();
+      if (!resolvedRole.isStaff) {
+        ref.read(accountNotSetUpProvider.notifier).show();
+        await _clearSessionAndCache(
+          userId: user.uid,
+          signOutAuth: true,
+          invalidateProviders: false,
+        );
+        return const AuthSession.signedOut();
+      }
+      // Staff provisioned via Auth custom claims (without a members/{uid} doc)
+      // still get a valid session so admin/trainer login never locks out.
+      member = _fallbackStaffMember(user, resolvedRole);
     }
     final stage = _stageFor(member);
 
@@ -186,6 +195,18 @@ class AuthController extends AsyncNotifier<AuthSession> {
     );
   }
 
+  static Member _fallbackStaffMember(User user, UserRole role) {
+    return Member(
+      base: BaseFields(id: user.uid),
+      name: (user.displayName ?? '').trim(),
+      email: user.email,
+      phone: user.phoneNumber,
+      membershipStatus: MembershipStatus.active,
+      role: role,
+      profileCompletedAt: DateTime.now(),
+    );
+  }
+
   static AuthStage _stageFor(Member member) {
     if (member.mustChangePassword) return AuthStage.needsPasswordChange;
     return AuthStage.ready;
@@ -203,6 +224,7 @@ class AuthController extends AsyncNotifier<AuthSession> {
         return;
       }
       if (updated == null) {
+        if (current.role.isStaff) return;
         // Removed or closed by an admin while signed in.
         ref.read(accountNotSetUpProvider.notifier).show();
         signOut();

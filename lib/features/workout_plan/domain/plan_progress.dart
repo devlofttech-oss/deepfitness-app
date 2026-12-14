@@ -13,6 +13,7 @@ RepositoryFailure? checkRecordable({
   required int exerciseIndex,
   required String exerciseId,
   required bool progressExists,
+  DateTime? now,
 }) {
   if (live.base.isDeleted ||
       live.status == AssignedPlanStatus.cancelled ||
@@ -20,6 +21,12 @@ RepositoryFailure? checkRecordable({
     return const RepositoryFailure(
       FailureKind.conflict,
       'This plan is no longer active.',
+    );
+  }
+  if (live.isCompletedOn(now)) {
+    return const RepositoryFailure(
+      FailureKind.conflict,
+      "Today's scheduled workout is already logged.",
     );
   }
   if (progressExists || exerciseIndex < live.currentIndex) {
@@ -57,6 +64,7 @@ Map<String, Object?> progressDocument({
   required int repsDone,
   String? skipReason,
   String? skipNote,
+  String? scheduledDateKey,
 }) {
   return {
     'memberId': memberId,
@@ -69,6 +77,8 @@ Map<String, Object?> progressDocument({
     'note': exercise.note,
     'skipReason': skipped ? skipReason : null,
     'skipNote': skipped ? skipNote : null,
+    if (scheduledDateKey != null && scheduledDateKey.isNotEmpty)
+      'scheduledDateKey': scheduledDateKey,
     'completedAt': FieldValue.serverTimestamp(),
     ...BaseFields.onCreate(createdBy: memberId),
   };

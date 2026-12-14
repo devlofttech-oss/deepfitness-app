@@ -222,6 +222,10 @@ class Member {
     this.showOnLeaderboard = false,
     this.referralCode,
     this.profileCompletedAt,
+    this.whatsapp,
+    this.bio,
+    this.specialty,
+    this.erpMemberId,
   });
 
   /// Builds a member from a Firestore document.
@@ -281,6 +285,10 @@ class Member {
       showOnLeaderboard: (data['showOnLeaderboard'] as bool?) ?? false,
       referralCode: data['referralCode'] as String?,
       profileCompletedAt: readTimestamp(data['profileCompletedAt']),
+      whatsapp: data['whatsapp'] as String?,
+      bio: data['bio'] as String?,
+      specialty: data['specialty'] as String?,
+      erpMemberId: data['erpMemberId'] as String?,
     );
   }
 
@@ -324,6 +332,10 @@ class Member {
   final bool showOnLeaderboard;
   final String? referralCode;
   final DateTime? profileCompletedAt;
+  final String? whatsapp;
+  final String? bio;
+  final String? specialty;
+  final String? erpMemberId;
 
   String get id => base.id;
 
@@ -438,6 +450,9 @@ class Member {
       showOnLeaderboard: showOnLeaderboard ?? this.showOnLeaderboard,
       referralCode: referralCode,
       profileCompletedAt: profileCompletedAt ?? this.profileCompletedAt,
+      whatsapp: whatsapp,
+      bio: bio,
+      specialty: specialty,
     );
   }
 }

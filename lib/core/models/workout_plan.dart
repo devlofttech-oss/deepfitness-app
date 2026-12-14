@@ -121,6 +121,7 @@ class WorkoutPlan {
     required this.base,
     required this.title,
     this.description = '',
+    this.category = '',
     this.weeks = 1,
     List<String> exerciseRefs = const [],
     List<PlanItem>? items,
@@ -170,6 +171,7 @@ class WorkoutPlan {
       base: BaseFields.fromMap(id, data),
       title: (data['title'] as String?) ?? '',
       description: (data['description'] as String?) ?? '',
+      category: (data['category'] as String?) ?? '',
       weeks: parsedWeeks < 1 ? 1 : parsedWeeks,
       exerciseRefs: readStringList(data['exerciseRefs']),
       items: items,
@@ -179,6 +181,7 @@ class WorkoutPlan {
   final BaseFields base;
   final String title;
   final String description;
+  final String category;
   final int weeks;
 
   /// The exercises, in the order the member works through them.
@@ -194,6 +197,7 @@ class WorkoutPlan {
   Map<String, Object?> toFirestore() => {
     'title': title,
     'description': description,
+    if (category.trim().isNotEmpty) 'category': category.trim(),
     'weeks': weeks,
     'items': [for (var i = 0; i < items.length; i++) items[i].toMap(i)],
     'exerciseRefs': exerciseRefs,

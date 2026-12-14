@@ -57,6 +57,7 @@ dependencies:
   cached_network_image: ^4.1.1
   video_player: ^2.14.1
   material_ui: ^1.12.0
+  qr_flutter: ^4.1.0
 
 dev_dependencies:
   flutter_test:
@@ -84,7 +85,6 @@ flutter:
   assets:
     - assets/logo.png
     - assets/hero.png
-    - assets/home-banner.png
     - assets/body/
     - assets/body/male/
     - assets/body/female/

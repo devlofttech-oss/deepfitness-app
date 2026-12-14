@@ -145,3 +145,15 @@ DateTime istToday([DateTime? now]) {
   final t = toIst(now ?? DateTime.now());
   return DateTime(t.year, t.month, t.day);
 }
+
+/// YYYY-MM-DD key for [value]'s calendar day in India time.
+String istDateKey([DateTime? value]) {
+  final t = toIst(value ?? DateTime.now());
+  return '${t.year.toString().padLeft(4, '0')}-${_two(t.month)}-${_two(t.day)}';
+}
+
+/// Start of [value]'s India calendar day expressed as an instant.
+DateTime istDayStart(DateTime value) {
+  final t = toIst(value);
+  return fromIstWallClock(t.year, t.month, t.day);
+}

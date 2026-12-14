@@ -56,9 +56,26 @@ describe('members', () => {
     await assertFails(getDoc(doc(asAnon(env), 'members/member-1')));
   });
 
-  test('a member edits their own name', async () => {
+  test('a member updates their photoUrl and settings, but cannot edit name/phone/email/emergencyContact', async () => {
     await assertSucceeds(
+      updateDoc(doc(asMember(env), 'members/member-1'), {
+        photoUrl: 'https://example.com/avatar.jpg',
+        updatedAt: new Date(),
+      }),
+    );
+    await assertFails(
       updateDoc(doc(asMember(env), 'members/member-1'), { name: 'Asha K' }),
+    );
+    await assertFails(
+      updateDoc(doc(asMember(env), 'members/member-1'), { phone: '+919999999999' }),
+    );
+    await assertFails(
+      updateDoc(doc(asMember(env), 'members/member-1'), { email: 'new@example.com' }),
+    );
+    await assertFails(
+      updateDoc(doc(asMember(env), 'members/member-1'), {
+        emergencyContact: { name: 'Priya', relationship: 'Sister', phone: '123' },
+      }),
     );
   });
 
@@ -124,10 +141,10 @@ describe('members', () => {
     );
   });
 
-  test('a profile update without updatedBy still succeeds', async () => {
+  test('a profile photo update without updatedBy still succeeds', async () => {
     await assertSucceeds(
       updateDoc(doc(asMember(env), 'members/member-1'), {
-        name: 'Asha K',
+        photoUrl: 'https://example.com/a.jpg',
         updatedAt: new Date(),
       }),
     );
@@ -337,18 +354,14 @@ describe('members', () => {
     );
   });
 
-  test('a member updates all allowed v2 profile and settings fields', async () => {
+  test('a member completes one-time onboarding once, then cannot edit body/goal fields afterward', async () => {
     const db = asMember(env);
+    // First-time onboarding succeeds when profileCompletedAt was null.
     await assertSucceeds(
       updateDoc(doc(db, 'members/member-1'), {
         goal: 'build_muscle',
         heightCm: 175,
         currentWeight: 72.5,
-        emergencyContact: {
-          name: 'Priya',
-          relationship: 'Sister',
-          phone: '+919800000000',
-        },
         preferredUnit: 'lb',
         themeMode: 'light',
         notificationPrefs: {
@@ -359,6 +372,25 @@ describe('members', () => {
         notificationsEnabled: true,
         showOnLeaderboard: true,
         profileCompletedAt: new Date(),
+        updatedAt: new Date(),
+      }),
+    );
+    // Once profileCompletedAt is set, goal/height/weight are locked for the member.
+    await assertFails(
+      updateDoc(doc(db, 'members/member-1'), { goal: 'lose_weight' }),
+    );
+    await assertFails(
+      updateDoc(doc(db, 'members/member-1'), { heightCm: 180 }),
+    );
+    await assertFails(
+      updateDoc(doc(db, 'members/member-1'), { currentWeight: 80 }),
+    );
+    // Settings preferences remain editable.
+    await assertSucceeds(
+      updateDoc(doc(db, 'members/member-1'), {
+        themeMode: 'dark',
+        preferredUnit: 'kg',
+        showOnLeaderboard: false,
         updatedAt: new Date(),
       }),
     );

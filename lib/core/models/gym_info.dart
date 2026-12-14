@@ -49,6 +49,15 @@ class GymHoursEntry {
     final minuteOfDay = ist.hour * 60 + ist.minute;
     return minuteOfDay >= openMinutes && minuteOfDay < closeMinutes;
   }
+
+  Map<String, Object?> toMap() => {
+    'day': day,
+    'time': time,
+    'days': days,
+    'openMinutes': openMinutes,
+    'closeMinutes': closeMinutes,
+    'isHoliday': isHoliday,
+  };
 }
 
 /// Gym details stored at `config/gym`. Every field defaults cleanly so the
@@ -57,12 +66,14 @@ class GymInfo {
   const GymInfo({
     this.name = 'Deep Fitness',
     this.headline = 'Deep Fitness Mysore',
+    this.description = '',
     this.address = 'Saraswathipuram, Mysuru 570009',
     this.lat,
     this.lng,
     this.mapsUrl = '',
     this.phone = '',
     this.whatsapp = '',
+    this.email = '',
     this.holidayHours = '',
     this.hours = const [],
   });
@@ -94,12 +105,14 @@ class GymInfo {
     return GymInfo(
       name: (data['name'] as String?) ?? 'Deep Fitness',
       headline: (data['headline'] as String?) ?? 'Deep Fitness Mysore',
+      description: (data['description'] as String?) ?? '',
       address: (data['address'] as String?) ?? 'Saraswathipuram, Mysuru 570009',
       lat: parsedLat != null && !parsedLat.isNaN ? parsedLat : null,
       lng: parsedLng != null && !parsedLng.isNaN ? parsedLng : null,
       mapsUrl: (data['mapsUrl'] as String?) ?? '',
       phone: (data['phone'] as String?) ?? '',
       whatsapp: (data['whatsapp'] as String?) ?? '',
+      email: (data['email'] as String?) ?? '',
       holidayHours: (data['holidayHours'] as String?) ?? '',
       hours: hours,
     );
@@ -107,16 +120,33 @@ class GymInfo {
 
   final String name;
   final String headline;
+  final String description;
   final String address;
   final double? lat;
   final double? lng;
   final String mapsUrl;
   final String phone;
   final String whatsapp;
+  final String email;
   final String holidayHours;
   final List<GymHoursEntry> hours;
 
   bool isOpenAt(DateTime now) => hours.any((entry) => entry.isOpenAt(now));
+
+  Map<String, Object?> toFirestore() => {
+    'name': name.trim(),
+    'headline': headline.trim(),
+    'description': description.trim(),
+    'address': address.trim(),
+    'lat': lat,
+    'lng': lng,
+    'mapsUrl': mapsUrl.trim(),
+    'phone': phone.trim(),
+    'whatsapp': whatsapp.trim(),
+    'email': email.trim(),
+    'holidayHours': holidayHours.trim(),
+    'hours': [for (final h in hours) h.toMap()],
+  };
 }
 
 /// One help item from `config/faq.items[]`.
@@ -161,6 +191,8 @@ class StaffMember {
     this.whatsapp,
     this.photoUrl,
     this.role = 'trainer',
+    this.bio,
+    this.specialty,
   });
 
   factory StaffMember.fromFirestore(
@@ -181,6 +213,8 @@ class StaffMember {
       whatsapp: data['whatsapp'] as String?,
       photoUrl: data['photoUrl'] as String?,
       role: (data['role'] as String?) ?? 'trainer',
+      bio: data['bio'] as String?,
+      specialty: data['specialty'] as String?,
     );
   }
 
@@ -190,6 +224,8 @@ class StaffMember {
   final String? whatsapp;
   final String? photoUrl;
   final String role;
+  final String? bio;
+  final String? specialty;
 }
 
 /// Categories accepted by `feedback` security rules.

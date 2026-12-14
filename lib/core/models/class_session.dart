@@ -31,6 +31,7 @@ class ClassSession {
     this.category = '',
     this.level = '',
     this.durationMins = 0,
+    this.published = true,
   });
 
   factory ClassSession.fromFirestore(
@@ -61,6 +62,7 @@ class ClassSession {
       category: (data['category'] as String?) ?? '',
       level: (data['level'] as String?) ?? '',
       durationMins: readInt(data['durationMins'], 0),
+      published: data['published'] != false,
     );
   }
 
@@ -84,6 +86,7 @@ class ClassSession {
   final String category;
   final String level;
   final int durationMins;
+  final bool published;
 
   String get id => base.id;
 

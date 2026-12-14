@@ -9,6 +9,7 @@ export {
   onMemberProfileChanged,
   setUserRole,
   createMember,
+  syncErpMember,
   deleteOwnAccount,
   updateMemberLogin,
 } from "./members";

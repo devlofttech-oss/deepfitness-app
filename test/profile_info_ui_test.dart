@@ -235,7 +235,7 @@ void main() {
     );
   });
 
-  testWidgets('EditProfileScreen saves goal, body weight, and emergency contact', (
+  testWidgets('EditProfileScreen displays read-only member details and photo-only edit', (
     tester,
   ) async {
     final repo = _RecordingMemberRepo();
@@ -255,16 +255,13 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(find.text('PROFILE & PHOTO'), findsOneWidget);
     expect(find.text('Arjun Rao'), findsOneWidget);
-    await tester.ensureVisible(find.text('Get stronger'));
-    await tester.tap(find.text('Get stronger'));
-    await tester.pump();
-    await tester.tap(find.text('SAVE CHANGES'));
-    await tester.pumpAndSettle();
-
-    expect(repo.updatedGoal, MemberGoal.getStronger);
-    expect(repo.updatedWeightKg, closeTo(70.0, 0.1));
-    expect(repo.updatedEmergency?.name, 'Priya Rao');
+    expect(find.text('Change photo'), findsOneWidget);
+    expect(find.text('SAVE PHOTO'), findsOneWidget);
+    expect(find.text('MEMBER DETAILS (READ-ONLY)'), findsOneWidget);
+    expect(find.byType(TextFormField), findsNothing);
+    expect(find.text('SAVE CHANGES'), findsNothing);
   });
 
   testWidgets('SettingsScreen updates theme, units, notifications, and deletion modal', (

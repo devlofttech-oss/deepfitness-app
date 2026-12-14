@@ -5,9 +5,12 @@ import 'package:deepfitness/admin/presentation/admin_ui.dart';
 import 'package:deepfitness/admin/presentation/deleted_items_dialog.dart';
 import 'package:deepfitness/admin/presentation/group_class_dialog.dart';
 import 'package:deepfitness/core/models/class_session.dart';
+import 'package:deepfitness/core/models/event.dart' show RsvpWindowStatus;
 import 'package:deepfitness/core/models/group_class.dart';
+import 'package:deepfitness/core/models/member.dart';
 import 'package:deepfitness/core/repositories/base_repository.dart';
 import 'package:deepfitness/core/repositories/repository_failure.dart';
+import 'package:deepfitness/features/group_classes/domain/booking_decision.dart';
 import 'package:deepfitness/features/group_classes/presentation/classes_controller.dart';
 import 'package:deepfitness/core/utils/ist_time.dart';
 import 'package:deepfitness/admin/presentation/changed_by.dart';
@@ -63,7 +66,10 @@ class _AdminClassesScreenState extends ConsumerState<AdminClassesScreen> {
     );
   }
 
-  Future<void> _addSession(GroupClass groupClass) async {
+  Future<void> _addSession(
+    GroupClass groupClass, {
+    ClassSession? existing,
+  }) async {
     final draft =
         await showDialog<
           ({
@@ -71,19 +77,28 @@ class _AdminClassesScreenState extends ConsumerState<AdminClassesScreen> {
             String instructor,
             int capacity,
             int reminderMinutes,
+            bool published,
           })
-        >(context: context, builder: (context) => const _SessionDialog());
+        >(
+          context: context,
+          builder: (context) => _SessionDialog(
+            existing: existing,
+            defaultInstructor: groupClass.instructor,
+          ),
+        );
     if (draft == null) return;
 
     final saved = await ref
         .read(adminActionProvider.notifier)
         .run(
           (repository) => repository.saveClassSession(
+            id: existing?.id,
             classId: groupClass.id,
             instructor: draft.instructor,
             startsAt: draft.startsAt,
             capacity: draft.capacity,
             reminderMinutesBefore: draft.reminderMinutes,
+            published: draft.published,
             authorId: ref.read(adminAuthorIdProvider),
           ),
         );
@@ -91,7 +106,13 @@ class _AdminClassesScreenState extends ConsumerState<AdminClassesScreen> {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(saved ? 'Session added.' : 'Could not add that session.'),
+        content: Text(
+          saved
+              ? (existing == null
+                    ? 'Upcoming session added.'
+                    : 'Session updated.')
+              : 'Could not save that session.',
+        ),
       ),
     );
   }
@@ -134,15 +155,16 @@ class _AdminClassesScreenState extends ConsumerState<AdminClassesScreen> {
   @override
   Widget build(BuildContext context) {
     final classes = ref.watch(classesProvider);
+    ref.watch(adminMembersProvider);
 
     final palette = AdminPalette.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         AdminHeader(
-          title: 'Group classes',
+          title: 'Upcoming classes',
           subtitle:
-              'Add a class, its video, and the sessions members book.',
+              'Create, publish, and manage upcoming classes, schedules, trainer details, and RSVPs.',
           action: Wrap(
             spacing: 10,
             runSpacing: 8,
@@ -151,14 +173,14 @@ class _AdminClassesScreenState extends ConsumerState<AdminClassesScreen> {
                 onPressed: () => showDeletedItems(
                   context,
                   collection: Collections.groupClasses,
-                  title: 'classes',
+                  title: 'upcoming classes',
                   refresh: [classesProvider],
                 ),
               ),
               FilledButton.icon(
                 onPressed: () => _editClass(),
                 icon: const Icon(Icons.add, size: 18),
-                label: const Text('New class'),
+                label: const Text('New upcoming class'),
               ),
             ],
           ),
@@ -198,8 +220,16 @@ class _AdminClassesScreenState extends ConsumerState<AdminClassesScreen> {
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       Text(
-                                        '${groupClass.durationMins} min · '
-                                        '${groupClass.videoProvider.label}',
+                                        [
+                                          if (!groupClass.published) 'Draft',
+                                          '${groupClass.durationMins} min',
+                                          if (groupClass.instructor
+                                              .trim()
+                                              .isNotEmpty)
+                                            groupClass.instructor.trim(),
+                                          if (groupClass.hasVideo)
+                                            groupClass.videoProvider.label,
+                                        ].join(' · '),
                                       ),
                                       ChangedByLine(base: groupClass.base),
                                     ],
@@ -245,7 +275,9 @@ class _AdminClassesScreenState extends ConsumerState<AdminClassesScreen> {
                                       (item) => item.id == _selectedClassId,
                                       orElse: () => list.first,
                                     ),
-                                    onAddSession: _addSession,
+                                    onAddSession: (gc) => _addSession(gc),
+                                    onEditSession: (gc, s) =>
+                                        _addSession(gc, existing: s),
                                   ),
                           ),
                         ),
@@ -260,10 +292,15 @@ class _AdminClassesScreenState extends ConsumerState<AdminClassesScreen> {
 }
 
 class _SessionsPanel extends ConsumerWidget {
-  const _SessionsPanel({required this.groupClass, required this.onAddSession});
+  const _SessionsPanel({
+    required this.groupClass,
+    required this.onAddSession,
+    required this.onEditSession,
+  });
 
   final GroupClass groupClass;
   final ValueChanged<GroupClass> onAddSession;
+  final void Function(GroupClass, ClassSession) onEditSession;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -278,15 +315,28 @@ class _SessionsPanel extends ConsumerWidget {
           child: Row(
             children: [
               Expanded(
-                child: Text(
-                  groupClass.title,
-                  style: Theme.of(context).textTheme.titleLarge,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      groupClass.title,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    if (!groupClass.published)
+                      Text(
+                        'Draft class (hidden from Member App)',
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodySmall
+                            ?.copyWith(color: palette.accentText),
+                      ),
+                  ],
                 ),
               ),
               FilledButton.icon(
                 onPressed: () => onAddSession(groupClass),
                 icon: const Icon(Icons.add, size: 18),
-                label: const Text('New session'),
+                label: const Text('New upcoming session'),
               ),
             ],
           ),
@@ -302,7 +352,10 @@ class _SessionsPanel extends ConsumerWidget {
                     padding: const EdgeInsets.fromLTRB(16, 0, 32, 16),
                     children: [
                       for (final session in list)
-                        _SessionTile(session: session),
+                        _SessionTile(
+                          session: session,
+                          onEdit: () => onEditSession(groupClass, session),
+                        ),
                     ],
                   ),
           ),
@@ -313,9 +366,10 @@ class _SessionsPanel extends ConsumerWidget {
 }
 
 class _SessionTile extends ConsumerWidget {
-  const _SessionTile({required this.session});
+  const _SessionTile({required this.session, required this.onEdit});
 
   final ClassSession session;
+  final VoidCallback onEdit;
 
   Future<bool> _confirm(BuildContext context, String title, String body) async {
     final ok = await showDialog<bool>(
@@ -401,21 +455,44 @@ class _SessionTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final starts = session.startsAt;
+    final now = DateTime.now();
+    final window = classRsvpWindowStatus(starts, now);
+    final windowText = !session.published
+        ? 'Draft (not published)'
+        : switch (window) {
+            RsvpWindowStatus.open => 'RSVP open (24h to 15m before)',
+            RsvpWindowStatus.notOpenYet => 'RSVP opens 24h before start',
+            RsvpWindowStatus.closed => 'RSVP closed',
+          };
     final bookings = ref.watch(sessionBookingsProvider(session.id));
+    final members = ref.watch(adminMembersProvider).value ?? const <Member>[];
+    final byId = {for (final m in members) m.id: m};
 
     final palette = AdminPalette.of(context);
     return ExpansionTile(
-      trailing: AdminActionButton(
-        label: 'Cancel session',
-        icon: Icons.cancel_outlined,
-        tone: AdminButtonTone.danger,
-        onPressed: () => _cancelSession(context, ref),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AdminActionButton(
+            label: 'Edit',
+            icon: Icons.edit_outlined,
+            onPressed: onEdit,
+          ),
+          const SizedBox(width: 8),
+          AdminActionButton(
+            label: 'Cancel session',
+            icon: Icons.cancel_outlined,
+            tone: AdminButtonTone.danger,
+            onPressed: () => _cancelSession(context, ref),
+          ),
+        ],
       ),
       title: Text(starts == null ? 'Time to be confirmed' : formatIst(starts)),
       subtitle: Text(
-        '${session.bookedCount}/${session.capacity} booked'
+        '${session.bookedCount}/${session.capacity} RSVP\'d'
         '${session.waitlistCount > 0 ? ' · ${session.waitlistCount} waiting' : ''}'
-        '${session.instructor.isEmpty ? '' : ' · ${session.instructor}'}',
+        '${session.instructor.isEmpty ? '' : ' · ${session.instructor}'}'
+        ' · $windowText',
         style: TextStyle(color: session.isFull ? palette.accentText : null),
       ),
       children: [
@@ -425,7 +502,7 @@ class _SessionTile extends ConsumerWidget {
           data: (list) => list.isEmpty
               ? const Padding(
                   padding: EdgeInsets.all(16),
-                  child: Text('Nobody booked yet.'),
+                  child: Text('Nobody RSVP\'d yet.'),
                 )
               : Column(
                   children: [
@@ -438,11 +515,16 @@ class _SessionTile extends ConsumerWidget {
                               : Icons.check_circle_outline,
                           size: 18,
                         ),
-                        title: Text('${booking['memberId']}'),
+                        title: Text(() {
+                          final id = '${booking['memberId']}';
+                          final m = byId[id];
+                          if (m == null || m.name.trim().isEmpty) return id;
+                          return '${m.name} (${m.phone ?? id})';
+                        }()),
                         subtitle: Text(
                           booking['status'] == 'waitlisted'
                               ? 'Waitlisted, number ${booking['position']}'
-                              : 'Booked',
+                              : 'Confirmed RSVP',
                         ),
                         trailing: IconButton(
                           tooltip: 'Remove from this session',
@@ -463,16 +545,27 @@ class _SessionTile extends ConsumerWidget {
 }
 
 class _SessionDialog extends StatefulWidget {
-  const _SessionDialog();
+  const _SessionDialog({this.existing, this.defaultInstructor = ''});
+
+  final ClassSession? existing;
+  final String defaultInstructor;
 
   @override
   State<_SessionDialog> createState() => _SessionDialogState();
 }
 
 class _SessionDialogState extends State<_SessionDialog> {
-  final _instructor = TextEditingController();
-  final _capacity = TextEditingController(text: '12');
-  int _reminderMinutes = kDefaultClassReminderMinutes;
+  late final _instructor = TextEditingController(
+    text: widget.existing?.instructor.isNotEmpty == true
+        ? widget.existing!.instructor
+        : widget.defaultInstructor,
+  );
+  late final _capacity = TextEditingController(
+    text: '${widget.existing?.capacity ?? 12}',
+  );
+  late int _reminderMinutes =
+      widget.existing?.reminderMinutesBefore ?? kDefaultClassReminderMinutes;
+  late bool _published = widget.existing?.published ?? true;
 
   static const _reminderChoices = <int, String>{
     15: '15 minutes before',
@@ -483,7 +576,7 @@ class _SessionDialogState extends State<_SessionDialog> {
     720: '12 hours before',
     1440: '1 day before',
   };
-  DateTime? _startsAt;
+  late DateTime? _startsAt = widget.existing?.startsAt;
 
   @override
   void dispose() {
@@ -496,17 +589,24 @@ class _SessionDialogState extends State<_SessionDialog> {
     // Dates and times here are the gym's clock, India time, so a staff
     // browser in another zone still schedules the class it means.
     final today = istToday();
+    final existingIst = _startsAt != null ? toIst(_startsAt!) : null;
+    final initialDate = existingIst == null
+        ? today
+        : DateTime(existingIst.year, existingIst.month, existingIst.day);
+    final firstDate = initialDate.isBefore(today) ? initialDate : today;
     final date = await showDatePicker(
       context: context,
-      initialDate: today,
-      firstDate: today,
+      initialDate: initialDate,
+      firstDate: firstDate,
       lastDate: DateTime(2100),
     );
     if (date == null || !mounted) return;
 
     final time = await showTimePicker(
       context: context,
-      initialTime: TimeOfDay.now(),
+      initialTime: existingIst == null
+          ? TimeOfDay.now()
+          : TimeOfDay(hour: existingIst.hour, minute: existingIst.minute),
     );
     if (!mounted) return;
 
@@ -526,15 +626,18 @@ class _SessionDialogState extends State<_SessionDialog> {
     final starts = _startsAt;
 
     return AlertDialog(
-      title: const Text('New session'),
+      title: Text(
+        widget.existing == null ? 'New upcoming session' : 'Edit session',
+      ),
       content: SizedBox(
-        width: 380,
+        width: 400,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             TextField(
               controller: _instructor,
-              decoration: const InputDecoration(labelText: 'Instructor'),
+              decoration:
+                  const InputDecoration(labelText: 'Trainer / instructor'),
             ),
             TextField(
               controller: _capacity,
@@ -546,18 +649,18 @@ class _SessionDialogState extends State<_SessionDialog> {
               contentPadding: EdgeInsets.zero,
               title: Text(
                 starts == null
-                    ? 'No time set'
+                    ? 'No date & time set'
                     : '${formatIst(starts)} (India time)',
               ),
               trailing: TextButton(
                 onPressed: _pickDateTime,
-                child: const Text('Pick time'),
+                child: const Text('Pick date & time'),
               ),
             ),
             DropdownButtonFormField<int>(
               initialValue: _reminderMinutes,
               decoration: const InputDecoration(
-                labelText: 'Remind booked members',
+                labelText: 'Remind RSVP\'d members',
               ),
               items: [
                 for (final entry in _reminderChoices.entries)
@@ -565,6 +668,16 @@ class _SessionDialogState extends State<_SessionDialog> {
               ],
               onChanged: (value) =>
                   setState(() => _reminderMinutes = value ?? _reminderMinutes),
+            ),
+            const SizedBox(height: 8),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              value: _published,
+              onChanged: (value) => setState(() => _published = value),
+              title: const Text('Publish session'),
+              subtitle: const Text(
+                'RSVP opens 24h before and closes 15m before start.',
+              ),
             ),
           ],
         ),
@@ -578,7 +691,7 @@ class _SessionDialogState extends State<_SessionDialog> {
           onPressed: () {
             final capacity = int.tryParse(_capacity.text) ?? 0;
             // A session with no capacity would waitlist everyone who
-            // tapped Book, so it is refused here rather than confusing
+            // tapped RSVP, so it is refused here rather than confusing
             // members later.
             if (_startsAt == null || capacity <= 0) return;
             Navigator.of(context).pop((
@@ -586,9 +699,10 @@ class _SessionDialogState extends State<_SessionDialog> {
               instructor: _instructor.text.trim(),
               capacity: capacity,
               reminderMinutes: _reminderMinutes,
+              published: _published,
             ));
           },
-          child: const Text('Add'),
+          child: Text(widget.existing == null ? 'Add' : 'Save'),
         ),
       ],
     );

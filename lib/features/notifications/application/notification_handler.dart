@@ -114,7 +114,20 @@ class NotificationHandler {
     _ref
         .read(analyticsEventsProvider)
         .notificationOpened(type is String ? type : '');
-    router.go(routeFor(message.data));
+    final target = routeFor(message.data);
+    const tabRoutes = {
+      '/',
+      '/plan',
+      '/classes',
+      '/events',
+      '/reports',
+      '/profile',
+    };
+    if (tabRoutes.contains(target)) {
+      router.go(target);
+    } else {
+      router.push(target);
+    }
   }
 
   /// Visible for testing: the payload-to-route mapping.

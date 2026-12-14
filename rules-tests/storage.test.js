@@ -152,3 +152,18 @@ describe('private progress photos (members/{uid}/progress/)', () => {
     );
   });
 });
+
+describe('member profile avatars (members/{uid}/profile/) and gym imagery (gym/)', () => {
+  test('member and admin can upload member avatar; another member or trainer cannot', async () => {
+    const refPath = 'members/member-1/profile/avatar.png';
+    await assertSucceeds(uploadBytes(ref(storageAs('member', 'member-1'), refPath), png, image));
+    await assertSucceeds(uploadBytes(ref(storageAs('admin'), refPath), png, image));
+    await assertFails(uploadBytes(ref(storageAs('member', 'member-2'), refPath), png, image));
+    await assertFails(uploadBytes(ref(storageAs('trainer'), refPath), png, image));
+  });
+
+  test('staff upload gym imagery; members cannot', async () => {
+    await assertSucceeds(uploadBytes(ref(storageAs('admin'), 'gym/main/photo.png'), png, image));
+    await assertFails(uploadBytes(ref(storageAs('member'), 'gym/main/photo.png'), png, image));
+  });
+});

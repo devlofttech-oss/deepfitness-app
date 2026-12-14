@@ -3,10 +3,9 @@ import 'package:deepfitness/core/models/assigned_plan.dart';
 import 'package:deepfitness/core/models/booking.dart';
 import 'package:deepfitness/core/models/class_session.dart';
 import 'package:deepfitness/core/models/event.dart';
+import 'package:deepfitness/features/group_classes/domain/booking_decision.dart';
 import 'package:deepfitness/core/models/member.dart';
-import 'package:deepfitness/core/models/member_stats.dart';
 import 'package:deepfitness/core/utils/ist_time.dart';
-import 'package:deepfitness/core/utils/units.dart';
 import 'package:deepfitness/core/widgets/df_chrome.dart';
 import 'package:deepfitness/core/widgets/df_network_image.dart';
 import 'package:deepfitness/features/info/application/info_providers.dart';
@@ -15,14 +14,12 @@ import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:deepfitness/features/events/presentation/events_controller.dart';
 import 'package:deepfitness/features/group_classes/presentation/classes_controller.dart';
 import 'package:deepfitness/features/notifications/presentation/announcements_controller.dart';
-import 'package:deepfitness/features/progress/application/progress_providers.dart';
 import 'package:deepfitness/features/workout_plan/application/active_workout_controller.dart';
 import 'package:deepfitness/features/workout_plan/application/assigned_plan_controller.dart';
-import 'package:deepfitness/features/workout_report/domain/workout_report.dart';
-import 'package:deepfitness/features/workout_report/presentation/report_controller.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 /// Member Home dashboard matching `phase1.png`, wired to live Firestore state.
 class HomeScreen extends ConsumerWidget {
@@ -34,8 +31,6 @@ class HomeScreen extends ConsumerWidget {
     final unread = ref.watch(unreadNotificationsProvider);
     final activePlans = ref.watch(activePlansProvider);
     final latestPlan = ref.watch(latestPlanProvider);
-    final stats = ref.watch(memberStatsProvider).value;
-    final report = ref.watch(workoutReportProvider).value;
     final sessions = ref.watch(upcomingSessionsProvider).value ?? const [];
     final bookings = ref.watch(myBookingsProvider).value ?? const {};
     final events = ref.watch(upcomingEventsProvider).value ?? const [];
@@ -52,6 +47,8 @@ class HomeScreen extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const PosterHero(),
+          const SizedBox(height: 18),
+          const _SpecializationsSection(),
           if (member?.isLapsed ?? false) ...[
             const SizedBox(height: 12),
             DfCard(
@@ -92,10 +89,6 @@ class HomeScreen extends ConsumerWidget {
             lapsed: member?.isLapsed ?? false,
           ),
           const SizedBox(height: 15),
-          _QuickMetricsRow(member: member, stats: stats),
-          const SizedBox(height: 15),
-          _WeekStrip(report: report, plan: planToShow),
-          const SizedBox(height: 15),
           _TodaysClassesSection(sessions: sessions, bookings: bookings),
           const SizedBox(height: 7),
           _EventsPreviewSection(events: events, myRsvps: myRsvps),
@@ -104,6 +97,186 @@ class HomeScreen extends ConsumerWidget {
       ),
     );
   }
+}
+
+class _SpecializationsSection extends StatelessWidget {
+  const _SpecializationsSection();
+
+  static const _row1 = [
+    _SpecializationItem('Weight Training', icon: Icons.fitness_center_rounded),
+    _SpecializationItem('Cardio', icon: Icons.monitor_heart_outlined),
+    _SpecializationItem('Cross Fit', customType: _CustomSpecIcon.kettlebell),
+    _SpecializationItem('HIIT', icon: Icons.bolt_rounded),
+    _SpecializationItem('Group Workout', icon: Icons.groups_outlined),
+  ];
+
+  static const _row2 = [
+    _SpecializationItem('Dance Fitness', icon: Icons.music_note_rounded),
+    _SpecializationItem('Kids Dance Floor', icon: Icons.auto_awesome_outlined),
+    _SpecializationItem('Full Body Stretching', icon: Icons.spa_outlined),
+    _SpecializationItem('Trekking', customType: _CustomSpecIcon.trekking),
+    _SpecializationItem('Food & Nutrition', icon: Icons.restaurant_rounded),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.df;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Specializations',
+          style: DfText.h3(color: p.text).copyWith(
+            fontSize: 19,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 14),
+        _buildRow(context, _row1),
+        const SizedBox(height: 14),
+        _buildRow(context, _row2),
+      ],
+    );
+  }
+
+  Widget _buildRow(BuildContext context, List<_SpecializationItem> items) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (int i = 0; i < items.length; i++) ...[
+          if (i > 0) const SizedBox(width: 10),
+          Expanded(child: _SpecializationTile(item: items[i])),
+        ],
+      ],
+    );
+  }
+}
+
+enum _CustomSpecIcon { kettlebell, trekking }
+
+class _SpecializationItem {
+  const _SpecializationItem(this.label, {this.icon, this.customType});
+
+  final String label;
+  final IconData? icon;
+  final _CustomSpecIcon? customType;
+}
+
+class _SpecializationTile extends StatelessWidget {
+  const _SpecializationTile({required this.item});
+
+  final _SpecializationItem item;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.df;
+    final tileBg = p.isDark ? const Color(0xFF21133B) : p.iconTileBg;
+    final tileBorder = p.isDark ? const Color(0xFF2D1B4E) : p.border;
+    final iconColor = p.isDark ? const Color(0xFFF5B800) : p.purple;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        AspectRatio(
+          aspectRatio: 1,
+          child: Container(
+            decoration: BoxDecoration(
+              color: tileBg,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: tileBorder, width: 1),
+            ),
+            child: Center(
+              child: item.icon != null
+                  ? Icon(item.icon, color: iconColor, size: 26)
+                  : CustomPaint(
+                      size: const Size(26, 26),
+                      painter: _SpecIconPainter(
+                        type: item.customType!,
+                        color: iconColor,
+                      ),
+                    ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 7),
+        Text(
+          item.label,
+          textAlign: TextAlign.center,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: DfText.meta(color: p.textSoft, size: 10.5).copyWith(
+            height: 1.25,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SpecIconPainter extends CustomPainter {
+  const _SpecIconPainter({required this.type, required this.color});
+
+  final _CustomSpecIcon type;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.1
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    final w = size.width;
+    final h = size.height;
+
+    if (type == _CustomSpecIcon.kettlebell) {
+      // Top handle
+      canvas.drawArc(
+        Rect.fromCenter(
+          center: Offset(w * 0.5, h * 0.27),
+          width: w * 0.36,
+          height: h * 0.28,
+        ),
+        3.14159,
+        3.14159,
+        false,
+        paint,
+      );
+      // Bell body
+      canvas.drawOval(
+        Rect.fromCenter(
+          center: Offset(w * 0.5, h * 0.62),
+          width: w * 0.58,
+          height: h * 0.52,
+        ),
+        paint,
+      );
+    } else if (type == _CustomSpecIcon.trekking) {
+      // Mountain peak
+      final mountain = Path()
+        ..moveTo(w * 0.14, h * 0.80)
+        ..lineTo(w * 0.46, h * 0.32)
+        ..lineTo(w * 0.62, h * 0.56)
+        ..lineTo(w * 0.72, h * 0.44)
+        ..lineTo(w * 0.88, h * 0.80)
+        ..close();
+      canvas.drawPath(mountain, paint);
+      // Flag pole & flag on peak
+      canvas.drawLine(Offset(w * 0.46, h * 0.32), Offset(w * 0.46, h * 0.14), paint);
+      final flag = Path()
+        ..moveTo(w * 0.46, h * 0.14)
+        ..lineTo(w * 0.64, h * 0.20)
+        ..lineTo(w * 0.46, h * 0.26);
+      canvas.drawPath(flag, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SpecIconPainter oldDelegate) =>
+      oldDelegate.type != type || oldDelegate.color != color;
 }
 
 class _HomeHeader extends StatelessWidget {
@@ -172,10 +345,101 @@ class _HomeHeader extends StatelessWidget {
             badge: unread > 0,
             onPressed: () => context.push('/notifications'),
           ),
+          const SizedBox(width: 8),
+          IconSquareButton(
+            icon: Icons.qr_code_2_rounded,
+            semanticLabel: 'Check-in QR code',
+            onPressed: member == null
+                ? null
+                : () => _showCheckinQrDialog(context, member!),
+          ),
         ],
       ),
     );
   }
+}
+
+void _showCheckinQrDialog(BuildContext context, Member member) {
+  final p = context.df;
+  final erpId = member.erpMemberId?.trim() ?? '';
+  final qrData = erpId.isNotEmpty ? erpId : member.id;
+  final idLabel = member.memberNumber != null
+      ? 'ID ${member.memberNumber}'
+      : qrData;
+
+  showDialog<void>(
+    context: context,
+    builder: (dialogContext) => Dialog(
+      backgroundColor: p.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(24),
+        side: BorderSide(color: p.borderStrong),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(22, 22, 22, 18),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'GYM CHECK-IN QR',
+              style: DfText.eyebrow(
+                color: p.isDark ? p.yellow : p.purple,
+                size: 11,
+              ).copyWith(letterSpacing: 1.6),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              member.name.trim().isEmpty
+                  ? 'MEMBER'
+                  : member.name.trim().toUpperCase(),
+              style: DfText.h3(color: p.text),
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: QrImageView(
+                data: qrData,
+                version: QrVersions.auto,
+                size: 200,
+                backgroundColor: Colors.white,
+                eyeStyle: const QrEyeStyle(
+                  eyeShape: QrEyeShape.square,
+                  color: Color(0xFF1E1B4B),
+                ),
+                dataModuleStyle: const QrDataModuleStyle(
+                  dataModuleShape: QrDataModuleShape.square,
+                  color: Color(0xFF1E1B4B),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              idLabel,
+              style: DfText.meta(color: p.textMuted, size: 12),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Show this QR at the reception scanner to check in.',
+              style: DfText.meta(color: p.textDim, size: 11.5),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 16),
+            PrimaryButton(
+              label: 'DONE',
+              onPressed: () => Navigator.of(dialogContext).pop(),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 /// Poster banner card displayed on Home.
@@ -341,20 +605,47 @@ class _TodayWorkoutSection extends ConsumerWidget {
         ? current.assignedByName!.trim()
         : (memberTrainerName ?? '').trim();
 
+    final schedule = current.schedule;
+    final doneToday = current.isCompletedOn();
+    final scheduledToday = current.isScheduledToday();
+    final upcomingDates = current.nextScheduledDates(limit: 4);
+
     final eyebrow = current.isComplete
         ? 'PLAN FINISHED · ${current.exercises.length} EXERCISES'
+        : schedule != null
+        ? [
+            if (doneToday)
+              'DONE TODAY'
+            else if (scheduledToday)
+              'SCHEDULED TODAY'
+            else if (upcomingDates.isNotEmpty)
+              'NEXT · ${formatIstDate(upcomingDates.first).toUpperCase()}'
+            else
+              'SCHEDULED',
+            '$exerciseCount EXERCISE${exerciseCount == 1 ? '' : 'S'}',
+            if (current.category.isNotEmpty) current.category.toUpperCase(),
+          ].join(' · ')
         : [
             'TODAY',
             '$exerciseCount EXERCISE${exerciseCount == 1 ? '' : 'S'}',
             if (minutes > 0) '$minutes MIN',
           ].join(' · ');
     final heading = dayTitle.isNotEmpty
-        ? 'DAY $currentDay · ${dayTitle.toUpperCase()}'
+        ? (schedule != null
+              ? current.title.toUpperCase()
+              : 'DAY $currentDay · ${dayTitle.toUpperCase()}')
         : current.title.toUpperCase();
-    final subline = [
-      if (current.weeks > 1) 'Week $currentWeek' else current.title,
-      if (coach.isNotEmpty) coach,
-    ].join(' · ');
+    final subline = schedule != null
+        ? [
+            schedule.summaryLabel,
+            if (upcomingDates.isNotEmpty)
+              'Next: ${upcomingDates.take(3).map(formatIstDate).join(', ')}',
+            if (coach.isNotEmpty) coach,
+          ].join(' · ')
+        : [
+            if (current.weeks > 1) 'Week $currentWeek' else current.title,
+            if (coach.isNotEmpty) coach,
+          ].join(' · ');
 
     void openPlan() {
       ref.read(selectedPlanIdProvider.notifier).select(current.id);
@@ -365,7 +656,7 @@ class _TodayWorkoutSection extends ConsumerWidget {
     // finished plan or a lapsed membership opens the plan instead, which
     // explains why there is nothing to start.
     void start() {
-      if (current.isComplete || lapsed) return openPlan();
+      if (current.isComplete || lapsed || doneToday) return openPlan();
       ref.read(selectedPlanIdProvider.notifier).select(current.id);
       ref
           .read(activeWorkoutSessionProvider.notifier)
@@ -423,154 +714,6 @@ class _TodayWorkoutSection extends ConsumerWidget {
   }
 }
 
-class _QuickMetricsRow extends StatelessWidget {
-  const _QuickMetricsRow({required this.member, required this.stats});
-
-  final Member? member;
-  final MemberStats? stats;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.df;
-    final bmi = member?.bmi;
-    final unit = member?.preferredUnit ?? WeightUnit.kg;
-    final weight = member?.currentWeight ?? 0;
-
-    return Row(
-      children: [
-        Expanded(
-          child: StatTile(
-            value: bmi == null ? '--' : bmi.toStringAsFixed(1),
-            label: 'BMI · ${bmiCategoryLabel(bmi)}',
-            valueColor: p.isDark ? p.yellow : p.purple,
-            onTap: () => context.go('/profile'),
-          ),
-        ),
-        const SizedBox(width: 9),
-        Expanded(
-          child: StatTile(
-            value: '${stats?.currentStreak ?? 0}',
-            label: 'DAY STREAK',
-            onTap: () => context.push('/badges'),
-          ),
-        ),
-        const SizedBox(width: 9),
-        Expanded(
-          child: StatTile(
-            value: weight > 0 ? formatWeightNumber(weight, unit) : '--',
-            label: 'WEIGHT (${weightUnitLabel(unit).toUpperCase()})',
-            onTap: () => context.push('/weight-log'),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _WeekStrip extends StatelessWidget {
-  const _WeekStrip({required this.report, required this.plan});
-
-  final WorkoutReport? report;
-  final AssignedPlan? plan;
-
-  static const _labels = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.df;
-    final todayIst = istToday();
-    final monday = todayIst.subtract(Duration(days: todayIst.weekday - 1));
-    final activeMap = <int, bool>{};
-    for (final entry in report?.daily ?? const <DailyActivity>[]) {
-      final d = toIst(entry.day);
-      final key = d.year * 10000 + d.month * 100 + d.day;
-      if (entry.hasActivity) activeMap[key] = true;
-    }
-
-    // Workout days scheduled in the plan's current week. A legacy flat plan
-    // has a single day, which says nothing about a weekly target, so it
-    // falls back to five.
-    final current = plan;
-    final daysThisWeek = current == null
-        ? 0
-        : current.dayGroups.where((g) => g.week == current.currentWeek).length;
-    final targetDays = daysThisWeek >= 2 ? daysThisWeek.clamp(1, 7) : 5;
-    final doneDays = List<bool>.generate(7, (i) {
-      final day = monday.add(Duration(days: i));
-      final key = day.year * 10000 + day.month * 100 + day.day;
-      return activeMap[key] ?? false;
-    });
-    final doneCount = doneDays.where((d) => d).length;
-
-    return DfCard(
-      radius: 18,
-      padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 14),
-      onTap: () => context.go('/reports'),
-      child: Column(
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              Expanded(
-                child: Text(
-                  'THIS WEEK',
-                  style: DfText.h4(color: p.text).copyWith(fontSize: 16),
-                ),
-              ),
-              Text(
-                '$doneCount of $targetDays done',
-                style: DfText.label(
-                  color: p.isDark ? p.yellow : p.purple,
-                  size: 11.5,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              for (var i = 0; i < 7; i++)
-                Expanded(
-                  child: Column(
-                    children: [
-                      Text(
-                        _labels[i],
-                        style: DfText.eyebrow(
-                          color: p.textMuted,
-                          size: 9.5,
-                        ).copyWith(letterSpacing: 0.8),
-                      ),
-                      const SizedBox(height: 6),
-                      Container(
-                        width: 28,
-                        height: 28,
-                        decoration: BoxDecoration(
-                          color: doneDays[i] ? p.yellow : p.iconTileBg,
-                          borderRadius: BorderRadius.circular(9),
-                          border: Border.all(
-                            color: doneDays[i] ? p.yellow : p.border,
-                          ),
-                        ),
-                        child: doneDays[i]
-                            ? Icon(
-                                Icons.check_rounded,
-                                size: 15,
-                                color: p.buttonFg,
-                              )
-                            : null,
-                      ),
-                    ],
-                  ),
-                ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _TodaysClassesSection extends StatelessWidget {
   const _TodaysClassesSection({required this.sessions, required this.bookings});
 
@@ -581,14 +724,15 @@ class _TodaysClassesSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.df;
     final now = DateTime.now();
-    final todayList = sessions
+    final published = sessions.where((s) => s.published).toList(growable: false);
+    final todayList = published
         .where((s) => s.startsAt != null && sameIstDay(s.startsAt!, now))
         .take(3)
         .toList(growable: false);
     final shown = todayList.isNotEmpty
         ? todayList
-        : sessions.take(2).toList(growable: false);
-    final title = todayList.isNotEmpty ? "TODAY'S CLASSES" : 'UPCOMING CLASSES';
+        : published.take(2).toList(growable: false);
+    const title = 'UPCOMING CLASSES';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -601,7 +745,7 @@ class _TodaysClassesSection extends StatelessWidget {
         if (shown.isEmpty)
           DfCard(
             child: Text(
-              'No live classes scheduled just now.',
+              'No upcoming classes scheduled just now.',
               style: DfText.body(color: p.textMuted),
             ),
           )
@@ -631,10 +775,16 @@ class _ClassPreviewRow extends StatelessWidget {
       if (time.isNotEmpty) time,
       if (session.instructor.isNotEmpty) session.instructor,
     ];
+    final window = classRsvpWindowStatus(session.startsAt, DateTime.now());
     final rightText = switch (booking?.status) {
       BookingStatus.booked => 'BOOKED',
       BookingStatus.waitlisted => 'WAITLIST ${booking!.position}',
-      _ => session.isFull ? 'FULL' : '${session.placesLeft} LEFT',
+      _ => switch (window) {
+        RsvpWindowStatus.notOpenYet => 'OPENS 24H BEFORE',
+        RsvpWindowStatus.closed => 'RSVP CLOSED',
+        RsvpWindowStatus.open =>
+          session.isFull ? 'FULL' : '${session.placesLeft} LEFT',
+      },
     };
 
     return SkewCard(
@@ -672,7 +822,7 @@ class _ClassPreviewRow extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
                 Text(
-                  metaParts.isEmpty ? 'Live session' : metaParts.join(' · '),
+                  metaParts.isEmpty ? 'Upcoming class' : metaParts.join(' · '),
                   style: DfText.meta(color: p.textMuted, size: 11),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,

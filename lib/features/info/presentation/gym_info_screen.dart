@@ -107,6 +107,26 @@ class GymInfoScreen extends ConsumerWidget {
                   ),
                 ),
               ),
+              if (info.description.trim().isNotEmpty) ...[
+                const SizedBox(height: DfSpacing.md),
+                DfCard(
+                  padding: const EdgeInsets.all(15),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'ABOUT THE GYM',
+                        style: DfText.eyebrow(color: p.textMuted, size: 10),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        info.description.trim(),
+                        style: DfText.body(color: p.textSoft),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               const SizedBox(height: DfSpacing.lg),
               Text(
                 'OPENING HOURS',
@@ -172,6 +192,16 @@ class GymInfoScreen extends ConsumerWidget {
                       launchUrl(uri, mode: LaunchMode.externalApplication);
                     }
                   },
+                ),
+                const SizedBox(height: 9),
+              ],
+              if (info.email.trim().isNotEmpty) ...[
+                _ContactTile(
+                  icon: Icons.mail_outline_rounded,
+                  label: 'EMAIL',
+                  value: info.email.trim(),
+                  tint: p.purple,
+                  onTap: () => launchUrl(Uri.parse('mailto:${info.email.trim()}')),
                 ),
                 const SizedBox(height: 9),
               ],

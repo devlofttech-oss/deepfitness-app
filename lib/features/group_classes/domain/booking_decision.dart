@@ -1,5 +1,8 @@
+import 'package:deepfitness/core/constants/app_constants.dart';
 import 'package:deepfitness/core/models/booking.dart';
 import 'package:deepfitness/core/models/class_session.dart';
+import 'package:deepfitness/core/models/event.dart'
+    show RsvpWindowStatus, rsvpWindowStatus;
 import 'package:deepfitness/core/repositories/repository_failure.dart';
 
 /// What a booking attempt should write.
@@ -73,19 +76,36 @@ class BookingDecision {
 /// Shown when a member tries to book, or cancel on, a cancelled session.
 const sessionCancelledMessage = 'That class was cancelled.';
 
-/// Refuses a cancelled session before any booking decision is made.
-///
-/// The client transaction calls this first, so a cancelled session is
-/// never handed to [BookingDecision.book]. The rules refuse it as well,
-/// for builds that predate the status field.
-void checkSessionBookable(ClassSession session) {
+/// Refuses a cancelled or outside-window session before calling `bookSession`.
+void checkSessionBookable(ClassSession session, {DateTime? now}) {
   if (session.isCancelled) {
     throw const RepositoryFailure(
       FailureKind.conflict,
       sessionCancelledMessage,
     );
   }
+  final startsAt = session.startsAt;
+  if (startsAt != null) {
+    final status = rsvpWindowStatus(startsAt, now ?? DateTime.now());
+    if (status == RsvpWindowStatus.notOpenYet) {
+      throw const RepositoryFailure(
+        FailureKind.permissionDenied,
+        AppConstants.rsvpNotOpenYetMessage,
+      );
+    }
+    if (status == RsvpWindowStatus.closed) {
+      throw const RepositoryFailure(
+        FailureKind.permissionDenied,
+        AppConstants.rsvpClosedMessage,
+      );
+    }
+  }
 }
+
+/// Evaluates the `[startsAt - 24h, startsAt - 15m]` RSVP/cancellation window
+/// for an upcoming class session.
+RsvpWindowStatus classRsvpWindowStatus(DateTime? startsAt, DateTime now) =>
+    rsvpWindowStatus(startsAt, now);
 
 /// The timetable without cancelled sessions.
 ///

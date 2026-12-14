@@ -56,7 +56,7 @@ class EventDetailScreen extends ConsumerWidget {
     final going = myRsvps.contains(event.base.id);
     final startsAt = event.startsAt;
     final now = DateTime.now();
-    final alreadyStarted = startsAt != null && startsAt.isBefore(now);
+    final windowStatus = event.rsvpStatusAt(now);
 
     return Scaffold(
       backgroundColor: p.bg,
@@ -119,7 +119,7 @@ class EventDetailScreen extends ConsumerWidget {
                   const SizedBox(height: 15),
                   DfBanner(
                     icon: Icons.notifications_none_rounded,
-                    message: reminderNote(event, going: going),
+                    message: reminderNote(event, going: going, now: now),
                   ),
                   if (isLapsed) ...[
                     const SizedBox(height: 12),
@@ -146,7 +146,8 @@ class EventDetailScreen extends ConsumerWidget {
               event: event,
               going: going,
               isLapsed: isLapsed,
-              alreadyStarted: alreadyStarted,
+              windowStatus: windowStatus,
+              now: now,
               isSaving: isSaving,
             ),
           ),
@@ -161,7 +162,8 @@ class EventDetailScreen extends ConsumerWidget {
     required Event event,
     required bool going,
     required bool isLapsed,
-    required bool alreadyStarted,
+    required RsvpWindowStatus windowStatus,
+    required DateTime now,
     required bool isSaving,
   }) {
     if (isLapsed) {
@@ -171,12 +173,21 @@ class EventDetailScreen extends ConsumerWidget {
         onPressed: () => context.push('/renew'),
       );
     }
-    if (alreadyStarted) {
+    if (windowStatus == RsvpWindowStatus.notOpenYet) {
+      return DfBanner(
+        icon: Icons.schedule_rounded,
+        message: reminderNote(event, going: going, now: now),
+      );
+    }
+    if (windowStatus == RsvpWindowStatus.closed) {
+      final started = event.startsAt != null && !now.isBefore(event.startsAt!);
       return DfBanner(
         icon: Icons.event_busy_outlined,
         message: going
-            ? 'This event has started — enjoy!'
-            : 'RSVP closed once the event started.',
+            ? (started
+                ? 'This event has started — enjoy!'
+                : 'You are going — cancellations closed 15 minutes before start.')
+            : 'RSVP closed 15 minutes before start.',
       );
     }
 

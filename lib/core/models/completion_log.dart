@@ -58,6 +58,7 @@ class CompletionLog {
     this.week,
     this.day,
     this.workoutSessionId,
+    this.scheduledDateKey,
     this.startedAt,
     this.statsAppliedAt,
     this.isPersonalBest = false,
@@ -107,6 +108,7 @@ class CompletionLog {
       week: data['week'] == null ? null : readInt(data['week'], 1),
       day: data['day'] == null ? null : readInt(data['day'], 1),
       workoutSessionId: data['workoutSessionId'] as String?,
+      scheduledDateKey: data['scheduledDateKey'] as String?,
       startedAt: readTimestamp(data['startedAt']),
       statsAppliedAt: readTimestamp(data['statsAppliedAt']),
       isPersonalBest: (data['isPersonalBest'] as bool?) ?? false,
@@ -157,6 +159,7 @@ class CompletionLog {
   final int? week;
   final int? day;
   final String? workoutSessionId;
+  final String? scheduledDateKey;
   final DateTime? startedAt;
 
   /// Stamped by `onCompletionLogCreated` once stats/PB/badges are applied.
@@ -177,11 +180,15 @@ class CompletionLog {
   ///
   /// Fixed rather than random, so a retried write lands on the same id;
   /// with updates denied by the rules, a second commit fails instead of
-  /// counting the exercise twice. Older logs keep their random ids.
+  /// counting the exercise twice. Recurring scheduled plans scope by
+  /// [scheduledDateKey] (`YYYY-MM-DD`).
   static String docId({
     required String assignedPlanId,
     required int exerciseIndex,
-  }) => '${assignedPlanId}_$exerciseIndex';
+    String? scheduledDateKey,
+  }) => scheduledDateKey != null && scheduledDateKey.isNotEmpty
+      ? '${assignedPlanId}_${scheduledDateKey}_$exerciseIndex'
+      : '${assignedPlanId}_$exerciseIndex';
 
   /// The document written when an exercise is completed or skipped.
   ///
@@ -204,6 +211,7 @@ class CompletionLog {
     int? week,
     int? day,
     String? workoutSessionId,
+    String? scheduledDateKey,
     DateTime? startedAt,
   }) {
     final recordedSets = skipped ? const <LoggedSet>[] : sets;
@@ -229,6 +237,8 @@ class CompletionLog {
       'week': ?week,
       'day': ?day,
       'workoutSessionId': ?workoutSessionId,
+      if (scheduledDateKey != null && scheduledDateKey.isNotEmpty)
+        'scheduledDateKey': scheduledDateKey,
       if (startedAt != null) 'startedAt': Timestamp.fromDate(startedAt),
       'completedAt': FieldValue.serverTimestamp(),
       ...BaseFields.onCreate(createdBy: memberId),

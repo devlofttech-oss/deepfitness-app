@@ -20,11 +20,11 @@ service firebase.storage {
              && request.resource.size < mb * 1024 * 1024;
     }
 
-    // A member's own profile photo.
+    // A member's own profile photo (also writable by admin for staff/member management).
     match /members/{uid}/profile/{fileName} {
       allow read:   if isSelf(uid) || isStaff();
-      allow write:  if isSelf(uid) && isImageUnder(5);
-      allow delete: if isSelf(uid) || isStaff();
+      allow write:  if (isSelf(uid) || isAdmin()) && isImageUnder(5);
+      allow delete: if isSelf(uid) || isAdmin();
     }
 
     // Exercise and event imagery, shown to every signed-in member and
@@ -56,6 +56,12 @@ service firebase.storage {
 
     // The picture on the member home card.
     match /banners/{allPaths=**} {
+      allow read:  if isSignedIn();
+      allow write: if isStaff() && isImageUnder(2);
+    }
+
+    // Gym imagery managed from the Admin Dashboard.
+    match /gym/{allPaths=**} {
       allow read:  if isSignedIn();
       allow write: if isStaff() && isImageUnder(2);
     }

@@ -223,6 +223,69 @@ void main() {
       );
     });
 
+    test('supports Direct MP4 URLs without mangling', () {
+      const mp4 = 'https://cdn.example.com/videos/class-1.mp4?token=xyz';
+      final extracted = GroupClass.extractVideoId(VideoProvider.direct, mp4);
+      expect(extracted, mp4);
+      final direct = GroupClass(
+        base: const BaseFields(id: 'c3'),
+        title: 'Direct MP4',
+        videoProvider: VideoProvider.direct,
+        videoId: extracted,
+      );
+      expect(direct.embedUrl, mp4);
+      expect(direct.openUrl, mp4);
+      expect(
+        VideoPlayerView.allowNavigation(direct, url: mp4, isMainFrame: true),
+        isTrue,
+      );
+      expect(
+        VideoPlayerView.allowNavigation(
+          direct,
+          url: 'https://evil.example.com/',
+          isMainFrame: true,
+        ),
+        isFalse,
+      );
+    });
+
+    test('allowNavigation allows YouTube and Vimeo embed hosts + subframes', () {
+      final yt = withVideo(VideoProvider.youtube);
+      expect(
+        VideoPlayerView.allowNavigation(
+          yt,
+          url: yt.embedUrl,
+          isMainFrame: true,
+        ),
+        isTrue,
+      );
+      expect(
+        VideoPlayerView.allowNavigation(
+          yt,
+          url: 'https://googlevideo.com/videoplayback',
+          isMainFrame: false,
+        ),
+        isTrue,
+      );
+      expect(
+        VideoPlayerView.allowNavigation(
+          yt,
+          url: 'https://evil.example.com/',
+          isMainFrame: true,
+        ),
+        isFalse,
+      );
+      final vm = withVideo(VideoProvider.vimeo);
+      expect(
+        VideoPlayerView.allowNavigation(
+          vm,
+          url: vm.embedUrl,
+          isMainFrame: true,
+        ),
+        isTrue,
+      );
+    });
+
     test('an unknown provider falls back to YouTube', () {
       expect(VideoProvider.fromName('rumble'), VideoProvider.youtube);
     });

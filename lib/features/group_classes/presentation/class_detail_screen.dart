@@ -1,12 +1,14 @@
 import 'package:deepfitness/app/v2_theme.dart';
 import 'package:deepfitness/core/models/booking.dart';
 import 'package:deepfitness/core/models/class_session.dart';
+import 'package:deepfitness/core/models/event.dart' show RsvpWindowStatus;
 import 'package:deepfitness/core/models/group_class.dart';
 import 'package:deepfitness/core/repositories/repository_failure.dart';
 import 'package:deepfitness/core/utils/ist_time.dart';
 import 'package:deepfitness/core/widgets/df_network_image.dart';
 import 'package:deepfitness/core/widgets/v2/v2_kit.dart';
 import 'package:deepfitness/features/auth/application/auth_controller.dart';
+import 'package:deepfitness/features/group_classes/domain/booking_decision.dart';
 import 'package:deepfitness/features/group_classes/presentation/classes_controller.dart';
 import 'package:deepfitness/features/group_classes/presentation/video_player_view.dart';
 import 'package:deepfitness/features/workout_plan/presentation/workout_ui_helpers.dart';
@@ -107,7 +109,7 @@ class ClassDetailScreen extends ConsumerWidget {
                 ),
               ],
               const SizedBox(height: DfSpacing.lg),
-              const SectionHeader(title: 'LIVE SESSIONS'),
+              const SectionHeader(title: 'UPCOMING SESSIONS'),
               if (isLapsed) ...[
                 const DfBanner(
                   icon: Icons.lock_clock_outlined,
@@ -125,11 +127,14 @@ class ClassDetailScreen extends ConsumerWidget {
                   tone: BannerTone.warning,
                   message: 'Could not load sessions: $err',
                 ),
-                data: (sessions) {
+                data: (rawSessions) {
+                  final sessions = rawSessions
+                      .where((s) => s.published)
+                      .toList(growable: false);
                   if (sessions.isEmpty) {
                     return DfCard(
                       child: Text(
-                        'No upcoming live sessions scheduled for ${data.title} yet.',
+                        'No upcoming sessions scheduled for ${data.title} yet.',
                         style: DfText.body(color: p.textMuted),
                       ),
                     );
@@ -176,6 +181,8 @@ class _SessionBookingCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final p = context.df;
     final startsAt = session.startsAt;
+    final now = DateTime.now();
+    final window = classRsvpWindowStatus(startsAt, now);
     final isBooked = booking?.status == BookingStatus.booked;
     final isWaitlisted = booking?.status == BookingStatus.waitlisted;
     final spotsLeft = (session.capacity - session.bookedCount).clamp(
@@ -209,6 +216,10 @@ class _SessionBookingCard extends ConsumerWidget {
                       '$spotsLeft of ${session.capacity} spots left'
                     else
                       'Full · ${session.waitlistCount} in queue',
+                    if (window == RsvpWindowStatus.notOpenYet)
+                      'RSVP opens 24h before'
+                    else if (window == RsvpWindowStatus.closed)
+                      'RSVP closed',
                   ].join(' · '),
                   style: DfText.meta(color: p.textDim, size: 11.5),
                 ),
@@ -218,18 +229,29 @@ class _SessionBookingCard extends ConsumerWidget {
           const SizedBox(width: 10),
           if (isBooked || isWaitlisted)
             SecondaryButton(
-              label: isWaitlisted ? 'Leave queue' : 'Cancel',
+              label: window == RsvpWindowStatus.closed
+                  ? 'Locked'
+                  : (isWaitlisted ? 'Leave queue' : 'Cancel RSVP'),
               expand: false,
               height: 40,
               tone: SecondaryTone.danger,
-              onPressed: () => _cancel(context, ref),
+              onPressed: window == RsvpWindowStatus.open
+                  ? () => _cancel(context, ref)
+                  : null,
             )
           else
             PrimaryButton(
-              label: session.isFull ? 'JOIN QUEUE' : 'BOOK',
+              label: window == RsvpWindowStatus.notOpenYet
+                  ? 'OPENS 24H BEFORE'
+                  : window == RsvpWindowStatus.closed
+                  ? 'RSVP CLOSED'
+                  : (session.isFull ? 'JOIN QUEUE' : 'RSVP'),
               expand: false,
               height: 40,
-              onPressed: (isLapsed || session.isCancelled)
+              onPressed:
+                  (isLapsed ||
+                      session.isCancelled ||
+                      window != RsvpWindowStatus.open)
                   ? null
                   : () => _book(context, ref),
             ),
@@ -271,8 +293,13 @@ class _SessionBookingCard extends ConsumerWidget {
         .cancel(session.id);
     if (!context.mounted) return;
     if (!ok) {
+      final err = ref.read(bookingControllerProvider).error;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not cancel booking.')),
+        SnackBar(
+          content: Text(
+            err is RepositoryFailure ? err.message : 'Could not cancel booking.',
+          ),
+        ),
       );
     }
   }

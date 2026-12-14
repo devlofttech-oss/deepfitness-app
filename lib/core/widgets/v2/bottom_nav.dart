@@ -170,7 +170,7 @@ class _ProfileMark extends StatelessWidget {
     final photo = url?.trim() ?? '';
     final initial = _initial(name);
     final mark = photo.isEmpty
-        ? _fallback(context, initial)
+        ? ClipOval(child: _fallback(context, initial))
         : ClipOval(
             child: CachedNetworkImage(
               imageUrl: photo,

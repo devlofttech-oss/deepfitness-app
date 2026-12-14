@@ -33,6 +33,38 @@ class ProfileController extends AsyncNotifier<void> {
   @override
   FutureOr<void> build() {}
 
+  /// Uploads and saves the member's profile picture only.
+  ///
+  /// Identity and body profile fields are staff-managed and blocked from
+  /// member edits in `firestore.rules`.
+  Future<bool> savePhoto(Uint8List photoBytes) async {
+    final session = ref.read(authControllerProvider).value;
+    final authService = ref.read(authServiceProvider);
+    final user = session?.user ?? authService.currentUser;
+    final uid = user?.uid;
+    if (uid == null) return false;
+
+    state = const AsyncLoading();
+    try {
+      final photoUrl = await ref
+          .read(storageServiceProvider)
+          .uploadProfilePhoto(uid: uid, bytes: photoBytes);
+      await ref
+          .read(memberRepositoryProvider)
+          .updatePhotoUrl(uid: uid, photoUrl: photoUrl);
+      state = const AsyncData(null);
+      return true;
+    } on RepositoryFailure catch (failure, stackTrace) {
+      state = AsyncError(failure, stackTrace);
+      return false;
+    }
+  }
+
+  /// Clears any stale error state when opening the profile screen.
+  void clearError() {
+    if (state.hasError) state = const AsyncData(null);
+  }
+
   /// Saves the profile and refreshes the session so the new name and photo
   /// appear everywhere at once.
   Future<ProfileSaveResult> save({

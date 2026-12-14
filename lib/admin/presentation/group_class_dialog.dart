@@ -54,6 +54,7 @@ class _GroupClassDialogState extends State<GroupClassDialog> {
   late String? _thumbnailUrl = widget.existing?.thumbnailUrl;
   late VideoProvider _provider =
       widget.existing?.videoProvider ?? VideoProvider.drive;
+  late bool _published = widget.existing?.published ?? true;
 
   @override
   void dispose() {
@@ -148,10 +149,13 @@ class _GroupClassDialogState extends State<GroupClassDialog> {
                   Expanded(
                     child: TextField(
                       controller: _videoId,
+                      onChanged: (_) => setState(() {}),
                       decoration: InputDecoration(
-                        labelText: _provider == VideoProvider.drive
-                            ? 'Drive link or file id'
-                            : 'Video id or link',
+                        labelText: switch (_provider) {
+                          VideoProvider.drive => 'Drive link or file id (optional)',
+                          VideoProvider.direct => 'Direct MP4 / video URL (optional)',
+                          _ => 'Video id or link (optional)',
+                        },
                       ),
                     ),
                   ),
@@ -159,23 +163,61 @@ class _GroupClassDialogState extends State<GroupClassDialog> {
               ),
               const SizedBox(height: 8),
               Text(
-                _provider == VideoProvider.drive
-                    ? 'Paste the Google Drive share link or file id (set sharing '
-                          'to "Anyone with the link" so members can play it).'
-                    : 'Paste the whole link if that is easier; the id is pulled '
-                          'out of it. The video stays on the provider and is '
-                          'embedded, never uploaded here.',
+                switch (_provider) {
+                  VideoProvider.drive =>
+                    'Paste the Google Drive share link or file id (set sharing to "Anyone with the link"), or leave blank if this class has no video.',
+                  VideoProvider.direct =>
+                    'Paste a direct HTTPS MP4/WebM URL, or leave blank if this class has no video.',
+                  _ =>
+                    'Paste the whole link or video id (leave blank if this upcoming class is in-person only).',
+                },
                 style: TextStyle(
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
                   fontSize: 12,
                 ),
               ),
+              if (_videoId.text.trim().isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Builder(
+                  builder: (context) {
+                    final extracted = GroupClass.extractVideoId(
+                      _provider,
+                      _videoId.text,
+                    );
+                    final previewClass = GroupClass(
+                      base: const BaseFields(id: 'preview'),
+                      title: _title.text.trim(),
+                      videoProvider: _provider,
+                      videoId: extracted,
+                    );
+                    return Text(
+                      'Resolved ${_provider.label} embed: ${previewClass.embedUrl}',
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.primary,
+                        fontSize: 11.5,
+                      ),
+                    );
+                  },
+                ),
+              ],
               const SizedBox(height: 12),
               TextField(
                 controller: _duration,
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(
                   labelText: 'Duration in minutes',
+                ),
+              ),
+              const SizedBox(height: 8),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                value: _published,
+                onChanged: (value) => setState(() => _published = value),
+                title: const Text('Published to members'),
+                subtitle: Text(
+                  _published
+                      ? 'Visible in the Member App once scheduled.'
+                      : 'Hidden as a draft in the Member App.',
                 ),
               ),
             ],
@@ -202,6 +244,7 @@ class _GroupClassDialogState extends State<GroupClassDialog> {
                 instructor: _instructor.text.trim(),
                 category: _category.text.trim(),
                 level: _level,
+                published: _published,
               ),
             );
           },

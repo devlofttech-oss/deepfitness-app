@@ -1,4 +1,4 @@
-import { FieldValue } from "firebase-admin/firestore";
+import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { logger } from "firebase-functions";
 import { onDocumentUpdated } from "firebase-functions/v2/firestore";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
@@ -15,6 +15,7 @@ import {
   isSessionCancelled,
   memberCanBook,
   renumber,
+  rsvpWindowState,
   sessionCounters,
 } from "./booking_decision";
 import {
@@ -170,6 +171,19 @@ export const bookSession = onCall(async (request) => {
     if (isSessionCancelled(data)) {
       throw new HttpsError("failed-precondition", SESSION_CANCELLED_MESSAGE);
     }
+    const windowState = rsvpWindowState(startsAtMillis(data), Timestamp.now().toMillis());
+    if (windowState === "not_open_yet") {
+      throw new HttpsError(
+        "failed-precondition",
+        "RSVP opens 24 hours before start."
+      );
+    }
+    if (windowState === "closed") {
+      throw new HttpsError(
+        "failed-precondition",
+        "RSVP closed 15 minutes before start."
+      );
+    }
     if (existing.exists && isActiveStatus(existing.data()?.status)) {
       throw new HttpsError("already-exists", "You already have a place on this class.");
     }
@@ -207,6 +221,8 @@ export const bookSession = onCall(async (request) => {
       position: decision.position,
       ...summary,
       promotionHandled: FieldValue.delete(),
+      reminderSentAt: FieldValue.delete(),
+      promotedAt: FieldValue.delete(),
     };
     if (existing.exists) {
       tx.update(bookingRef, { ...row, ...onUpdate() });
@@ -262,7 +278,8 @@ export const bookSession = onCall(async (request) => {
 async function releaseInTransaction(
   tx: Tx,
   sessionId: string,
-  memberId: string
+  memberId: string,
+  options?: { enforceWindow?: boolean }
 ): Promise<{ promoted: string | null; title: string }> {
   const sessionRef = db.collection(Collections.classSessions).doc(sessionId);
   const bookingRef = db.collection(Collections.bookings).doc(`${sessionId}_${memberId}`);
@@ -283,6 +300,20 @@ async function releaseInTransaction(
   // Already gone: cancelling twice is not an error.
   if (!booking.exists || !isActiveStatus(status)) {
     return { promoted: null, title };
+  }
+  if (options?.enforceWindow && session.exists) {
+    const windowState = rsvpWindowState(
+      startsAtMillis(session.data()),
+      Timestamp.now().toMillis()
+    );
+    if (windowState !== "open") {
+      throw new HttpsError(
+        "failed-precondition",
+        windowState === "not_open_yet"
+          ? "RSVP opens 24 hours before start."
+          : "RSVP closed 15 minutes before start."
+      );
+    }
   }
   if (queue.size > WAITLIST_RENUMBER_CAP) {
     throw new HttpsError(
@@ -369,10 +400,11 @@ async function pushPromotion(memberId: string, sessionId: string, title: string)
  */
 export async function releaseBooking(
   sessionId: string,
-  memberId: string
+  memberId: string,
+  options?: { enforceWindow?: boolean }
 ): Promise<{ promoted: string | null }> {
   const { promoted, title } = await db.runTransaction((tx) =>
-    releaseInTransaction(tx, sessionId, memberId)
+    releaseInTransaction(tx, sessionId, memberId, options)
   );
   if (promoted) await pushPromotion(promoted, sessionId, title);
   return { promoted };
@@ -383,7 +415,7 @@ export const cancelBooking = onCall(async (request) => {
   const sessionId = sessionIdFrom(request.data);
   await assertMemberCanBook(uid);
 
-  await releaseBooking(sessionId, uid);
+  await releaseBooking(sessionId, uid, { enforceWindow: true });
   return { ok: true };
 });
 
