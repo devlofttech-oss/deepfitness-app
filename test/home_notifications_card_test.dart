@@ -72,13 +72,7 @@ void main() {
         classId: 'c1',
         classTitle: 'Kettlebell flow',
         instructor: 'Coach Vinay',
-        startsAt: fromIstWallClock(
-          toIst(now).year,
-          toIst(now).month,
-          toIst(now).day,
-          18,
-          30,
-        ),
+        startsAt: now.add(const Duration(hours: 2)),
         capacity: 10,
         bookedCount: 6,
       );

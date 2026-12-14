@@ -295,14 +295,14 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Google Drive'), findsOneWidget);
-      expect(find.text('Drive link or file id'), findsOneWidget);
+      expect(find.text('Drive link or file id (optional)'), findsOneWidget);
 
       await tester.enterText(
         find.widgetWithText(TextField, 'Title'),
         'Morning Core',
       );
       await tester.enterText(
-        find.widgetWithText(TextField, 'Drive link or file id'),
+        find.widgetWithText(TextField, 'Drive link or file id (optional)'),
         'https://drive.google.com/file/d/1DriveFileId/view?usp=sharing',
       );
       await tester.tap(find.text('Save'));
