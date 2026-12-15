@@ -13,6 +13,7 @@ service firebase.storage {
     // error, so it is fetched with a default.
     function role()       { return isSignedIn() ? request.auth.token.get('role', '') : ''; }
     function isStaff()    { return role() == 'admin' || role() == 'trainer'; }
+    function isAdmin()    { return role() == 'admin'; }
     function isSelf(uid)  { return isSignedIn() && request.auth.uid == uid; }
 
     function isImageUnder(mb) {

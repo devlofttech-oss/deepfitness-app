@@ -8,7 +8,6 @@ import 'package:deepfitness/core/models/class_session.dart';
 import 'package:deepfitness/core/models/event.dart';
 import 'package:deepfitness/core/models/member.dart';
 import 'package:deepfitness/core/models/member_stats.dart';
-import 'package:deepfitness/core/utils/ist_time.dart';
 import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:deepfitness/features/events/presentation/events_controller.dart';
 import 'package:deepfitness/features/group_classes/presentation/classes_controller.dart';
@@ -72,13 +71,7 @@ void main() {
         classId: 'c1',
         classTitle: 'Kettlebell flow',
         instructor: 'Coach Vinay',
-        startsAt: fromIstWallClock(
-          toIst(now).year,
-          toIst(now).month,
-          toIst(now).day,
-          18,
-          30,
-        ),
+        startsAt: now.add(const Duration(hours: 2)),
         capacity: 10,
         bookedCount: 6,
       );

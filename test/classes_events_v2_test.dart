@@ -56,7 +56,7 @@ void main() {
     expect(event.hasCapacity, isTrue);
     expect(event.spotsLeft, 12);
     expect(event.isFull, isFalse);
-    expect(event.rsvpOpenAt(DateTime.utc(2027, 1, 9)), isTrue);
+    expect(event.rsvpOpenAt(DateTime.utc(2027, 1, 9, 12)), isTrue);
 
     final written = event.toFirestore();
     expect(written.containsKey('rsvpCount'), isFalse);
