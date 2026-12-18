@@ -84,6 +84,9 @@ class HomeScreen extends ConsumerWidget {
           const SizedBox(height: 15),
           _TodayWorkoutSection(
             loading: activePlans.isLoading && planToShow == null,
+            error: planToShow == null
+                ? (activePlans.error ?? latestPlan.error)
+                : null,
             plan: planToShow,
             memberTrainerName: member?.trainerName,
             lapsed: member?.isLapsed ?? false,
@@ -535,12 +538,14 @@ class PosterHero extends ConsumerWidget {
 class _TodayWorkoutSection extends ConsumerWidget {
   const _TodayWorkoutSection({
     required this.loading,
+    this.error,
     required this.plan,
     required this.memberTrainerName,
     required this.lapsed,
   });
 
   final bool loading;
+  final Object? error;
   final AssignedPlan? plan;
   final String? memberTrainerName;
   final bool lapsed;
@@ -552,6 +557,28 @@ class _TodayWorkoutSection extends ConsumerWidget {
       return const DfCard(
         padding: EdgeInsets.all(20),
         child: Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    if (plan == null && error != null) {
+      return DfCard(
+        leadingAccent: p.danger,
+        borderColor: p.borderStrong,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'COULD NOT LOAD WORKOUT PLAN',
+              style: DfText.h4(color: p.text),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              '$error',
+              style: DfText.meta(color: p.textMuted),
+            ),
+          ],
+        ),
       );
     }
 

@@ -63,9 +63,18 @@ class AdminPlansScreen extends ConsumerWidget {
     WorkoutPlan plan,
   ) async {
     final libraryState = ref.read(adminExercisesProvider);
-    if (libraryState.isLoading && (libraryState.value ?? const []).isEmpty) {
+    final library = libraryState.value;
+    if (library == null || library.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Exercise library is still loading.')),
+        SnackBar(
+          content: Text(
+            libraryState.isLoading
+                ? 'Exercise library is still loading.'
+                : libraryState.hasError
+                ? 'Could not load the exercise library: ${libraryState.error}'
+                : 'The exercise library is empty, so this plan cannot be assigned.',
+          ),
+        ),
       );
       return;
     }
@@ -81,7 +90,7 @@ class AdminPlansScreen extends ConsumerWidget {
         .run(
           (repository) => repository.assignPlan(
             plan: plan,
-            library: ref.read(adminExercisesProvider).value ?? const [],
+            library: library,
             memberIds: memberIds,
             authorId: ref.read(adminAuthorIdProvider),
             coachName: picked.coachName,
@@ -90,6 +99,7 @@ class AdminPlansScreen extends ConsumerWidget {
         );
 
     if (!context.mounted) return;
+    final actionError = ref.read(adminActionProvider).error;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
@@ -97,7 +107,9 @@ class AdminPlansScreen extends ConsumerWidget {
               ? (memberIds.length == 1
                     ? 'Assigned. The member sees it on their home screen.'
                     : 'Assigned to ${memberIds.length} members.')
-              : 'Could not assign that plan.',
+              : (actionError != null
+                    ? '$actionError'
+                    : 'Could not assign that plan.'),
         ),
       ),
     );
@@ -130,6 +142,28 @@ class AdminPlansScreen extends ConsumerWidget {
     WidgetRef ref,
     WorkoutPlan plan,
   ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete workout plan?'),
+        content: Text(
+          'Delete "${plan.title}"? You can restore it later from Deleted. '
+          'Existing member assignments keep their own copy.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+
     final ok = await ref
         .read(adminActionProvider.notifier)
         .run(
@@ -137,9 +171,10 @@ class AdminPlansScreen extends ConsumerWidget {
           refresh: [adminPlansProvider],
         );
     if (!context.mounted) return;
+    final deleteError = ref.read(adminActionProvider).error;
     final message = ok
         ? '"${plan.title}" deleted. Find it under Deleted to restore it.'
-        : 'Could not delete that plan.';
+        : (deleteError != null ? '$deleteError' : 'Could not delete that plan.');
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(message)));
   }

@@ -6,6 +6,7 @@ import 'package:deepfitness/admin/presentation/admin_shell.dart';
 import 'package:deepfitness/admin/presentation/admin_ui.dart';
 import 'package:deepfitness/admin/presentation/assign_workout_dialog.dart';
 import 'package:deepfitness/admin/presentation/changed_by.dart';
+import 'package:deepfitness/admin/presentation/deleted_items_dialog.dart';
 import 'package:deepfitness/admin/presentation/edit_member_login_dialog.dart';
 import 'package:deepfitness/admin/presentation/edit_member_profile_dialog.dart';
 import 'package:deepfitness/core/models/assigned_plan.dart';
@@ -196,6 +197,55 @@ class AdminMemberDetailScreen extends ConsumerWidget {
     ref.invalidate(adminMembersProvider);
   }
 
+  Future<void> _deleteMember(
+    BuildContext context,
+    WidgetRef ref,
+    Member member,
+  ) async {
+    final name = member.name.isEmpty ? 'this member' : member.name;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('Delete $name?'),
+        content: const Text(
+          'This will permanently delete the member\'s login, class bookings, '
+          'assigned workout plans, measurements, and progress photos. '
+          'This action cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(dialogContext).colorScheme.error,
+              foregroundColor: Theme.of(dialogContext).colorScheme.onError,
+            ),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Delete permanently'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+
+    try {
+      await ref.read(adminRepositoryProvider).deleteMember(member.id);
+      ref.invalidate(adminMembersProvider);
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$name was permanently deleted.')),
+      );
+      context.go('/admin/members');
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not delete member: $error')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final member = ref.watch(_memberProvider(uid));
@@ -244,6 +294,9 @@ class AdminMemberDetailScreen extends ConsumerWidget {
                         : null,
                     onLogin: canEditLogin
                         ? () => _editLogin(context, ref, data)
+                        : null,
+                    onDelete: canEditLogin
+                        ? () => _deleteMember(context, ref, data)
                         : null,
                   );
                   final activityCards = Column(
@@ -306,6 +359,7 @@ class _DetailsCard extends StatelessWidget {
     this.onEditProfile,
     this.onRole,
     this.onLogin,
+    this.onDelete,
   });
 
   final Member member;
@@ -318,6 +372,10 @@ class _DetailsCard extends StatelessWidget {
   /// Null hides login editing: admins only, and only for a member account
   /// that is not the signed-in admin.
   final VoidCallback? onLogin;
+
+  /// Null hides member deletion: admins only, and only for a member account
+  /// that is not the signed-in admin.
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -462,6 +520,18 @@ class _DetailsCard extends StatelessWidget {
               label: const Text('Edit login'),
             ),
           ],
+          if (onDelete != null) ...[
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Theme.of(context).colorScheme.error,
+                side: BorderSide(color: Theme.of(context).colorScheme.error),
+              ),
+              onPressed: onDelete,
+              icon: const Icon(Icons.delete_outline, size: 18),
+              label: const Text('Delete member'),
+            ),
+          ],
         ],
       ),
     );
@@ -519,11 +589,14 @@ class _Plans extends ConsumerWidget {
           refresh: [_memberPlansProvider(uid)],
         );
     if (!context.mounted) return;
+    final assignError = ref.read(adminActionProvider).error;
     _snack(
       context,
       saved
           ? 'Workout assigned. The member sees it on their home screen.'
-          : 'Could not assign that workout.',
+          : (assignError != null
+                ? '$assignError'
+                : 'Could not assign that workout.'),
     );
   }
 
@@ -633,11 +706,14 @@ class _Plans extends ConsumerWidget {
           refresh: [_memberPlansProvider(uid)],
         );
     if (!context.mounted) return;
+    final removeError = ref.read(adminActionProvider).error;
     _snack(
       context,
       removed
           ? 'Removed "${plan.title}".'
-          : 'Could not remove that workout.',
+          : (removeError != null
+                ? '$removeError'
+                : 'Could not remove that workout.'),
     );
   }
 
@@ -731,6 +807,14 @@ class _Plans extends ConsumerWidget {
                 style: Theme.of(context).textTheme.titleLarge,
               ),
             ),
+            DeletedButton(
+              onPressed: () => showDeletedItems(
+                context,
+                collection: Collections.assignedPlans,
+                title: 'removed workouts',
+                refresh: [_memberPlansProvider(uid)],
+              ),
+            ),
             AdminActionButton(
               label: 'Assign workout',
               icon: Icons.playlist_add_outlined,
@@ -742,7 +826,7 @@ class _Plans extends ConsumerWidget {
         const SizedBox(height: 12),
         plans.when(
           loading: () => const LinearProgressIndicator(),
-          error: (_, _) => const Text('Could not load the plans.'),
+          error: (error, _) => Text('Could not load the plans: $error'),
           data: (list) => list.isEmpty
               ? Text(
                   'No plans assigned.',
