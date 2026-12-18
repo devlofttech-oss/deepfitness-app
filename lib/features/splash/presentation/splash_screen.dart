@@ -100,16 +100,6 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
       _goNext(next);
     });
 
-    // Signed in goes to the app, signed out goes to sign-in, so the splash
-    // shows the artwork for wherever it is about to land: the logo on the way
-    // to the login page, the hero on the way into the app itself.
-    final session = ref.watch(authControllerProvider).value;
-    final returning = session?.isSignedIn ?? false;
-
-    if (returning) {
-      return _HeroSplash(fade: _fade, outro: _outroFade, scale: _outroScale);
-    }
-
     return Scaffold(
       backgroundColor: AppColors.surface,
       // Only the contents fade. The Scaffold keeps painting the canvas, and
@@ -188,10 +178,6 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
 }
 
 /// Fades and eases the splash contents out of the way.
-///
-/// Pulled out so both splashes leave identically: one is a framed mark and
-/// the other a photograph, but the exit should not tell you which you were
-/// looking at.
 class _Exit extends StatelessWidget {
   const _Exit({required this.fade, required this.scale, required this.child});
 
@@ -204,66 +190,6 @@ class _Exit extends StatelessWidget {
     return FadeTransition(
       opacity: fade,
       child: ScaleTransition(scale: scale, child: child),
-    );
-  }
-}
-
-/// The splash a signed-in member sees on the way back into the app.
-///
-/// Full bleed rather than a framed logo: this one is a photograph, and a
-/// scrim top and bottom keeps it from fighting the status bar or the first
-/// frame of the app underneath.
-class _HeroSplash extends StatelessWidget {
-  const _HeroSplash({
-    required this.fade,
-    required this.outro,
-    required this.scale,
-  });
-
-  final Animation<double> fade;
-  final Animation<double> outro;
-  final Animation<double> scale;
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFF09050E),
-      body: _Exit(
-        fade: outro,
-        scale: scale,
-        child: FadeTransition(
-          opacity: fade,
-          child: SafeArea(
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                Center(
-                  child: Image.asset(
-                    'assets/hero.png',
-                    fit: BoxFit.contain,
-                    alignment: Alignment.center,
-                    filterQuality: FilterQuality.medium,
-                  ),
-                ),
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        const Color(0xFF09050E).withValues(alpha: .28),
-                        Colors.transparent,
-                        const Color(0xFF09050E).withValues(alpha: .35),
-                      ],
-                      stops: const [0, .45, 1],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
     );
   }
 }
