@@ -1,5 +1,4 @@
 import 'package:deepfitness/admin/application/admin_controllers.dart';
-import 'package:deepfitness/admin/presentation/add_member_dialog.dart';
 import 'package:deepfitness/admin/presentation/admin_shell.dart';
 import 'package:deepfitness/admin/presentation/admin_ui.dart';
 import 'package:deepfitness/app/colors.dart';
@@ -77,13 +76,6 @@ class _AdminMembersScreenState extends ConsumerState<AdminMembersScreen> {
                 compact: false,
                 onPressed: () => ref.invalidate(adminMembersProvider),
               ),
-              if (ref.watch(isAdminProvider))
-                FilledButton.icon(
-                  key: const ValueKey('admin-add-member'),
-                  onPressed: () => showAddMemberDialog(context),
-                  icon: const Icon(Icons.person_add_alt_1_outlined, size: 18),
-                  label: const Text('Add member'),
-                ),
             ],
           ),
         ),
