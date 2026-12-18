@@ -11,6 +11,7 @@ export {
   createMember,
   syncErpMember,
   deleteOwnAccount,
+  deleteMember,
   updateMemberLogin,
 } from "./members";
 export { sendAnnouncement } from "./announcements";

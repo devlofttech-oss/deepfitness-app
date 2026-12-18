@@ -562,37 +562,7 @@ export const updateMemberLogin = onCall(async (request) => {
   return { updated: true, email: email ?? null };
 });
 
-/**
- * Deletes the caller's own account and personal data, at once.
- *
- * Takes no arguments: the only uid is the caller's, from the token, so it
- * can never delete anyone else. The order matters:
- *
- * 1. Refresh tokens are revoked, so no new ID token is issued.
- * 2. Every booking gives its place back through releaseBooking (the
- *    waitlist is promoted and renumbered, the promoted member pushed after
- *    commit), and only then is the row deleted. A raw delete of an active
- *    row would leave a place taken by nobody.
- * 3. The member's other rows go: logs, assigned plans with their progress,
- *    measurements, RSVPs, inbox, video reports.
- * 4. The profile photo is removed from Storage.
- * 5. The member document is overwritten (see memberTombstone), not deleted.
- * 6. The Auth user is deleted, which frees the email to register again.
- *
- * Re-running after a failure part-way is safe: every step skips what is
- * already gone. Staff accounts are not closed this way, so the gym cannot
- * lose its last admin from a phone.
- */
-export const deleteOwnAccount = onCall(async (request) => {
-  const uid = requireSignedIn(request);
-  const role = request.auth?.token.role;
-  if (role === "admin" || role === "trainer") {
-    throw new HttpsError(
-      "failed-precondition",
-      "Staff accounts are closed by an admin from the dashboard."
-    );
-  }
-
+async function purgeMemberDataAndAuth(uid: string): Promise<Record<string, number>> {
   await auth.revokeRefreshTokens(uid).catch((error: { code?: string }) => {
     if (error.code !== "auth/user-not-found") throw error;
   });
@@ -670,8 +640,59 @@ export const deleteOwnAccount = onCall(async (request) => {
     if (error.code !== "auth/user-not-found") throw error;
   });
 
+  return counts;
+}
+
+/**
+ * Deletes the caller's own account and personal data, at once.
+ */
+export const deleteOwnAccount = onCall(async (request) => {
+  const uid = requireSignedIn(request);
+  const role = request.auth?.token.role;
+  if (role === "admin" || role === "trainer") {
+    throw new HttpsError(
+      "failed-precondition",
+      "Staff accounts are closed by an admin from the dashboard."
+    );
+  }
+
+  const counts = await purgeMemberDataAndAuth(uid);
   logger.info(`Account ${uid} deleted.`, counts);
   return { deleted: true };
+});
+
+/**
+ * Allows an admin to permanently delete a member account and all of its
+ * personal data from the dashboard.
+ */
+export const deleteMember = onCall(async (request) => {
+  const adminUid = requireRole(request, "admin");
+  const uid = String(request.data?.uid ?? "").trim();
+  if (!uid) {
+    throw new HttpsError("invalid-argument", "Pass the member's uid.");
+  }
+  if (uid === adminUid) {
+    throw new HttpsError(
+      "failed-precondition",
+      "You cannot delete your own account from the member list."
+    );
+  }
+
+  const snap = await db.collection(Collections.members).doc(uid).get();
+  const member = snap.data();
+  if (!snap.exists || !member || member.deletedAt != null) {
+    throw new HttpsError("not-found", "That member no longer exists.");
+  }
+  if (member.role !== "member") {
+    throw new HttpsError(
+      "failed-precondition",
+      "Only member accounts can be deleted here."
+    );
+  }
+
+  const counts = await purgeMemberDataAndAuth(uid);
+  logger.info(`Member ${uid} deleted by admin ${adminUid}.`, counts);
+  return { deleted: true, uid };
 });
 
 /**

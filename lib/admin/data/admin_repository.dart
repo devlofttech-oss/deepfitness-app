@@ -170,6 +170,19 @@ class AdminRepository extends BaseRepository {
     }
   }
 
+  /// Permanently deletes a member account and all of their personal data
+  /// through `deleteMember` (admins only).
+  Future<void> deleteMember(String uid) async {
+    try {
+      await _functions.httpsCallable('deleteMember').call<Object?>({'uid': uid});
+    } on FirebaseFunctionsException catch (error) {
+      throw failureFromFunctions(
+        error,
+        fallback: 'Could not delete the member.',
+      );
+    }
+  }
+
   /// The member roll, newest first.
   Future<Page<Member>> members({
     int limit = 25,
