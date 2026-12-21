@@ -152,7 +152,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('ARJUN'), findsOneWidget);
-      expect(find.text('DAY 3 · LEGS & CORE'), findsOneWidget);
+      expect(find.text('DAY 3 · LEGS & CORE'), findsNothing);
       expect(find.text('23.4'), findsNothing);
       expect(find.text('69.2'), findsNothing);
       expect(find.text('THIS WEEK'), findsNothing);

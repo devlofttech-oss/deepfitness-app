@@ -1,5 +1,4 @@
 import 'package:deepfitness/app/v2_theme.dart';
-import 'package:deepfitness/core/models/assigned_plan.dart';
 import 'package:deepfitness/core/models/booking.dart';
 import 'package:deepfitness/core/models/class_session.dart';
 import 'package:deepfitness/core/models/event.dart';
@@ -14,8 +13,6 @@ import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:deepfitness/features/events/presentation/events_controller.dart';
 import 'package:deepfitness/features/group_classes/presentation/classes_controller.dart';
 import 'package:deepfitness/features/notifications/presentation/announcements_controller.dart';
-import 'package:deepfitness/features/workout_plan/application/active_workout_controller.dart';
-import 'package:deepfitness/features/workout_plan/application/assigned_plan_controller.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -29,17 +26,10 @@ class HomeScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final member = ref.watch(authControllerProvider).value?.member;
     final unread = ref.watch(unreadNotificationsProvider);
-    final activePlans = ref.watch(activePlansProvider);
-    final latestPlan = ref.watch(latestPlanProvider);
     final sessions = ref.watch(upcomingSessionsProvider).value ?? const [];
     final bookings = ref.watch(myBookingsProvider).value ?? const {};
     final events = ref.watch(upcomingEventsProvider).value ?? const [];
     final myRsvps = ref.watch(myRsvpsProvider).value ?? const <String>{};
-
-    final planToShow = switch (activePlans) {
-      AsyncData(:final value) when value.isNotEmpty => value.first,
-      _ => latestPlan.value,
-    };
 
     return DfScreen(
       header: _HomeHeader(member: member, unread: unread),
@@ -81,16 +71,6 @@ class HomeScreen extends ConsumerWidget {
               ),
             ),
           ],
-          const SizedBox(height: 15),
-          _TodayWorkoutSection(
-            loading: activePlans.isLoading && planToShow == null,
-            error: planToShow == null
-                ? (activePlans.error ?? latestPlan.error)
-                : null,
-            plan: planToShow,
-            memberTrainerName: member?.trainerName,
-            lapsed: member?.isLapsed ?? false,
-          ),
           const SizedBox(height: 15),
           _TodaysClassesSection(sessions: sessions, bookings: bookings),
           const SizedBox(height: 7),
@@ -590,212 +570,6 @@ class PosterHero extends ConsumerWidget {
                 ),
               ],
             ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _TodayWorkoutSection extends ConsumerWidget {
-  const _TodayWorkoutSection({
-    required this.loading,
-    this.error,
-    required this.plan,
-    required this.memberTrainerName,
-    required this.lapsed,
-  });
-
-  final bool loading;
-  final Object? error;
-  final AssignedPlan? plan;
-  final String? memberTrainerName;
-  final bool lapsed;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final p = context.df;
-    if (loading) {
-      return const DfCard(
-        padding: EdgeInsets.all(20),
-        child: Center(child: CircularProgressIndicator()),
-      );
-    }
-
-    if (plan == null && error != null) {
-      return DfCard(
-        leadingAccent: p.danger,
-        borderColor: p.borderStrong,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'COULD NOT LOAD WORKOUT PLAN',
-              style: DfText.h4(color: p.text),
-            ),
-            const SizedBox(height: 3),
-            Text(
-              '$error',
-              style: DfText.meta(color: p.textMuted),
-            ),
-          ],
-        ),
-      );
-    }
-
-    final current = plan;
-    if (current == null || current.isEmpty) {
-      return DfCard(
-        leadingAccent: p.purple,
-        borderColor: p.borderStrong,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'NO ACTIVE WORKOUT PLAN',
-                    style: DfText.h4(color: p.text),
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    'Your trainer will assign your programme here, or jump into a group class today.',
-                    style: DfText.meta(color: p.textMuted),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 10),
-            SecondaryButton(
-              label: 'CLASSES',
-              expand: false,
-              height: 44,
-              tone: SecondaryTone.purple,
-              onPressed: () => context.go('/classes'),
-            ),
-          ],
-        ),
-      );
-    }
-
-    final currentDay = current.currentDay;
-    final currentWeek = current.currentWeek;
-    final dayTitle = current.currentDayTitle.trim();
-    final todayGroup = current.dayGroups
-        .where((g) => g.week == currentWeek && g.day == currentDay)
-        .firstOrNull;
-    final exerciseCount =
-        todayGroup?.exercises.length ?? current.exercises.length;
-    final minutes = todayGroup?.estimatedMinutes ?? 0;
-    final coach = (current.assignedByName ?? '').trim().isNotEmpty
-        ? current.assignedByName!.trim()
-        : (memberTrainerName ?? '').trim();
-
-    final schedule = current.schedule;
-    final doneToday = current.isCompletedOn();
-    final scheduledToday = current.isScheduledToday();
-    final upcomingDates = current.nextScheduledDates(limit: 4);
-
-    final eyebrow = current.isComplete
-        ? 'PLAN FINISHED · ${current.exercises.length} EXERCISES'
-        : schedule != null
-        ? [
-            if (doneToday)
-              'DONE TODAY'
-            else if (scheduledToday)
-              'SCHEDULED TODAY'
-            else if (upcomingDates.isNotEmpty)
-              'NEXT · ${formatIstDate(upcomingDates.first).toUpperCase()}'
-            else
-              'SCHEDULED',
-            '$exerciseCount EXERCISE${exerciseCount == 1 ? '' : 'S'}',
-            if (current.category.isNotEmpty) current.category.toUpperCase(),
-          ].join(' · ')
-        : [
-            'TODAY',
-            '$exerciseCount EXERCISE${exerciseCount == 1 ? '' : 'S'}',
-            if (minutes > 0) '$minutes MIN',
-          ].join(' · ');
-    final heading = dayTitle.isNotEmpty
-        ? (schedule != null
-              ? current.title.toUpperCase()
-              : 'DAY $currentDay · ${dayTitle.toUpperCase()}')
-        : current.title.toUpperCase();
-    final subline = schedule != null
-        ? [
-            schedule.summaryLabel,
-            if (upcomingDates.isNotEmpty)
-              'Next: ${upcomingDates.take(3).map(formatIstDate).join(', ')}',
-            if (coach.isNotEmpty) coach,
-          ].join(' · ')
-        : [
-            if (current.weeks > 1) 'Week $currentWeek' else current.title,
-            if (coach.isNotEmpty) coach,
-          ].join(' · ');
-
-    void openPlan() {
-      ref.read(selectedPlanIdProvider.notifier).select(current.id);
-      context.go('/plan');
-    }
-
-    // START drops straight into today's workout, as on the plan screen. A
-    // finished plan or a lapsed membership opens the plan instead, which
-    // explains why there is nothing to start.
-    void start() {
-      if (current.isComplete || lapsed || doneToday) return openPlan();
-      ref.read(selectedPlanIdProvider.notifier).select(current.id);
-      ref
-          .read(activeWorkoutSessionProvider.notifier)
-          .ensureStarted(planId: current.id, dayLabel: 'Day $currentDay');
-      context.push('/plan/active');
-    }
-
-    return DfCard(
-      leadingAccent: p.yellow,
-      borderColor: p.borderStrong,
-      onTap: openPlan,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  eyebrow,
-                  style: DfText.eyebrow(
-                    color: p.isDark ? p.yellow : p.purple,
-                    size: 10,
-                  ).copyWith(letterSpacing: 1.5),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  heading,
-                  style: DfText.h3(color: p.text).copyWith(fontSize: 20),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  subline,
-                  style: DfText.meta(color: p.textMuted, size: 11.5),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 12),
-          PrimaryButton(
-            label: current.isComplete ? 'VIEW' : 'START',
-            expand: false,
-            height: 44,
-            icon: Icons.arrow_forward_rounded,
-            onPressed: start,
           ),
         ],
       ),
