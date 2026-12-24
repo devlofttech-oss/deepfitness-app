@@ -153,7 +153,8 @@ describe('members', () => {
   test('an admin edit may stamp updatedBy', async () => {
     await assertSucceeds(
       updateDoc(doc(asAdmin(env), 'members/member-1'), {
-        expiryDate: new Date('2028-01-01'),
+        trainerId: 'trainer-1',
+        trainerName: 'Coach',
         updatedBy: 'admin-1',
         updatedAt: new Date(),
       }),
@@ -168,11 +169,44 @@ describe('members', () => {
     );
   });
 
-  test('an admin sets membership', async () => {
-    await assertSucceeds(
+  test('an app admin cannot set membership: the ERP owns it', async () => {
+    await assertFails(
       updateDoc(doc(asAdmin(env), 'members/member-1'), {
         membershipStatus: 'lapsed',
         expiryDate: new Date('2020-01-01'),
+      }),
+    );
+  });
+
+  test('an app admin cannot edit a gym member\'s identity or profile', async () => {
+    for (const patch of [
+      { name: 'Renamed' },
+      { email: 'new@example.com' },
+      { phone: '+919876543210' },
+      { photoUrl: 'https://example.com/p.jpg' },
+      { planLabel: 'Annual' },
+      { emergencyContact: null },
+      { heightCm: 170 },
+      { deletedAt: new Date() },
+    ]) {
+      await assertFails(updateDoc(doc(asAdmin(env), 'members/member-1'), patch));
+    }
+  });
+
+  test('an app admin still edits trainer and admin profiles', async () => {
+    await seed(env, (db) =>
+      setDoc(doc(db, 'members/trainer-9'), {
+        name: 'Coach',
+        role: 'trainer',
+        deletedAt: null,
+      }),
+    );
+    await assertSucceeds(
+      updateDoc(doc(asAdmin(env), 'members/trainer-9'), {
+        name: 'Coach Vikram',
+        phone: '+919876543210',
+        bio: 'Strength',
+        specialty: 'Powerlifting',
       }),
     );
   });
@@ -294,11 +328,11 @@ describe('members', () => {
     );
   });
 
-  test('only an admin deletes a member', async () => {
+  test('nobody deletes a member document from a client, admins included', async () => {
     const { deleteDoc } = await import('firebase/firestore');
     await assertFails(deleteDoc(doc(asMember(env), 'members/member-1')));
     await assertFails(deleteDoc(doc(asTrainer(env), 'members/member-1')));
-    await assertSucceeds(deleteDoc(doc(asAdmin(env), 'members/member-1')));
+    await assertFails(deleteDoc(doc(asAdmin(env), 'members/member-1')));
   });
 
   test('a lapsed member cannot complete workouts, RSVP, or book a class', async () => {

@@ -439,3 +439,197 @@ export function parseLoginUpdate(
     },
   };
 }
+
+/**
+ * Normalises a phone number to E.164. A bare 10-digit number (or one with a
+ * leading 0) is taken as Indian. Blank gives `undefined`; anything else that
+ * is not a phone number gives `null`.
+ */
+export function toE164(raw: unknown): string | undefined | null {
+  const trimmed = typeof raw === "string" ? raw.trim() : "";
+  if (!trimmed) return undefined;
+  const cleaned = trimmed.replace(/[\s\-()]/g, "");
+  if (/^\+[1-9]\d{6,14}$/.test(cleaned)) return cleaned;
+  if (/^\d{10}$/.test(cleaned)) return `+91${cleaned}`;
+  if (/^0\d{10}$/.test(cleaned)) return `+91${cleaned.slice(1)}`;
+  return null;
+}
+
+/** The app's `membershipStatus` values. */
+export type AppMembershipStatus = "active" | "lapsed" | "suspended";
+
+/**
+ * Maps an ERP member `status` onto the app's `membershipStatus`:
+ * Active -> active, Frozen -> suspended, Expired -> lapsed. Anything else
+ * (blank, or a status the app has no word for) leaves the app as it is.
+ */
+export function appStatusFromErp(raw: unknown): AppMembershipStatus | null {
+  switch (typeof raw === "string" ? raw.trim().toLowerCase() : "") {
+    case "active":
+      return "active";
+    case "frozen":
+      return "suspended";
+    case "expired":
+      return "lapsed";
+    default:
+      return null;
+  }
+}
+
+/** Which app member an ERP request is about. */
+export interface ErpMemberLookup {
+  /** `members/{uid}` in the app, as the ERP stored it (`appUid`). */
+  appUid?: string;
+  /** The ERP's own member document id, stored on the app doc. */
+  erpMemberId?: string;
+  /** Sign-in email before this change, for members linked by neither id. */
+  email?: string;
+}
+
+/** The fields an ERP edit may change on an app member. Absent = unchanged. */
+export interface ErpMemberChanges {
+  name?: string;
+  email?: string;
+  phone?: string;
+  /** New password. Never stored or logged. */
+  password?: string;
+  /** New photo; `null` removes it (sent only when the ERP removed it). */
+  photoUrl?: string | null;
+  planLabel?: string | null;
+  expiryDate?: Date;
+  membershipStatus?: AppMembershipStatus;
+  gender?: string | null;
+  goal?: MemberGoalKey;
+  heightCm?: number;
+  emergencyContact?: { name: string; relationship: string; phone: string } | null;
+  erpGymId?: string;
+}
+
+function trimmed(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+/** Reads which member an ERP update or delete is about. */
+export function parseErpMemberLookup(
+  raw: unknown
+): { ok: true; lookup: ErpMemberLookup } | { ok: false; message: string } {
+  const data = (raw ?? {}) as Record<string, unknown>;
+  const appUid = trimmed(data.appUid);
+  const erpMemberId = trimmed(data.erpMemberId);
+  const email = (trimmed(data.previousEmail) || trimmed(data.email)).toLowerCase();
+  if (!appUid && !erpMemberId && !email) {
+    return { ok: false, message: "Say which member: appUid, erpMemberId or email." };
+  }
+  return {
+    ok: true,
+    lookup: {
+      ...(appUid ? { appUid } : {}),
+      ...(erpMemberId ? { erpMemberId } : {}),
+      ...(email ? { email } : {}),
+    },
+  };
+}
+
+/**
+ * Validates an ERP member edit. Blank fields are left alone, so the ERP can
+ * send its whole form every time. A field that is present but wrong is an
+ * error, never silently dropped.
+ */
+export function parseErpMemberChanges(
+  raw: unknown
+): { ok: true; changes: ErpMemberChanges } | { ok: false; message: string } {
+  const data = (raw ?? {}) as Record<string, unknown>;
+  const changes: ErpMemberChanges = {};
+
+  const name = trimmed(data.name);
+  if (name) changes.name = name;
+
+  const email = trimmed(data.email).toLowerCase();
+  if (email) {
+    if (!EMAIL_PATTERN.test(email)) {
+      return { ok: false, message: "Enter a valid email address." };
+    }
+    changes.email = email;
+  }
+
+  const phone = toE164(data.phone);
+  if (phone === null) {
+    return {
+      ok: false,
+      message: "Enter a valid 10-digit mobile number or +country format.",
+    };
+  }
+  if (phone) changes.phone = phone;
+
+  if (data.password != null && String(data.password) !== "") {
+    const password = String(data.password);
+    if (password.length < 6) {
+      return { ok: false, message: "Choose a password of at least six characters." };
+    }
+    if (password.length > 128) {
+      return { ok: false, message: "That password is too long." };
+    }
+    changes.password = password;
+  }
+
+  // Blank keeps the photo: the member may have set one in the app. Only an
+  // explicit null, sent when the ERP removed its photo, clears it.
+  if (data.photoUrl === null) {
+    changes.photoUrl = null;
+  } else {
+    const photoUrl = trimmed(data.photoUrl);
+    if (photoUrl) changes.photoUrl = photoUrl;
+  }
+
+  if (data.planLabel !== undefined) {
+    changes.planLabel = trimmed(data.planLabel) || null;
+  }
+
+  const expiry = trimmed(data.expiryDate);
+  if (expiry) {
+    const parsed = new Date(expiry);
+    if (Number.isNaN(parsed.getTime())) {
+      return { ok: false, message: "The expiry date is not a date." };
+    }
+    changes.expiryDate = parsed;
+  }
+
+  const status = appStatusFromErp(data.status);
+  if (status) changes.membershipStatus = status;
+
+  if (data.gender !== undefined) {
+    changes.gender = trimmed(data.gender) || null;
+  }
+
+  const goal = trimmed(data.goal);
+  if (goal) {
+    if (!(MEMBER_GOALS as readonly string[]).includes(goal)) {
+      return { ok: false, message: "That is not a known goal." };
+    }
+    changes.goal = goal as MemberGoalKey;
+  }
+
+  if (data.heightCm != null && data.heightCm !== "") {
+    const heightCm = finiteNumber(data.heightCm);
+    if (
+      heightCm == null ||
+      heightCm < BODY_HEIGHT_CM_MIN ||
+      heightCm > BODY_HEIGHT_CM_MAX
+    ) {
+      return { ok: false, message: "Height must be between 80 and 250 cm." };
+    }
+    changes.heightCm = heightCm;
+  }
+
+  if (data.emergencyContact !== undefined) {
+    const contact = trimmed(data.emergencyContact);
+    changes.emergencyContact = contact
+      ? { name: contact, relationship: "", phone: "" }
+      : null;
+  }
+
+  const erpGymId = trimmed(data.erpGymId);
+  if (erpGymId) changes.erpGymId = erpGymId;
+
+  return { ok: true, changes };
+}

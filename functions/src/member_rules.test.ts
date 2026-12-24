@@ -2,17 +2,21 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  appStatusFromErp,
   buildReferralCode,
   canCreateMemberRole,
   derivePlanLabel,
   isProvisionedAccount,
   leaderboardDisplayName,
   nextMemberNumber,
+  parseErpMemberChanges,
+  parseErpMemberLookup,
   parseLoginUpdate,
   parseMemberBodyProfile,
   planMemberBackfill,
   planStaffDirectoryBackfill,
   staffCardFrom,
+  toE164,
   trainerLinkFrom,
 } from "./member_rules";
 
@@ -231,4 +235,96 @@ test("login update refuses empty, bad or missing values", () => {
   assert.equal(msg({ uid: "m1", email: "not-an-email" }), "Enter a valid email address.");
   assert.equal(msg({ uid: "m1", password: "12345" }), "Choose a password of at least six characters.");
   assert.equal(msg({ uid: "m1", password: "x".repeat(129) }), "That password is too long.");
+});
+
+test("toE164 takes Indian 10-digit numbers and international ones", () => {
+  assert.equal(toE164("98765 43210"), "+919876543210");
+  assert.equal(toE164("09876543210"), "+919876543210");
+  assert.equal(toE164("+44 20 7946 0958"), "+442079460958");
+  assert.equal(toE164("  "), undefined);
+  assert.equal(toE164(undefined), undefined);
+  assert.equal(toE164("12345"), null);
+});
+
+test("ERP statuses map onto the app's membership status", () => {
+  assert.equal(appStatusFromErp("Active"), "active");
+  assert.equal(appStatusFromErp("Frozen"), "suspended");
+  assert.equal(appStatusFromErp("expired"), "lapsed");
+  assert.equal(appStatusFromErp(""), null);
+  assert.equal(appStatusFromErp("Pending"), null);
+  assert.equal(appStatusFromErp(undefined), null);
+});
+
+test("an ERP lookup needs an app uid, an ERP id or an email", () => {
+  assert.deepEqual(parseErpMemberLookup({ appUid: " u1 ", erpMemberId: "e1" }), {
+    ok: true,
+    lookup: { appUid: "u1", erpMemberId: "e1" },
+  });
+  // The email before the edit finds the member, not the new one.
+  assert.deepEqual(
+    parseErpMemberLookup({ email: "new@x.co", previousEmail: "Old@X.co" }),
+    { ok: true, lookup: { email: "old@x.co" } }
+  );
+  assert.equal(parseErpMemberLookup({}).ok, false);
+});
+
+test("an ERP edit keeps blank fields and normalises the rest", () => {
+  const parsed = parseErpMemberChanges({
+    name: " Asha Rao ",
+    email: "Asha@Example.com",
+    phone: "9876543210",
+    password: "",
+    photoUrl: "",
+    planLabel: "Gym - Quarterly",
+    expiryDate: "2027-03-31",
+    status: "Frozen",
+    gender: "Female",
+    goal: "build_muscle",
+    heightCm: "165",
+    emergencyContact: "Ravi 9999999999",
+    erpGymId: "gym-1",
+  });
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok) return;
+  const c = parsed.changes;
+  assert.equal(c.name, "Asha Rao");
+  assert.equal(c.email, "asha@example.com");
+  assert.equal(c.phone, "+919876543210");
+  assert.equal(c.password, undefined);
+  assert.equal(c.photoUrl, undefined);
+  assert.equal(c.planLabel, "Gym - Quarterly");
+  assert.equal(c.expiryDate?.toISOString().slice(0, 10), "2027-03-31");
+  assert.equal(c.membershipStatus, "suspended");
+  assert.equal(c.gender, "Female");
+  assert.equal(c.goal, "build_muscle");
+  assert.equal(c.heightCm, 165);
+  assert.deepEqual(c.emergencyContact, {
+    name: "Ravi 9999999999",
+    relationship: "",
+    phone: "",
+  });
+  assert.equal(c.erpGymId, "gym-1");
+});
+
+test("an ERP edit with only some fields changes only those", () => {
+  const parsed = parseErpMemberChanges({ status: "Active", expiryDate: "2027-01-01" });
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok) return;
+  assert.deepEqual(Object.keys(parsed.changes).sort(), ["expiryDate", "membershipStatus"]);
+});
+
+test("an ERP edit rejects bad values instead of dropping them", () => {
+  assert.equal(parseErpMemberChanges({ email: "not-an-email" }).ok, false);
+  assert.equal(parseErpMemberChanges({ phone: "123" }).ok, false);
+  assert.equal(parseErpMemberChanges({ password: "12345" }).ok, false);
+  assert.equal(parseErpMemberChanges({ password: "x".repeat(129) }).ok, false);
+  assert.equal(parseErpMemberChanges({ heightCm: 400 }).ok, false);
+  assert.equal(parseErpMemberChanges({ goal: "fly" }).ok, false);
+  assert.equal(parseErpMemberChanges({ expiryDate: "someday" }).ok, false);
+  const cleared = parseErpMemberChanges({ photoUrl: null });
+  assert.equal(cleared.ok && cleared.changes.photoUrl, null);
+  const kept = parseErpMemberChanges({ photoUrl: "" });
+  assert.equal(kept.ok && "photoUrl" in kept.changes, false);
+  const withPassword = parseErpMemberChanges({ password: "secret12" });
+  assert.equal(withPassword.ok && withPassword.changes.password, "secret12");
 });

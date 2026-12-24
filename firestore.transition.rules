@@ -90,13 +90,30 @@ service cloud.firestore {
       ].toSet());
     }
 
+    // Gym members are managed in the ERP (`syncErpMember`); see firestore.rules.
+    function isGymMemberDoc() {
+      return resource.data.get('role', 'member') == 'member';
+    }
+    function erpOwnedFields() {
+      return [
+        'name', 'email', 'phone', 'photoUrl', 'gender', 'age',
+        'goal', 'heightCm', 'currentWeight', 'emergencyContact',
+        'planLabel', 'membershipStatus', 'expiryDate',
+        'memberNumber', 'referralCode', 'mustChangePassword',
+        'erpGymId', 'erpMemberId', 'role', 'deletedAt', 'deletedBy'
+      ].toSet();
+    }
+
     match /members/{uid} {
       allow read:   if isSelf(uid) || isStaff();
       allow create: if isAdmin()
                     || (isSelf(uid) && !touchesProtected());
-      allow update: if isAdmin()
+      allow update: if (isAdmin()
+                        && (!isGymMemberDoc()
+                            || !request.resource.data.diff(resource.data)
+                                  .affectedKeys().hasAny(erpOwnedFields())))
                     || (isSelf(uid) && !touchesProtected());
-      allow delete: if isAdmin();
+      allow delete: if false;
     }
 
     // The exercise library is admin-managed and readable by everyone

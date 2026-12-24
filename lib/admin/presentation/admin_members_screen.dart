@@ -432,7 +432,7 @@ class _TableColumnHeader extends StatelessWidget {
           SizedBox(width: 116, child: Text('STATUS', style: headerStyle)),
           SizedBox(width: 100, child: Text('EXPIRY', style: headerStyle)),
           SizedBox(
-            width: 272,
+            width: 160,
             child: Align(
               alignment: Alignment.centerRight,
               child: Text('ACTIONS', style: headerStyle),
@@ -460,36 +460,6 @@ class _MemberTableRow extends ConsumerStatefulWidget {
 
 class _MemberTableRowState extends ConsumerState<_MemberTableRow> {
   bool _expanded = false;
-
-  Future<void> _editMembership() async {
-    final member = widget.member;
-    final expiry = await showDatePicker(
-      context: context,
-      initialDate: member.expiryDate ?? DateTime.now(),
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2100),
-      helpText: 'Membership runs until',
-    );
-    if (expiry == null) return;
-
-    final saved = await ref
-        .read(adminActionProvider.notifier)
-        .run(
-          (repository) => repository.setMembership(
-            memberId: member.id,
-            status: MembershipStatus.active,
-            expiryDate: expiry,
-          ),
-          refresh: [adminMembersProvider],
-        );
-
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(saved ? 'Membership updated.' : 'Could not update it.'),
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -534,12 +504,6 @@ class _MemberTableRowState extends ConsumerState<_MemberTableRow> {
     final actions = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        AdminActionButton(
-          label: 'Membership',
-          icon: Icons.event_repeat_outlined,
-          onPressed: _editMembership,
-        ),
-        const SizedBox(width: 6),
         AdminActionButton(
           label: 'Open',
           icon: Icons.open_in_new,
@@ -646,7 +610,7 @@ class _MemberTableRowState extends ConsumerState<_MemberTableRow> {
                           ),
                         ),
                         SizedBox(
-                          width: 272,
+                          width: 160,
                           child: Align(
                             alignment: Alignment.centerRight,
                             child: FittedBox(
