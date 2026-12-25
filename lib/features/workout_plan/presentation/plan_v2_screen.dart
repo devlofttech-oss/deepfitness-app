@@ -109,6 +109,36 @@ class _PlanV2ScreenState extends ConsumerState<PlanV2Screen> {
       );
     }
 
+    if (plan == null && planAsync.hasError) {
+      return DfScreen(
+        header: DfTopBar(
+          showBack: false,
+          title: 'MY PLAN',
+          subtitle: 'Personal training',
+          action: historyAction,
+        ),
+        body: DfCard(
+          leadingAccent: context.df.danger,
+          borderColor: context.df.borderStrong,
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'COULD NOT LOAD WORKOUT PLAN',
+                style: DfText.h4(color: context.df.text),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '${planAsync.error}',
+                style: DfText.meta(color: context.df.textMuted),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     if (plan == null) {
       return DfScreen(
         header: DfTopBar(

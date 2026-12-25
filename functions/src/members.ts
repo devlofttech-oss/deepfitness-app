@@ -19,10 +19,14 @@ import {
   derivePlanLabel,
   isProvisionedAccount,
   nextMemberNumber,
-  parseLoginUpdate,
+  parseErpMemberChanges,
+  parseErpMemberLookup,
   parseMemberBodyProfile,
   sameStaffCard,
   staffCardFrom,
+  toE164,
+  type ErpMemberChanges,
+  type ErpMemberLookup,
 } from "./member_rules";
 import {
   auth,
@@ -343,21 +347,31 @@ async function provisionMemberAccount(input: ProvisionMemberInput) {
 }
 
 /**
- * Creates a member account and returns the invite text. Admin only: no
- * member, and no trainer, can create an account.
+ * Creates a trainer account from the dashboard ("Add trainer account") and
+ * returns the invite text. Admin only.
+ *
+ * Gym members are created in the ERP only (`syncErpMember`), so this
+ * refuses anything but `role: "trainer"`: the account is made a trainer
+ * here, never left as a member the ERP does not know about.
  *
  * The invite marker is written before the Auth user, under a uid chosen
  * here, so onMemberCreate can tell this account from a self sign-up.
  */
 export const createMember = onCall(async (request) => {
   const trainerId = requireRole(request, "admin");
+  if (request.data?.role !== "trainer") {
+    throw new HttpsError(
+      "failed-precondition",
+      "Members are created in the ERP. Only trainer accounts are created here."
+    );
+  }
   const trainerDoc = await db
     .collection(Collections.members)
     .doc(trainerId)
     .get();
   const trainerName = String(trainerDoc.data()?.name ?? "your trainer");
 
-  return provisionMemberAccount({
+  const created = await provisionMemberAccount({
     actorId: trainerId,
     actorName: trainerName,
     name: String(request.data?.name ?? ""),
@@ -372,19 +386,27 @@ export const createMember = onCall(async (request) => {
     gender: request.data?.gender ? String(request.data.gender) : null,
     age: request.data?.age == null ? null : Number(request.data.age),
   });
+
+  // The claim is the authority; the document mirrors it for the UI.
+  const uid = created.member.id;
+  await auth.setCustomUserClaims(uid, { role: "trainer" });
+  await db
+    .collection(Collections.members)
+    .doc(uid)
+    .set({ role: "trainer", ...onUpdate() }, { merge: true });
+
+  return created;
 });
 
 function normalizeOptionalE164(raw: unknown): string | undefined {
-  const trimmed = typeof raw === "string" ? raw.trim() : "";
-  if (!trimmed) return undefined;
-  const cleaned = trimmed.replace(/[\s\-()]/g, "");
-  if (/^\+[1-9]\d{6,14}$/.test(cleaned)) return cleaned;
-  if (/^\d{10}$/.test(cleaned)) return `+91${cleaned}`;
-  if (/^0\d{10}$/.test(cleaned)) return `+91${cleaned.slice(1)}`;
-  throw new HttpsError(
-    "invalid-argument",
-    "Enter a valid 10-digit mobile number or +country format."
-  );
+  const phone = toE164(raw);
+  if (phone === null) {
+    throw new HttpsError(
+      "invalid-argument",
+      "Enter a valid 10-digit mobile number or +country format."
+    );
+  }
+  return phone;
 }
 
 function parseOptionalExpiryDate(raw: unknown): Date | null {
@@ -399,9 +421,192 @@ function secretsMatch(provided: string, expected: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
+async function createFromErp(body: Record<string, unknown>) {
+  const phone = normalizeOptionalE164(body.phone);
+  const expiryDate = parseOptionalExpiryDate(body.expiryDate);
+  const rawEmergency =
+    typeof body.emergencyContact === "string" && body.emergencyContact.trim()
+      ? {
+          name: body.emergencyContact.trim(),
+          relationship: "",
+          phone: "",
+        }
+      : null;
+
+  return provisionMemberAccount({
+    actorId: String(body.actorId ?? "erp-admin"),
+    actorName: String(body.actorName ?? "Deep Fitness Admin"),
+    name: String(body.name ?? ""),
+    email: body.email ? String(body.email) : undefined,
+    phone,
+    password: String(body.password ?? ""),
+    goal: body.goal,
+    heightCm: body.heightCm,
+    weight: body.weight,
+    preferredUnit: body.preferredUnit ?? "kg",
+    planLabel: body.planLabel,
+    expiryDate,
+    gender: body.gender ? String(body.gender) : null,
+    photoUrl: body.photoUrl ? String(body.photoUrl) : null,
+    emergencyContact: rawEmergency,
+    erpGymId: body.erpGymId ? String(body.erpGymId) : null,
+    erpMemberId: body.erpMemberId ? String(body.erpMemberId) : null,
+  });
+}
+
 /**
- * Provisions a Deep Fitness app member account when an admin creates a member
- * in the ERP portal. Protected by `ERP_SYNC_SECRET` via `x-erp-sync-secret`.
+ * A live app gym member (never staff) that may be changed from the ERP, and
+ * not one linked to a different ERP gym than the one asking.
+ */
+function isErpManageable(
+  data: Record<string, unknown> | undefined,
+  erpGymId: string
+): boolean {
+  if (data == null || data.deletedAt != null || data.role !== "member") return false;
+  const linkedGym = typeof data.erpGymId === "string" ? data.erpGymId : "";
+  return !linkedGym || !erpGymId || linkedGym === erpGymId;
+}
+
+/**
+ * Finds the app member an ERP request is about: by the `appUid` the ERP
+ * stored at creation, else by the ERP id stored on the app doc, else by the
+ * sign-in email (members created before the two were linked). Staff
+ * accounts, deleted members and members of another ERP gym are never
+ * matched.
+ */
+async function findErpLinkedMember(
+  lookup: ErpMemberLookup,
+  erpGymId: string
+): Promise<string | null> {
+  const members = db.collection(Collections.members);
+
+  if (lookup.appUid) {
+    const snap = await members.doc(lookup.appUid).get();
+    if (isErpManageable(snap.data(), erpGymId)) return snap.id;
+  }
+
+  if (lookup.erpMemberId) {
+    const page = await members
+      .where("erpMemberId", "==", lookup.erpMemberId)
+      .limit(5)
+      .get();
+    const match = page.docs.find((doc) => isErpManageable(doc.data(), erpGymId));
+    if (match) return match.id;
+  }
+
+  if (lookup.email) {
+    try {
+      const user = await auth.getUserByEmail(lookup.email);
+      const snap = await members.doc(user.uid).get();
+      if (isErpManageable(snap.data(), erpGymId)) return snap.id;
+    } catch (error) {
+      if ((error as { code?: string }).code !== "auth/user-not-found") throw error;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Applies an ERP edit to an app member: the sign-in (email, phone,
+ * password) on Firebase Auth, everything else on `members/{uid}`.
+ */
+async function applyErpMemberUpdate(
+  uid: string,
+  changes: ErpMemberChanges,
+  link: { erpMemberId?: string; actorId: string }
+): Promise<void> {
+  const authUpdate = {
+    ...(changes.name ? { displayName: changes.name } : {}),
+    ...(changes.email ? { email: changes.email } : {}),
+    ...(changes.phone ? { phoneNumber: changes.phone } : {}),
+    ...(changes.password ? { password: changes.password } : {}),
+  };
+
+  if (Object.keys(authUpdate).length > 0) {
+    try {
+      await auth.updateUser(uid, authUpdate);
+    } catch (error) {
+      const code = (error as { code?: string }).code;
+      if (code === "auth/email-already-exists") {
+        throw new HttpsError("already-exists", "Another app account already uses that email.");
+      }
+      if (code === "auth/phone-number-already-exists") {
+        throw new HttpsError("already-exists", "Another app account already uses that phone number.");
+      }
+      if (code === "auth/invalid-email") {
+        throw new HttpsError("invalid-argument", "Enter a valid email address.");
+      }
+      if (code === "auth/invalid-phone-number") {
+        throw new HttpsError("invalid-argument", "Enter a valid mobile number.");
+      }
+      if (code === "auth/invalid-password") {
+        throw new HttpsError("invalid-argument", "Choose a password of at least six characters.");
+      }
+      if (code === "auth/user-not-found") {
+        throw new HttpsError("not-found", "This member has no app sign-in account.");
+      }
+      throw error;
+    }
+  }
+
+  if (changes.password) {
+    // Old sessions end: the member signs in again with the new password,
+    // and is asked to choose their own, as after the first invite.
+    await auth.revokeRefreshTokens(uid);
+  }
+
+  const patch: Record<string, unknown> = {
+    ...(changes.name ? { name: changes.name } : {}),
+    ...(changes.email ? { email: changes.email } : {}),
+    ...(changes.phone ? { phone: changes.phone } : {}),
+    ...(changes.photoUrl !== undefined ? { photoUrl: changes.photoUrl } : {}),
+    ...(changes.planLabel !== undefined ? { planLabel: changes.planLabel } : {}),
+    ...(changes.expiryDate ? { expiryDate: Timestamp.fromDate(changes.expiryDate) } : {}),
+    ...(changes.membershipStatus ? { membershipStatus: changes.membershipStatus } : {}),
+    ...(changes.gender !== undefined ? { gender: changes.gender } : {}),
+    ...(changes.goal ? { goal: changes.goal } : {}),
+    ...(changes.heightCm != null ? { heightCm: changes.heightCm } : {}),
+    ...(changes.emergencyContact !== undefined
+      ? { emergencyContact: changes.emergencyContact }
+      : {}),
+    ...(changes.password ? { mustChangePassword: true } : {}),
+    ...(changes.erpGymId ? { erpGymId: changes.erpGymId } : {}),
+    ...(link.erpMemberId ? { erpMemberId: link.erpMemberId } : {}),
+    updatedBy: link.actorId,
+    ...onUpdate(),
+  };
+  await db.collection(Collections.members).doc(uid).update(patch);
+}
+
+function sendSyncError(res: { status: (code: number) => { json: (body: unknown) => void } }, err: unknown) {
+  if (err instanceof HttpsError) {
+    const status =
+      err.code === "already-exists"
+        ? 409
+        : err.code === "invalid-argument"
+          ? 400
+          : err.code === "not-found"
+            ? 404
+            : 500;
+    res.status(status).json({ error: err.message, code: err.code });
+    return;
+  }
+  logger.error("syncErpMember failed", err);
+  res.status(500).json({ error: "Could not sync member to app." });
+}
+
+/**
+ * The ERP's door into the app's members. The ERP is where gym members are
+ * created, edited and deleted; this keeps the app in step. Protected by
+ * `ERP_SYNC_SECRET` via `x-erp-sync-secret`.
+ *
+ * `action` (default `create`):
+ * - `create`: provisions the app login and profile.
+ * - `update`: applies an ERP edit (blank fields are left alone). Replies
+ *   with the app uid, so the ERP can store it when it was found by email.
+ * - `delete`: closes the app account and removes its personal data. A
+ *   member with no app account is not an error (`found: false`).
  */
 export const syncErpMember = onRequest(
   { secrets: [erpSyncSecret] },
@@ -422,53 +627,56 @@ export const syncErpMember = onRequest(
       req.body && typeof req.body === "object"
         ? (req.body as Record<string, unknown>)
         : {};
+    const action = String(body.action ?? "create");
+    const actorId = String(body.actorId ?? "erp-admin");
+    const erpMemberId = typeof body.erpMemberId === "string" ? body.erpMemberId.trim() : "";
 
     try {
-      const phone = normalizeOptionalE164(body.phone);
-      const expiryDate = parseOptionalExpiryDate(body.expiryDate);
-      const rawEmergency =
-        typeof body.emergencyContact === "string" && body.emergencyContact.trim()
-          ? {
-              name: body.emergencyContact.trim(),
-              relationship: "",
-              phone: "",
-            }
-          : null;
-
-      const result = await provisionMemberAccount({
-        actorId: String(body.actorId ?? "erp-admin"),
-        actorName: String(body.actorName ?? "Deep Fitness Admin"),
-        name: String(body.name ?? ""),
-        email: body.email ? String(body.email) : undefined,
-        phone,
-        password: String(body.password ?? ""),
-        goal: body.goal,
-        heightCm: body.heightCm,
-        weight: body.weight,
-        preferredUnit: body.preferredUnit ?? "kg",
-        planLabel: body.planLabel,
-        expiryDate,
-        gender: body.gender ? String(body.gender) : null,
-        photoUrl: body.photoUrl ? String(body.photoUrl) : null,
-        emergencyContact: rawEmergency,
-        erpGymId: body.erpGymId ? String(body.erpGymId) : null,
-        erpMemberId: body.erpMemberId ? String(body.erpMemberId) : null,
-      });
-
-      res.status(200).json({ ok: true, ...result });
-    } catch (err) {
-      if (err instanceof HttpsError) {
-        const status =
-          err.code === "already-exists"
-            ? 409
-            : err.code === "invalid-argument"
-              ? 400
-              : 500;
-        res.status(status).json({ error: err.message, code: err.code });
+      if (action === "create") {
+        const result = await createFromErp(body);
+        res.status(200).json({ ok: true, ...result });
         return;
       }
-      logger.error("syncErpMember failed", err);
-      res.status(500).json({ error: "Could not sync member to app." });
+
+      if (action !== "update" && action !== "delete") {
+        throw new HttpsError("invalid-argument", "Unknown action.");
+      }
+
+      const lookup = parseErpMemberLookup(body);
+      if (!lookup.ok) throw new HttpsError("invalid-argument", lookup.message);
+      const erpGymId = typeof body.erpGymId === "string" ? body.erpGymId.trim() : "";
+      const uid = await findErpLinkedMember(lookup.lookup, erpGymId);
+
+      if (action === "update") {
+        if (!uid) {
+          throw new HttpsError(
+            "not-found",
+            "This member has no Deep Fitness App account to update."
+          );
+        }
+        const parsed = parseErpMemberChanges(body);
+        if (!parsed.ok) throw new HttpsError("invalid-argument", parsed.message);
+        await applyErpMemberUpdate(uid, parsed.changes, {
+          ...(erpMemberId ? { erpMemberId } : {}),
+          actorId,
+        });
+        // Which parts changed, never the values.
+        logger.info(`ERP updated member ${uid}.`, {
+          fields: Object.keys(parsed.changes),
+        });
+        res.status(200).json({ ok: true, uid });
+        return;
+      }
+
+      if (!uid) {
+        res.status(200).json({ ok: true, found: false });
+        return;
+      }
+      const counts = await purgeMemberDataAndAuth(uid);
+      logger.info(`ERP deleted member ${uid}.`, counts);
+      res.status(200).json({ ok: true, found: true, uid });
+    } catch (err) {
+      sendSyncError(res, err);
     }
   }
 );
@@ -486,113 +694,19 @@ async function deleteAll(query: Query): Promise<number> {
   }
 }
 
+const ERP_MANAGED_MESSAGE =
+  "Members are managed in the ERP. Edit or delete them there.";
+
 /**
- * Lets an admin change a member's sign-in email and/or password.
- *
- * Passwords are never stored or returned: Firebase Auth keeps only a hash,
- * so the admin sees the new password only while setting it. A new password
- * signs the member out on every device, and by default asks them to choose
- * their own at next sign-in (`mustChangePassword`).
+ * Retired: a member's sign-in is changed from the ERP (`syncErpMember`,
+ * action `update`). Kept so an older app build gets a clear answer.
  */
 export const updateMemberLogin = onCall(async (request) => {
-  const adminUid = requireRole(request, "admin");
-  const parsed = parseLoginUpdate(request.data);
-  if (!parsed.ok) throw new HttpsError("invalid-argument", parsed.message);
-  const { uid, email, password, requirePasswordChange } = parsed.update;
-
-  if (uid === adminUid) {
-    throw new HttpsError(
-      "failed-precondition",
-      "Change your own sign-in from your account, not from the member list."
-    );
-  }
-
-  const ref = db.collection(Collections.members).doc(uid);
-  const snap = await ref.get();
-  const member = snap.data();
-  if (!snap.exists || !member || member.deletedAt != null) {
-    throw new HttpsError("not-found", "That member no longer exists.");
-  }
-  if (member.role !== "member") {
-    throw new HttpsError(
-      "failed-precondition",
-      "Only member logins can be changed here."
-    );
-  }
-
-  try {
-    await auth.updateUser(uid, {
-      ...(email ? { email } : {}),
-      ...(password ? { password } : {}),
-    });
-  } catch (error) {
-    const code = (error as { code?: string }).code;
-    if (code === "auth/email-already-exists") {
-      throw new HttpsError("already-exists", "Another account already uses that email.");
-    }
-    if (code === "auth/invalid-email") {
-      throw new HttpsError("invalid-argument", "Enter a valid email address.");
-    }
-    if (code === "auth/invalid-password") {
-      throw new HttpsError("invalid-argument", "Choose a password of at least six characters.");
-    }
-    if (code === "auth/user-not-found") {
-      throw new HttpsError("not-found", "This member has no sign-in account.");
-    }
-    throw error;
-  }
-
-  if (password) {
-    // Old sessions end: the member signs in again with the new password.
-    await auth.revokeRefreshTokens(uid);
-  }
-
-  await ref.update({
-    ...(email ? { email } : {}),
-    ...(password ? { mustChangePassword: requirePasswordChange } : {}),
-    updatedBy: adminUid,
-    ...onUpdate(),
-  });
-
-  // Which parts changed, never the values.
-  logger.info(`Login updated for ${uid} by ${adminUid}.`, {
-    email: Boolean(email),
-    password: Boolean(password),
-  });
-  return { updated: true, email: email ?? null };
+  requireRole(request, "admin");
+  throw new HttpsError("failed-precondition", ERP_MANAGED_MESSAGE);
 });
 
-/**
- * Deletes the caller's own account and personal data, at once.
- *
- * Takes no arguments: the only uid is the caller's, from the token, so it
- * can never delete anyone else. The order matters:
- *
- * 1. Refresh tokens are revoked, so no new ID token is issued.
- * 2. Every booking gives its place back through releaseBooking (the
- *    waitlist is promoted and renumbered, the promoted member pushed after
- *    commit), and only then is the row deleted. A raw delete of an active
- *    row would leave a place taken by nobody.
- * 3. The member's other rows go: logs, assigned plans with their progress,
- *    measurements, RSVPs, inbox, video reports.
- * 4. The profile photo is removed from Storage.
- * 5. The member document is overwritten (see memberTombstone), not deleted.
- * 6. The Auth user is deleted, which frees the email to register again.
- *
- * Re-running after a failure part-way is safe: every step skips what is
- * already gone. Staff accounts are not closed this way, so the gym cannot
- * lose its last admin from a phone.
- */
-export const deleteOwnAccount = onCall(async (request) => {
-  const uid = requireSignedIn(request);
-  const role = request.auth?.token.role;
-  if (role === "admin" || role === "trainer") {
-    throw new HttpsError(
-      "failed-precondition",
-      "Staff accounts are closed by an admin from the dashboard."
-    );
-  }
-
+async function purgeMemberDataAndAuth(uid: string): Promise<Record<string, number>> {
   await auth.revokeRefreshTokens(uid).catch((error: { code?: string }) => {
     if (error.code !== "auth/user-not-found") throw error;
   });
@@ -670,8 +784,34 @@ export const deleteOwnAccount = onCall(async (request) => {
     if (error.code !== "auth/user-not-found") throw error;
   });
 
+  return counts;
+}
+
+/**
+ * Deletes the caller's own account and personal data, at once.
+ */
+export const deleteOwnAccount = onCall(async (request) => {
+  const uid = requireSignedIn(request);
+  const role = request.auth?.token.role;
+  if (role === "admin" || role === "trainer") {
+    throw new HttpsError(
+      "failed-precondition",
+      "Staff accounts are closed by an admin from the dashboard."
+    );
+  }
+
+  const counts = await purgeMemberDataAndAuth(uid);
   logger.info(`Account ${uid} deleted.`, counts);
   return { deleted: true };
+});
+
+/**
+ * Retired: members are deleted from the ERP (`syncErpMember`, action
+ * `delete`). Kept so an older app build gets a clear answer.
+ */
+export const deleteMember = onCall(async (request) => {
+  requireRole(request, "admin");
+  throw new HttpsError("failed-precondition", ERP_MANAGED_MESSAGE);
 });
 
 /**

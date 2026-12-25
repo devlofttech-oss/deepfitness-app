@@ -6,7 +6,7 @@ import 'package:deepfitness/admin/presentation/admin_shell.dart';
 import 'package:deepfitness/admin/presentation/admin_ui.dart';
 import 'package:deepfitness/admin/presentation/assign_workout_dialog.dart';
 import 'package:deepfitness/admin/presentation/changed_by.dart';
-import 'package:deepfitness/admin/presentation/edit_member_login_dialog.dart';
+import 'package:deepfitness/admin/presentation/deleted_items_dialog.dart';
 import 'package:deepfitness/admin/presentation/edit_member_profile_dialog.dart';
 import 'package:deepfitness/core/models/assigned_plan.dart';
 import 'package:deepfitness/core/models/completion_log.dart';
@@ -18,7 +18,6 @@ import 'package:deepfitness/core/repositories/base_repository.dart';
 import 'package:deepfitness/core/utils/ist_time.dart';
 import 'package:deepfitness/core/utils/units.dart';
 import 'package:deepfitness/core/widgets/df_network_image.dart';
-import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:deepfitness/features/workout_report/domain/report_range.dart';
 import 'package:deepfitness/features/workout_report/domain/workout_report.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -80,38 +79,6 @@ class AdminMemberDetailScreen extends ConsumerWidget {
   const AdminMemberDetailScreen({super.key, required this.uid});
 
   final String uid;
-
-  Future<void> _editMembership(
-    BuildContext context,
-    WidgetRef ref,
-    Member member,
-  ) async {
-    final expiry = await showDatePicker(
-      context: context,
-      initialDate: member.expiryDate ?? DateTime.now(),
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2100),
-      helpText: 'Membership runs until',
-    );
-    if (expiry == null) return;
-
-    final saved = await ref
-        .read(adminActionProvider.notifier)
-        .run(
-          (repository) => repository.setMembership(
-            memberId: member.id,
-            status: MembershipStatus.active,
-            expiryDate: expiry,
-          ),
-          refresh: [_memberProvider(uid), adminMembersProvider],
-        );
-    if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(saved ? 'Membership updated.' : 'Could not update it.'),
-      ),
-    );
-  }
 
   Future<void> _changeRole(
     BuildContext context,
@@ -180,22 +147,6 @@ class AdminMemberDetailScreen extends ConsumerWidget {
     ref.invalidate(adminMembersProvider);
   }
 
-  Future<void> _editLogin(
-    BuildContext context,
-    WidgetRef ref,
-    Member member,
-  ) async {
-    final saved = await showEditMemberLoginDialog(
-      context,
-      uid: member.id,
-      name: member.name,
-      currentEmail: member.email ?? '',
-    );
-    if (!saved) return;
-    ref.invalidate(_memberProvider(uid));
-    ref.invalidate(adminMembersProvider);
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final member = ref.watch(_memberProvider(uid));
@@ -208,11 +159,11 @@ class AdminMemberDetailScreen extends ConsumerWidget {
           return const Center(child: Text('That member no longer exists.'));
         }
         final memberName = data.name.isEmpty ? 'Unnamed member' : data.name;
-        final session = ref.watch(authControllerProvider).value;
-        final canEditLogin =
-            session?.role == UserRole.admin &&
-            data.role == UserRole.member &&
-            session?.member?.id != data.id;
+        // Gym members are created, edited and deleted in the ERP, which keeps
+        // this app in step. Here they are view-only. Trainer and admin
+        // accounts are not in the ERP, so an admin still manages those.
+        final canManage =
+            ref.watch(isAdminProvider) && data.role != UserRole.member;
         return ListView(
           padding: const EdgeInsets.only(bottom: 32),
           children: [
@@ -235,15 +186,11 @@ class AdminMemberDetailScreen extends ConsumerWidget {
                 builder: (context, constraints) {
                   final detailsCard = _DetailsCard(
                     member: data,
-                    onMembership: () => _editMembership(context, ref, data),
-                    onEditProfile: ref.watch(isAdminProvider)
+                    onEditProfile: canManage
                         ? () => _editProfile(context, ref, data)
                         : null,
-                    onRole: ref.watch(isAdminProvider)
+                    onRole: canManage
                         ? (role) => _changeRole(context, ref, data, role)
-                        : null,
-                    onLogin: canEditLogin
-                        ? () => _editLogin(context, ref, data)
                         : null,
                   );
                   final activityCards = Column(
@@ -302,22 +249,19 @@ String _date(DateTime? value) =>
 class _DetailsCard extends StatelessWidget {
   const _DetailsCard({
     required this.member,
-    required this.onMembership,
     this.onEditProfile,
     this.onRole,
-    this.onLogin,
   });
 
   final Member member;
-  final VoidCallback onMembership;
+
+  /// Null hides profile editing: admins only, and only for trainer and
+  /// admin accounts. Gym members are edited in the ERP.
   final VoidCallback? onEditProfile;
 
-  /// Null hides the role picker: only an admin may change a role.
+  /// Null hides the role picker: admins only, and only for trainer and
+  /// admin accounts.
   final ValueChanged<UserRole>? onRole;
-
-  /// Null hides login editing: admins only, and only for a member account
-  /// that is not the signed-in admin.
-  final VoidCallback? onLogin;
 
   @override
   Widget build(BuildContext context) {
@@ -440,26 +384,30 @@ class _DetailsCard extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           ChangedByLine(base: member.base),
-          const SizedBox(height: 18),
-          FilledButton.icon(
-            onPressed: onMembership,
-            icon: const Icon(Icons.event_repeat_outlined, size: 18),
-            label: const Text('Update membership'),
-          ),
+          if (member.role == UserRole.member) ...[
+            const SizedBox(height: 14),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.info_outline, size: 16, color: palette.muted),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Managed in the ERP. Edit, renew or delete this member '
+                    'there; changes appear here automatically.',
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: palette.muted),
+                  ),
+                ),
+              ],
+            ),
+          ],
           if (onEditProfile != null) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: 18),
             OutlinedButton.icon(
               onPressed: onEditProfile,
               icon: const Icon(Icons.edit_outlined, size: 18),
               label: const Text('Edit profile'),
-            ),
-          ],
-          if (onLogin != null) ...[
-            const SizedBox(height: 8),
-            OutlinedButton.icon(
-              onPressed: onLogin,
-              icon: const Icon(Icons.key_outlined, size: 18),
-              label: const Text('Edit login'),
             ),
           ],
         ],
@@ -519,11 +467,14 @@ class _Plans extends ConsumerWidget {
           refresh: [_memberPlansProvider(uid)],
         );
     if (!context.mounted) return;
+    final assignError = ref.read(adminActionProvider).error;
     _snack(
       context,
       saved
           ? 'Workout assigned. The member sees it on their home screen.'
-          : 'Could not assign that workout.',
+          : (assignError != null
+                ? '$assignError'
+                : 'Could not assign that workout.'),
     );
   }
 
@@ -633,11 +584,14 @@ class _Plans extends ConsumerWidget {
           refresh: [_memberPlansProvider(uid)],
         );
     if (!context.mounted) return;
+    final removeError = ref.read(adminActionProvider).error;
     _snack(
       context,
       removed
           ? 'Removed "${plan.title}".'
-          : 'Could not remove that workout.',
+          : (removeError != null
+                ? '$removeError'
+                : 'Could not remove that workout.'),
     );
   }
 
@@ -731,6 +685,14 @@ class _Plans extends ConsumerWidget {
                 style: Theme.of(context).textTheme.titleLarge,
               ),
             ),
+            DeletedButton(
+              onPressed: () => showDeletedItems(
+                context,
+                collection: Collections.assignedPlans,
+                title: 'removed workouts',
+                refresh: [_memberPlansProvider(uid)],
+              ),
+            ),
             AdminActionButton(
               label: 'Assign workout',
               icon: Icons.playlist_add_outlined,
@@ -742,7 +704,7 @@ class _Plans extends ConsumerWidget {
         const SizedBox(height: 12),
         plans.when(
           loading: () => const LinearProgressIndicator(),
-          error: (_, _) => const Text('Could not load the plans.'),
+          error: (error, _) => Text('Could not load the plans: $error'),
           data: (list) => list.isEmpty
               ? Text(
                   'No plans assigned.',

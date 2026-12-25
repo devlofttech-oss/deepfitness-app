@@ -68,18 +68,20 @@ class AdminRepository extends BaseRepository {
     throw const FormatException('Invalid phone number');
   }
 
-  /// Creates a Firebase Auth + Firestore member account via `createMember`
-  /// so the member can sign in on Android or iOS with [email] and [password].
+  /// Creates a trainer account ("Add trainer account") via `createMember`,
+  /// which makes it a trainer on the server.
   ///
-  /// [goal], [heightCm], and [weightKg] are the body step the member used to
-  /// fill after login. [weightKg] is always kilograms. [preferredUnit] is only
-  /// how the app displays that weight.
+  /// Gym members are never created here: the ERP creates them, and the
+  /// function refuses any other role.
+  ///
+  /// [goal], [heightCm], and [weightKg] fill the body profile every account
+  /// carries. [weightKg] is always kilograms. [preferredUnit] is only how the
+  /// app displays that weight.
   Future<CreatedMemberResult> createMember({
     required String name,
     required String email,
     required String password,
     String? phone,
-    DateTime? expiryDate,
     required String goal,
     required double heightCm,
     required double weightKg,
@@ -107,6 +109,7 @@ class AdminRepository extends BaseRepository {
             'heightCm': heightCm,
             'weight': weightKg,
             'preferredUnit': preferredUnit.name,
+            'role': 'trainer',
           });
 
       final data = result.data;
@@ -116,14 +119,6 @@ class AdminRepository extends BaseRepository {
           : const <Object?, Object?>{};
       final uid = (memberData['id'] ?? '').toString();
       final inviteText = (map['inviteText'] ?? '').toString();
-
-      if (expiryDate != null && uid.isNotEmpty) {
-        await setMembership(
-          memberId: uid,
-          status: MembershipStatus.active,
-          expiryDate: expiryDate,
-        );
-      }
 
       return CreatedMemberResult(
         id: uid,
@@ -136,36 +131,6 @@ class AdminRepository extends BaseRepository {
       throw failureFromFunctions(
         error,
         fallback: 'Could not create that member.',
-      );
-    }
-  }
-
-  /// Changes a member's sign-in email and/or password through
-  /// `updateMemberLogin` (admins only). Blank values keep the current one.
-  ///
-  /// The password goes to Firebase Auth, which keeps only a hash: nothing
-  /// stores it, so the caller shows it once and then it is gone. A new
-  /// password signs the member out everywhere and, with
-  /// [requirePasswordChange], asks them to choose their own next sign-in.
-  Future<void> updateMemberLogin({
-    required String uid,
-    String? email,
-    String? password,
-    bool requirePasswordChange = true,
-  }) async {
-    final newEmail = email?.trim() ?? '';
-    final newPassword = password ?? '';
-    try {
-      await _functions.httpsCallable('updateMemberLogin').call<Object?>({
-        'uid': uid,
-        if (newEmail.isNotEmpty) 'email': newEmail,
-        if (newPassword.isNotEmpty) 'password': newPassword,
-        'requirePasswordChange': requirePasswordChange,
-      });
-    } on FirebaseFunctionsException catch (error) {
-      throw failureFromFunctions(
-        error,
-        fallback: 'Could not update the login.',
       );
     }
   }
@@ -220,24 +185,6 @@ class AdminRepository extends BaseRepository {
       limit: limit,
       startAfter: startAfter,
     );
-  }
-
-  /// Sets a member's membership window.
-  ///
-  /// Staff-only by the rules: this is exactly the pair of fields a member
-  /// is forbidden from writing about themselves.
-  Future<void> setMembership({
-    required String memberId,
-    required MembershipStatus status,
-    DateTime? expiryDate,
-  }) {
-    return guard(() async {
-      await firestore.collection(Collections.members).doc(memberId).update({
-        'membershipStatus': status.name,
-        if (expiryDate != null) 'expiryDate': Timestamp.fromDate(expiryDate),
-        ...BaseFields.onUpdate(by: _by),
-      });
-    });
   }
 
   /// Updates member or trainer profile details (admin-only in rules).

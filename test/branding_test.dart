@@ -46,7 +46,7 @@ Finder _assetFinder(String assetName) => find.byWidgetPredicate(
       (widget.image as AssetImage).assetName == assetName,
 );
 
-Finder _logoAssetFinder() => _assetFinder('assets/logo.png');
+Finder _logoAssetFinder() => _assetFinder('assets/logo-transparent.png');
 
 void main() {
   testWidgets(

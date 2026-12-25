@@ -1,5 +1,4 @@
 import 'package:deepfitness/app/v2_theme.dart';
-import 'package:deepfitness/core/models/assigned_plan.dart';
 import 'package:deepfitness/core/models/booking.dart';
 import 'package:deepfitness/core/models/class_session.dart';
 import 'package:deepfitness/core/models/event.dart';
@@ -14,8 +13,6 @@ import 'package:deepfitness/features/auth/application/auth_controller.dart';
 import 'package:deepfitness/features/events/presentation/events_controller.dart';
 import 'package:deepfitness/features/group_classes/presentation/classes_controller.dart';
 import 'package:deepfitness/features/notifications/presentation/announcements_controller.dart';
-import 'package:deepfitness/features/workout_plan/application/active_workout_controller.dart';
-import 'package:deepfitness/features/workout_plan/application/assigned_plan_controller.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -29,17 +26,10 @@ class HomeScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final member = ref.watch(authControllerProvider).value?.member;
     final unread = ref.watch(unreadNotificationsProvider);
-    final activePlans = ref.watch(activePlansProvider);
-    final latestPlan = ref.watch(latestPlanProvider);
     final sessions = ref.watch(upcomingSessionsProvider).value ?? const [];
     final bookings = ref.watch(myBookingsProvider).value ?? const {};
     final events = ref.watch(upcomingEventsProvider).value ?? const [];
     final myRsvps = ref.watch(myRsvpsProvider).value ?? const <String>{};
-
-    final planToShow = switch (activePlans) {
-      AsyncData(:final value) when value.isNotEmpty => value.first,
-      _ => latestPlan.value,
-    };
 
     return DfScreen(
       header: _HomeHeader(member: member, unread: unread),
@@ -82,13 +72,6 @@ class HomeScreen extends ConsumerWidget {
             ),
           ],
           const SizedBox(height: 15),
-          _TodayWorkoutSection(
-            loading: activePlans.isLoading && planToShow == null,
-            plan: planToShow,
-            memberTrainerName: member?.trainerName,
-            lapsed: member?.isLapsed ?? false,
-          ),
-          const SizedBox(height: 15),
           _TodaysClassesSection(sessions: sessions, bookings: bookings),
           const SizedBox(height: 7),
           _EventsPreviewSection(events: events, myRsvps: myRsvps),
@@ -103,19 +86,59 @@ class _SpecializationsSection extends StatelessWidget {
   const _SpecializationsSection();
 
   static const _row1 = [
-    _SpecializationItem('Weight Training', icon: Icons.fitness_center_rounded),
-    _SpecializationItem('Cardio', icon: Icons.monitor_heart_outlined),
-    _SpecializationItem('Cross Fit', customType: _CustomSpecIcon.kettlebell),
-    _SpecializationItem('HIIT', icon: Icons.bolt_rounded),
-    _SpecializationItem('Group Workout', icon: Icons.groups_outlined),
+    _SpecializationItem(
+      'Weight Training',
+      icon: Icons.fitness_center_rounded,
+      accent: Color(0xFFF5B800),
+    ),
+    _SpecializationItem(
+      'Cardio',
+      icon: Icons.monitor_heart_rounded,
+      accent: Color(0xFFFF6B6B),
+    ),
+    _SpecializationItem(
+      'Cross Fit',
+      customType: _CustomSpecIcon.kettlebell,
+      accent: Color(0xFFFF9F1C),
+    ),
+    _SpecializationItem(
+      'HIIT',
+      icon: Icons.bolt_rounded,
+      accent: Color(0xFFFFD166),
+    ),
+    _SpecializationItem(
+      'Group Workout',
+      icon: Icons.groups_rounded,
+      accent: Color(0xFFB388FF),
+    ),
   ];
 
   static const _row2 = [
-    _SpecializationItem('Dance Fitness', icon: Icons.music_note_rounded),
-    _SpecializationItem('Kids Dance Floor', icon: Icons.auto_awesome_outlined),
-    _SpecializationItem('Full Body Stretching', icon: Icons.spa_outlined),
-    _SpecializationItem('Trekking', customType: _CustomSpecIcon.trekking),
-    _SpecializationItem('Food & Nutrition', icon: Icons.restaurant_rounded),
+    _SpecializationItem(
+      'Dance Fitness',
+      icon: Icons.music_note_rounded,
+      accent: Color(0xFFF472B6),
+    ),
+    _SpecializationItem(
+      'Kids Dance Floor',
+      icon: Icons.celebration_rounded,
+      accent: Color(0xFF38BDF8),
+    ),
+    _SpecializationItem(
+      'Full Body Stretching',
+      icon: Icons.self_improvement_rounded,
+      accent: Color(0xFF34D399),
+    ),
+    _SpecializationItem(
+      'Trekking',
+      icon: Icons.terrain_rounded,
+      accent: Color(0xFF4ADE80),
+    ),
+    _SpecializationItem(
+      'Food & Nutrition',
+      icon: Icons.restaurant_rounded,
+      accent: Color(0xFFFB923C),
+    ),
   ];
 
   @override
@@ -144,7 +167,7 @@ class _SpecializationsSection extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         for (int i = 0; i < items.length; i++) ...[
-          if (i > 0) const SizedBox(width: 10),
+          if (i > 0) const SizedBox(width: 9),
           Expanded(child: _SpecializationTile(item: items[i])),
         ],
       ],
@@ -152,14 +175,20 @@ class _SpecializationsSection extends StatelessWidget {
   }
 }
 
-enum _CustomSpecIcon { kettlebell, trekking }
+enum _CustomSpecIcon { kettlebell }
 
 class _SpecializationItem {
-  const _SpecializationItem(this.label, {this.icon, this.customType});
+  const _SpecializationItem(
+    this.label, {
+    this.icon,
+    this.customType,
+    required this.accent,
+  });
 
   final String label;
   final IconData? icon;
   final _CustomSpecIcon? customType;
+  final Color accent;
 }
 
 class _SpecializationTile extends StatelessWidget {
@@ -170,9 +199,14 @@ class _SpecializationTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.df;
-    final tileBg = p.isDark ? const Color(0xFF21133B) : p.iconTileBg;
-    final tileBorder = p.isDark ? const Color(0xFF2D1B4E) : p.border;
-    final iconColor = p.isDark ? const Color(0xFFF5B800) : p.purple;
+    final accent = p.isDark ? item.accent : p.purple;
+    final tileTop = p.isDark
+        ? Color.alphaBlend(accent.withValues(alpha: 0.14), const Color(0xFF21133B))
+        : Color.alphaBlend(accent.withValues(alpha: 0.08), p.iconTileBg);
+    final tileBottom = p.isDark ? const Color(0xFF160D29) : p.surface;
+    final tileBorder = p.isDark
+        ? accent.withValues(alpha: 0.28)
+        : accent.withValues(alpha: 0.18);
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -181,20 +215,41 @@ class _SpecializationTile extends StatelessWidget {
           aspectRatio: 1,
           child: Container(
             decoration: BoxDecoration(
-              color: tileBg,
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [tileTop, tileBottom],
+              ),
               borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: tileBorder, width: 1),
+              border: Border.all(color: tileBorder, width: 1.1),
+              boxShadow: [
+                BoxShadow(
+                  color: accent.withValues(alpha: p.isDark ? 0.10 : 0.06),
+                  blurRadius: 10,
+                  offset: const Offset(0, 4),
+                ),
+              ],
             ),
             child: Center(
-              child: item.icon != null
-                  ? Icon(item.icon, color: iconColor, size: 26)
-                  : CustomPaint(
-                      size: const Size(26, 26),
-                      painter: _SpecIconPainter(
-                        type: item.customType!,
-                        color: iconColor,
-                      ),
-                    ),
+              child: Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: accent.withValues(alpha: p.isDark ? 0.14 : 0.10),
+                ),
+                child: Center(
+                  child: item.icon != null
+                      ? Icon(item.icon, color: accent, size: 22)
+                      : CustomPaint(
+                          size: const Size(22, 22),
+                          painter: _SpecIconPainter(
+                            type: item.customType!,
+                            color: accent,
+                          ),
+                        ),
+                ),
+              ),
             ),
           ),
         ),
@@ -205,8 +260,8 @@ class _SpecializationTile extends StatelessWidget {
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
           style: DfText.meta(color: p.textSoft, size: 10.5).copyWith(
-            height: 1.25,
-            fontWeight: FontWeight.w500,
+            height: 1.22,
+            fontWeight: FontWeight.w600,
           ),
         ),
       ],
@@ -222,55 +277,45 @@ class _SpecIconPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.1
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-
     final w = size.width;
     final h = size.height;
 
     if (type == _CustomSpecIcon.kettlebell) {
+      final stroke = Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.4
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round;
+
+      final fill = Paint()
+        ..color = color
+        ..style = PaintingStyle.fill;
+
       // Top handle
       canvas.drawArc(
         Rect.fromCenter(
-          center: Offset(w * 0.5, h * 0.27),
-          width: w * 0.36,
+          center: Offset(w * 0.5, h * 0.28),
+          width: w * 0.38,
           height: h * 0.28,
         ),
         3.14159,
         3.14159,
         false,
-        paint,
+        stroke,
       );
-      // Bell body
-      canvas.drawOval(
-        Rect.fromCenter(
-          center: Offset(w * 0.5, h * 0.62),
-          width: w * 0.58,
-          height: h * 0.52,
+      // Solid kettlebell body for clear silhouette
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromCenter(
+            center: Offset(w * 0.5, h * 0.63),
+            width: w * 0.62,
+            height: h * 0.50,
+          ),
+          Radius.circular(w * 0.24),
         ),
-        paint,
+        fill,
       );
-    } else if (type == _CustomSpecIcon.trekking) {
-      // Mountain peak
-      final mountain = Path()
-        ..moveTo(w * 0.14, h * 0.80)
-        ..lineTo(w * 0.46, h * 0.32)
-        ..lineTo(w * 0.62, h * 0.56)
-        ..lineTo(w * 0.72, h * 0.44)
-        ..lineTo(w * 0.88, h * 0.80)
-        ..close();
-      canvas.drawPath(mountain, paint);
-      // Flag pole & flag on peak
-      canvas.drawLine(Offset(w * 0.46, h * 0.32), Offset(w * 0.46, h * 0.14), paint);
-      final flag = Path()
-        ..moveTo(w * 0.46, h * 0.14)
-        ..lineTo(w * 0.64, h * 0.20)
-        ..lineTo(w * 0.46, h * 0.26);
-      canvas.drawPath(flag, paint);
     }
   }
 
@@ -532,188 +577,6 @@ class PosterHero extends ConsumerWidget {
   }
 }
 
-class _TodayWorkoutSection extends ConsumerWidget {
-  const _TodayWorkoutSection({
-    required this.loading,
-    required this.plan,
-    required this.memberTrainerName,
-    required this.lapsed,
-  });
-
-  final bool loading;
-  final AssignedPlan? plan;
-  final String? memberTrainerName;
-  final bool lapsed;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final p = context.df;
-    if (loading) {
-      return const DfCard(
-        padding: EdgeInsets.all(20),
-        child: Center(child: CircularProgressIndicator()),
-      );
-    }
-
-    final current = plan;
-    if (current == null || current.isEmpty) {
-      return DfCard(
-        leadingAccent: p.purple,
-        borderColor: p.borderStrong,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'NO ACTIVE WORKOUT PLAN',
-                    style: DfText.h4(color: p.text),
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    'Your trainer will assign your programme here, or jump into a group class today.',
-                    style: DfText.meta(color: p.textMuted),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 10),
-            SecondaryButton(
-              label: 'CLASSES',
-              expand: false,
-              height: 44,
-              tone: SecondaryTone.purple,
-              onPressed: () => context.go('/classes'),
-            ),
-          ],
-        ),
-      );
-    }
-
-    final currentDay = current.currentDay;
-    final currentWeek = current.currentWeek;
-    final dayTitle = current.currentDayTitle.trim();
-    final todayGroup = current.dayGroups
-        .where((g) => g.week == currentWeek && g.day == currentDay)
-        .firstOrNull;
-    final exerciseCount =
-        todayGroup?.exercises.length ?? current.exercises.length;
-    final minutes = todayGroup?.estimatedMinutes ?? 0;
-    final coach = (current.assignedByName ?? '').trim().isNotEmpty
-        ? current.assignedByName!.trim()
-        : (memberTrainerName ?? '').trim();
-
-    final schedule = current.schedule;
-    final doneToday = current.isCompletedOn();
-    final scheduledToday = current.isScheduledToday();
-    final upcomingDates = current.nextScheduledDates(limit: 4);
-
-    final eyebrow = current.isComplete
-        ? 'PLAN FINISHED · ${current.exercises.length} EXERCISES'
-        : schedule != null
-        ? [
-            if (doneToday)
-              'DONE TODAY'
-            else if (scheduledToday)
-              'SCHEDULED TODAY'
-            else if (upcomingDates.isNotEmpty)
-              'NEXT · ${formatIstDate(upcomingDates.first).toUpperCase()}'
-            else
-              'SCHEDULED',
-            '$exerciseCount EXERCISE${exerciseCount == 1 ? '' : 'S'}',
-            if (current.category.isNotEmpty) current.category.toUpperCase(),
-          ].join(' · ')
-        : [
-            'TODAY',
-            '$exerciseCount EXERCISE${exerciseCount == 1 ? '' : 'S'}',
-            if (minutes > 0) '$minutes MIN',
-          ].join(' · ');
-    final heading = dayTitle.isNotEmpty
-        ? (schedule != null
-              ? current.title.toUpperCase()
-              : 'DAY $currentDay · ${dayTitle.toUpperCase()}')
-        : current.title.toUpperCase();
-    final subline = schedule != null
-        ? [
-            schedule.summaryLabel,
-            if (upcomingDates.isNotEmpty)
-              'Next: ${upcomingDates.take(3).map(formatIstDate).join(', ')}',
-            if (coach.isNotEmpty) coach,
-          ].join(' · ')
-        : [
-            if (current.weeks > 1) 'Week $currentWeek' else current.title,
-            if (coach.isNotEmpty) coach,
-          ].join(' · ');
-
-    void openPlan() {
-      ref.read(selectedPlanIdProvider.notifier).select(current.id);
-      context.go('/plan');
-    }
-
-    // START drops straight into today's workout, as on the plan screen. A
-    // finished plan or a lapsed membership opens the plan instead, which
-    // explains why there is nothing to start.
-    void start() {
-      if (current.isComplete || lapsed || doneToday) return openPlan();
-      ref.read(selectedPlanIdProvider.notifier).select(current.id);
-      ref
-          .read(activeWorkoutSessionProvider.notifier)
-          .ensureStarted(planId: current.id, dayLabel: 'Day $currentDay');
-      context.push('/plan/active');
-    }
-
-    return DfCard(
-      leadingAccent: p.yellow,
-      borderColor: p.borderStrong,
-      onTap: openPlan,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  eyebrow,
-                  style: DfText.eyebrow(
-                    color: p.isDark ? p.yellow : p.purple,
-                    size: 10,
-                  ).copyWith(letterSpacing: 1.5),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  heading,
-                  style: DfText.h3(color: p.text).copyWith(fontSize: 20),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  subline,
-                  style: DfText.meta(color: p.textMuted, size: 11.5),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 12),
-          PrimaryButton(
-            label: current.isComplete ? 'VIEW' : 'START',
-            expand: false,
-            height: 44,
-            icon: Icons.arrow_forward_rounded,
-            onPressed: start,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _TodaysClassesSection extends StatelessWidget {
   const _TodaysClassesSection({required this.sessions, required this.bookings});
 
@@ -883,7 +746,7 @@ class _EventsPreviewSection extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SectionHeader(
-          title: 'MYSORE CLUB EVENTS',
+          title: 'UPCOMING EVENTS',
           actionLabel: 'VIEW ALL',
           onAction: () => context.go('/events'),
         ),

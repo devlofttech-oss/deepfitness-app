@@ -124,6 +124,11 @@ List<Map<String, Object?>> assignmentDocuments({
     plan: plan,
     library: library,
   ).map((exercise) => exercise.toMap()).toList(growable: false);
+  if (snapshot.isEmpty) {
+    throw ArgumentError(
+      'None of this plan\'s exercises are in the library, so it cannot be assigned.',
+    );
+  }
   final effectiveCategory = (category ?? plan.category).trim();
   final effectiveStart = schedule?.startDate ?? startedAt;
   final effectiveEnd = schedule?.endDate ?? endsAt;

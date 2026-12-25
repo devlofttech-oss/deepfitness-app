@@ -4,10 +4,7 @@ import 'package:deepfitness/app/colors.dart';
 import 'package:deepfitness/core/widgets/df_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// The Deep Fitness Mysore emblem from `assets/logo.png`.
-///
-/// Clipped to its rounded-square contour so the source's black outer
-/// corners never show against lighter surface layers.
+/// The Deep Fitness Mysore emblem from `assets/logo-transparent.png`.
 class DfAppLogo extends StatelessWidget {
   const DfAppLogo({
     super.key,
@@ -24,17 +21,19 @@ class DfAppLogo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final image = Image.asset(
+      'assets/logo-transparent.png',
+      width: size,
+      height: size,
+      fit: BoxFit.contain,
+      semanticLabel: semanticLabel,
+      excludeFromSemantics: semanticLabel == null,
+      filterQuality: highQuality ? FilterQuality.high : FilterQuality.medium,
+    );
+    if (radius == null) return image;
     return ClipRRect(
-      borderRadius: BorderRadius.circular(radius ?? size * 0.18),
-      child: Image.asset(
-        'assets/logo.png',
-        width: size,
-        height: size,
-        fit: BoxFit.cover,
-        semanticLabel: semanticLabel,
-        excludeFromSemantics: semanticLabel == null,
-        filterQuality: highQuality ? FilterQuality.high : FilterQuality.medium,
-      ),
+      borderRadius: BorderRadius.circular(radius!),
+      child: image,
     );
   }
 }

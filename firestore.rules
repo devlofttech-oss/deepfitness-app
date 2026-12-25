@@ -137,15 +137,37 @@ service cloud.firestore {
             || incoming().notificationsEnabled is bool);
     }
 
+    // Gym members are managed in the ERP: it creates, edits and deletes them
+    // through the `syncErpMember` function, with the Admin SDK. In the app
+    // an admin only views a gym member's identity and membership; coaching
+    // fields (trainer link) stay editable. Staff documents (trainer/admin)
+    // are not in the ERP and stay fully editable by an admin.
+    function isGymMemberDoc() {
+      return resource.data.get('role', 'member') == 'member';
+    }
+    function erpOwnedFields() {
+      return [
+        'name', 'email', 'phone', 'photoUrl', 'gender', 'age',
+        'goal', 'heightCm', 'currentWeight', 'emergencyContact',
+        'planLabel', 'membershipStatus', 'expiryDate',
+        'memberNumber', 'referralCode', 'mustChangePassword',
+        'erpGymId', 'erpMemberId', 'role', 'deletedAt', 'deletedBy'
+      ].toSet();
+    }
+
     // Only an admin creates a member. There is no self sign-up.
     match /members/{uid} {
       allow read:   if isSelf(uid) || isStaff();
       allow create: if isAdmin();
-      allow update: if isAdmin()
+      allow update: if (isAdmin()
+                        && (!isGymMemberDoc()
+                            || !changed().hasAny(erpOwnedFields())))
                     || (isSelf(uid)
                         && memberEditableFields()
                         && memberFieldValuesOk());
-      allow delete: if isAdmin();
+      // Accounts are closed by `syncErpMember` (ERP) or `deleteOwnAccount`,
+      // which also remove the login and personal data. Never from a client.
+      allow delete: if false;
     }
 
     // Written only by createMember and the staff tool, with the Admin SDK.

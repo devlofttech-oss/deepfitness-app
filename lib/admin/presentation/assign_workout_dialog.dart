@@ -346,6 +346,15 @@ class _AssignWorkoutDialogState extends ConsumerState<AssignWorkoutDialog> {
                                     ].join(' · '),
                                   ),
                                 ),
+                              if (ref.read(adminPlansProvider.notifier).hasMore)
+                                Center(
+                                  child: TextButton(
+                                    onPressed: () => ref
+                                        .read(adminPlansProvider.notifier)
+                                        .loadMore(),
+                                    child: const Text('Load more plans'),
+                                  ),
+                                ),
                             ],
                           ),
                         ),
