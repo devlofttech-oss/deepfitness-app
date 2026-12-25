@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:deepfitness/admin/application/admin_controllers.dart';
 import 'package:deepfitness/admin/application/admin_theme_controller.dart';
 import 'package:deepfitness/admin/data/admin_repository.dart';
@@ -204,6 +206,7 @@ void main() {
               adminMembersProvider.overrideWith(
                 () => _StubMembersList(sampleMembers),
               ),
+              adminAllMembersProvider.overrideWith((ref) => sampleMembers),
             ],
             child: MaterialApp(
               theme: AppTheme.dark,
@@ -263,6 +266,100 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+  });
+
+  group('AdminMembersScreen search beyond the loaded page', () {
+    Member member(String id, String name, {bool lapsed = false}) => Member(
+      base: BaseFields(id: id),
+      name: name,
+      email: '$id@deepfitness.app',
+      membershipStatus: lapsed
+          ? MembershipStatus.lapsed
+          : MembershipStatus.active,
+      expiryDate: DateTime.now().add(Duration(days: lapsed ? -5 : 30)),
+      role: UserRole.member,
+    );
+    final loaded = [member('m1', 'Asha Rao')];
+    final everyone = [
+      ...loaded,
+      member('m2', 'Zoya Khan'),
+      member('m3', 'Vikram Nair', lapsed: true),
+    ];
+
+    Future<void> pump(
+      WidgetTester tester,
+      Future<List<Member>> Function() readAll,
+    ) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        ProviderScope(
+          retry: (_, _) => null,
+          overrides: [
+            adminMembersProvider.overrideWith(() => _StubMembersList(loaded)),
+            adminAllMembersProvider.overrideWith((ref) => readAll()),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.dark,
+            home: const Scaffold(body: AdminMembersScreen()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('finds a member who was not loaded, reading everyone once', (
+      tester,
+    ) async {
+      var reads = 0;
+      final answer = Completer<List<Member>>();
+      await pump(tester, () {
+        reads++;
+        return answer.future;
+      });
+      expect(reads, 0);
+      expect(find.text('Zoya Khan'), findsNothing);
+
+      await tester.enterText(find.byType(TextField), 'zo');
+      await tester.pump();
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.text('No members match that.'), findsNothing);
+
+      // Typing carries on while the read is under way.
+      await tester.enterText(find.byType(TextField), 'zoya');
+      answer.complete(everyone);
+      await tester.pumpAndSettle();
+      expect(find.text('Zoya Khan'), findsOneWidget);
+      expect(find.text('Asha Rao'), findsNothing);
+      expect(reads, 1);
+    });
+
+    testWidgets('the filters cover everyone too', (tester) async {
+      await pump(tester, () async => everyone);
+      await tester.tap(find.text('Lapsed (0)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Vikram Nair'), findsOneWidget);
+      expect(find.text('Lapsed (1)'), findsOneWidget);
+    });
+
+    testWidgets('a failed read says so and can be retried', (tester) async {
+      var fail = true;
+      await pump(tester, () async {
+        if (fail) throw Exception('offline');
+        return everyone;
+      });
+      await tester.enterText(find.byType(TextField), 'zoya');
+      await tester.pumpAndSettle();
+      expect(find.text('Could not search all members.'), findsOneWidget);
+      expect(find.text('No members match that.'), findsNothing);
+
+      fail = false;
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      expect(find.text('Zoya Khan'), findsOneWidget);
+    });
   });
 
   group('GroupClassDialog Google Drive default', () {

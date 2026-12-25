@@ -24,6 +24,10 @@ class _AdminMembersScreenState extends ConsumerState<AdminMembersScreen> {
   String _query = '';
   _MemberFilter _filter = _MemberFilter.all;
 
+  /// Set by the first search or filter, and kept: from then on the screen
+  /// works from every member instead of the pages loaded so far.
+  bool _wholeGym = false;
+
   @override
   void dispose() {
     _searchController.dispose();
@@ -47,6 +51,11 @@ class _AdminMembersScreenState extends ConsumerState<AdminMembersScreen> {
     }).toList();
   }
 
+  void _refresh() {
+    ref.invalidate(adminMembersProvider);
+    ref.invalidate(adminAllMembersProvider);
+  }
+
   void _clearFilters() {
     _searchController.clear();
     setState(() {
@@ -58,6 +67,7 @@ class _AdminMembersScreenState extends ConsumerState<AdminMembersScreen> {
   @override
   Widget build(BuildContext context) {
     final members = ref.watch(adminMembersProvider);
+    final everyone = _wholeGym ? ref.watch(adminAllMembersProvider) : null;
     final palette = AdminPalette.of(context);
 
     return Column(
@@ -65,7 +75,7 @@ class _AdminMembersScreenState extends ConsumerState<AdminMembersScreen> {
       children: [
         AdminHeader(
           title: 'Members',
-          subtitle: 'Search members, manage membership expiry dates, and review workout logs.',
+          subtitle: 'Search members and review workout logs.',
           action: Wrap(
             spacing: 10,
             runSpacing: 8,
@@ -74,7 +84,7 @@ class _AdminMembersScreenState extends ConsumerState<AdminMembersScreen> {
                 label: 'Refresh',
                 icon: Icons.refresh,
                 compact: false,
-                onPressed: () => ref.invalidate(adminMembersProvider),
+                onPressed: _refresh,
               ),
             ],
           ),
@@ -99,20 +109,27 @@ class _AdminMembersScreenState extends ConsumerState<AdminMembersScreen> {
                       label: 'Retry',
                       icon: Icons.refresh,
                       compact: false,
-                      onPressed: () => ref.invalidate(adminMembersProvider),
+                      onPressed: _refresh,
                     ),
                   ],
                 ),
               ),
             ),
-            data: (list) {
+            data: (loaded) {
+              final list = everyone?.value ?? loaded;
               final activeCount = list.where((m) => !m.isLapsed).length;
               final lapsedCount = list.where((m) => m.isLapsed).length;
               final staffCount = list.where((m) => m.role.isStaff).length;
               final filtered = _applyFilters(list);
+              final narrowed =
+                  _query.isNotEmpty || _filter != _MemberFilter.all;
+              // Results from the loaded pages alone would look complete when
+              // they are not, so wait for everyone before showing any.
+              final waiting =
+                  narrowed && everyone != null && !everyone.hasValue;
               final showLoadMore =
-                  _query.isEmpty &&
-                  _filter == _MemberFilter.all &&
+                  !narrowed &&
+                  !(everyone?.hasValue ?? false) &&
                   ref.read(adminMembersProvider.notifier).hasMore;
 
               return Padding(
@@ -139,24 +156,34 @@ class _AdminMembersScreenState extends ConsumerState<AdminMembersScreen> {
                           lapsed: lapsedCount,
                           staff: staffCount,
                         ),
-                        onQueryChanged: (val) =>
-                            setState(() => _query = val.trim().toLowerCase()),
+                        onQueryChanged: (val) => setState(() {
+                          _query = val.trim().toLowerCase();
+                          if (_query.isNotEmpty) _wholeGym = true;
+                        }),
                         onClearSearch: () {
                           _searchController.clear();
                           setState(() => _query = '');
                         },
-                        onFilterChanged: (f) => setState(() => _filter = f),
+                        onFilterChanged: (f) => setState(() {
+                          _filter = f;
+                          if (f != _MemberFilter.all) _wholeGym = true;
+                        }),
                       ),
                     ),
                     const SizedBox(height: 16),
                     Expanded(
                       child: AdminSurfaceCard(
                         padding: EdgeInsets.zero,
-                        child: filtered.isEmpty
+                        child: waiting
+                            ? _SearchPending(
+                                failed:
+                                    everyone.hasError && !everyone.isLoading,
+                                onRetry: () =>
+                                    ref.invalidate(adminAllMembersProvider),
+                              )
+                            : filtered.isEmpty
                             ? _EmptyMembersState(
-                                hasActiveFilters:
-                                    _query.isNotEmpty ||
-                                    _filter != _MemberFilter.all,
+                                hasActiveFilters: narrowed,
                                 onClear: _clearFilters,
                               )
                             : LayoutBuilder(
@@ -214,6 +241,35 @@ class _AdminMembersScreenState extends ConsumerState<AdminMembersScreen> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Stands in for the results while every member is being read, or when that
+/// read failed.
+class _SearchPending extends StatelessWidget {
+  const _SearchPending({required this.failed, required this.onRetry});
+
+  final bool failed;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!failed) return const Center(child: CircularProgressIndicator());
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text('Could not search all members.'),
+          const SizedBox(height: 12),
+          AdminActionButton(
+            label: 'Retry',
+            icon: Icons.refresh,
+            compact: false,
+            onPressed: onRetry,
+          ),
+        ],
+      ),
     );
   }
 }

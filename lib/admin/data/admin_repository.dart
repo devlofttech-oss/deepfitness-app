@@ -149,6 +149,18 @@ class AdminRepository extends BaseRepository {
     );
   }
 
+  /// Every member, newest first, for searching: reads page after page until
+  /// there are none left, so nobody is missed however large the gym grows.
+  Future<List<Member>> allMembers() async {
+    final all = <Member>[];
+    Page<Member>? page;
+    do {
+      page = await members(limit: 500, startAfter: page?.lastDocument);
+      all.addAll(page.items);
+    } while (page.hasMore);
+    return all;
+  }
+
   /// Trainers and admins, by name: the coaches a plan can be assigned
   /// under. Small enough to read whole; deleted staff are left out.
   Future<List<Member>> staff() {
