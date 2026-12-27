@@ -145,6 +145,7 @@ class AdminMemberDetailScreen extends ConsumerWidget {
     if (!saved) return;
     ref.invalidate(_memberProvider(uid));
     ref.invalidate(adminMembersProvider);
+    ref.invalidate(adminAllMembersProvider);
   }
 
   @override

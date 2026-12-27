@@ -69,6 +69,15 @@ class AdminMembersList extends PagedAdminList<Member> {
   }) => repository.members(startAfter: startAfter);
 }
 
+/// Every member, for the search and filters on the Members screen, which
+/// have to cover the whole gym and not only the pages loaded so far. Read
+/// when first needed and dropped with the screen, so it does not go stale.
+final adminAllMembersProvider = FutureProvider.autoDispose<List<Member>>((ref) {
+  // Not carried over to the next person who signs in on this browser.
+  ref.watch(authControllerProvider.select((s) => s.value?.user?.uid));
+  return ref.watch(adminRepositoryProvider).allMembers();
+});
+
 final adminExercisesProvider =
     AsyncNotifierProvider<AdminExercisesList, List<Exercise>>(
       AdminExercisesList.new,
