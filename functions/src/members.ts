@@ -19,6 +19,7 @@ import {
   derivePlanLabel,
   isProvisionedAccount,
   nextMemberNumber,
+  parseErpDate,
   parseErpMemberChanges,
   parseErpMemberLookup,
   parseMemberBodyProfile,
@@ -182,6 +183,7 @@ interface ProvisionMemberInput {
   weight: unknown;
   preferredUnit: unknown;
   planLabel?: unknown;
+  joinedAt?: Date | null;
   expiryDate?: Date | null;
   gender?: string | null;
   age?: number | null;
@@ -273,7 +275,9 @@ async function provisionMemberAccount(input: ProvisionMemberInput) {
     phone: phone ?? null,
     role: "member" as const,
     membershipStatus: "active" as const,
-    joinedAt: FieldValue.serverTimestamp(),
+    joinedAt: input.joinedAt
+      ? Timestamp.fromDate(input.joinedAt)
+      : FieldValue.serverTimestamp(),
     ...(input.expiryDate ? { expiryDate: Timestamp.fromDate(input.expiryDate) } : {}),
     ...(input.photoUrl ? { photoUrl: input.photoUrl } : {}),
     memberNumber,
@@ -409,12 +413,6 @@ function normalizeOptionalE164(raw: unknown): string | undefined {
   return phone;
 }
 
-function parseOptionalExpiryDate(raw: unknown): Date | null {
-  if (typeof raw !== "string" || !raw.trim()) return null;
-  const parsed = new Date(raw.trim());
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
-}
-
 function secretsMatch(provided: string, expected: string): boolean {
   const a = Buffer.from(provided);
   const b = Buffer.from(expected);
@@ -423,7 +421,8 @@ function secretsMatch(provided: string, expected: string): boolean {
 
 async function createFromErp(body: Record<string, unknown>) {
   const phone = normalizeOptionalE164(body.phone);
-  const expiryDate = parseOptionalExpiryDate(body.expiryDate);
+  const joinedAt = parseErpDate(body.joinDate, "start");
+  const expiryDate = parseErpDate(body.expiryDate, "end");
   const rawEmergency =
     typeof body.emergencyContact === "string" && body.emergencyContact.trim()
       ? {
@@ -445,6 +444,7 @@ async function createFromErp(body: Record<string, unknown>) {
     weight: body.weight,
     preferredUnit: body.preferredUnit ?? "kg",
     planLabel: body.planLabel,
+    joinedAt,
     expiryDate,
     gender: body.gender ? String(body.gender) : null,
     photoUrl: body.photoUrl ? String(body.photoUrl) : null,
@@ -562,6 +562,7 @@ async function applyErpMemberUpdate(
     ...(changes.phone ? { phone: changes.phone } : {}),
     ...(changes.photoUrl !== undefined ? { photoUrl: changes.photoUrl } : {}),
     ...(changes.planLabel !== undefined ? { planLabel: changes.planLabel } : {}),
+    ...(changes.joinedAt ? { joinedAt: Timestamp.fromDate(changes.joinedAt) } : {}),
     ...(changes.expiryDate ? { expiryDate: Timestamp.fromDate(changes.expiryDate) } : {}),
     ...(changes.membershipStatus ? { membershipStatus: changes.membershipStatus } : {}),
     ...(changes.gender !== undefined ? { gender: changes.gender } : {}),

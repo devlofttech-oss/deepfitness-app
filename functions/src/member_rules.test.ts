@@ -9,6 +9,7 @@ import {
   isProvisionedAccount,
   leaderboardDisplayName,
   nextMemberNumber,
+  parseErpDate,
   parseErpMemberChanges,
   parseErpMemberLookup,
   parseLoginUpdate,
@@ -276,6 +277,7 @@ test("an ERP edit keeps blank fields and normalises the rest", () => {
     password: "",
     photoUrl: "",
     planLabel: "Gym - Quarterly",
+    joinDate: "2026-12-01",
     expiryDate: "2027-03-31",
     status: "Frozen",
     gender: "Female",
@@ -293,7 +295,8 @@ test("an ERP edit keeps blank fields and normalises the rest", () => {
   assert.equal(c.password, undefined);
   assert.equal(c.photoUrl, undefined);
   assert.equal(c.planLabel, "Gym - Quarterly");
-  assert.equal(c.expiryDate?.toISOString().slice(0, 10), "2027-03-31");
+  assert.equal(c.joinedAt?.toISOString(), "2026-11-30T18:30:00.000Z");
+  assert.equal(c.expiryDate?.toISOString(), "2027-03-31T18:29:59.999Z");
   assert.equal(c.membershipStatus, "suspended");
   assert.equal(c.gender, "Female");
   assert.equal(c.goal, "build_muscle");
@@ -321,6 +324,12 @@ test("an ERP edit rejects bad values instead of dropping them", () => {
   assert.equal(parseErpMemberChanges({ heightCm: 400 }).ok, false);
   assert.equal(parseErpMemberChanges({ goal: "fly" }).ok, false);
   assert.equal(parseErpMemberChanges({ expiryDate: "someday" }).ok, false);
+  assert.equal(parseErpMemberChanges({ joinDate: "not-a-date" }).ok, false);
+  assert.equal(parseErpMemberChanges({ joinDate: "2026-02-30" }).ok, false);
+  assert.equal(parseErpDate("2026-12-30", "start")?.toISOString(), "2026-12-29T18:30:00.000Z");
+  assert.equal(parseErpDate("2026-12-30", "end")?.toISOString(), "2026-12-30T18:29:59.999Z");
+  assert.equal(parseErpDate("2026-02-30", "end"), null);
+  assert.equal(parseErpDate("", "start"), null);
   const cleared = parseErpMemberChanges({ photoUrl: null });
   assert.equal(cleared.ok && cleared.changes.photoUrl, null);
   const kept = parseErpMemberChanges({ photoUrl: "" });

@@ -149,7 +149,7 @@ service cloud.firestore {
       return [
         'name', 'email', 'phone', 'photoUrl', 'gender', 'age',
         'goal', 'heightCm', 'currentWeight', 'emergencyContact',
-        'planLabel', 'membershipStatus', 'expiryDate',
+        'planLabel', 'membershipStatus', 'joinedAt', 'expiryDate',
         'memberNumber', 'referralCode', 'mustChangePassword',
         'erpGymId', 'erpMemberId', 'role', 'deletedAt', 'deletedBy'
       ].toSet();

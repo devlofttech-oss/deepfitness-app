@@ -496,6 +496,7 @@ export interface ErpMemberChanges {
   /** New photo; `null` removes it (sent only when the ERP removed it). */
   photoUrl?: string | null;
   planLabel?: string | null;
+  joinedAt?: Date;
   expiryDate?: Date;
   membershipStatus?: AppMembershipStatus;
   gender?: string | null;
@@ -503,6 +504,40 @@ export interface ErpMemberChanges {
   heightCm?: number;
   emergencyContact?: { name: string; relationship: string; phone: string } | null;
   erpGymId?: string;
+}
+
+const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Parses a date string from the ERP. Date-only `YYYY-MM-DD` values are
+ * interpreted in IST (`+05:30`): `"start"` gives 00:00:00.000 IST (for
+ * joining dates) and `"end"` gives 23:59:59.999 IST (for expiry dates, so a
+ * member stays active through the full expiry day).
+ * Full ISO timestamps are parsed as-is.
+ */
+export function parseErpDate(
+  raw: unknown,
+  boundary: "start" | "end" = "start"
+): Date | null {
+  if (typeof raw !== "string") return null;
+  const s = raw.trim();
+  if (!s) return null;
+  if (DATE_ONLY_PATTERN.test(s)) {
+    const [y, m, d] = s.split("-").map(Number);
+    const check = new Date(Date.UTC(y, m - 1, d));
+    if (
+      check.getUTCFullYear() !== y ||
+      check.getUTCMonth() !== m - 1 ||
+      check.getUTCDate() !== d
+    ) {
+      return null;
+    }
+    const suffix = boundary === "end" ? "T23:59:59.999+05:30" : "T00:00:00.000+05:30";
+    const parsed = new Date(`${s}${suffix}`);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+  const parsed = new Date(s);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
 function trimmed(value: unknown): string {
@@ -585,10 +620,19 @@ export function parseErpMemberChanges(
     changes.planLabel = trimmed(data.planLabel) || null;
   }
 
+  const joinDate = trimmed(data.joinDate);
+  if (joinDate) {
+    const parsed = parseErpDate(joinDate, "start");
+    if (!parsed) {
+      return { ok: false, message: "The joining date is not a date." };
+    }
+    changes.joinedAt = parsed;
+  }
+
   const expiry = trimmed(data.expiryDate);
   if (expiry) {
-    const parsed = new Date(expiry);
-    if (Number.isNaN(parsed.getTime())) {
+    const parsed = parseErpDate(expiry, "end");
+    if (!parsed) {
       return { ok: false, message: "The expiry date is not a date." };
     }
     changes.expiryDate = parsed;
